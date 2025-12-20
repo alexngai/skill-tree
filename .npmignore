@@ -1,0 +1,20 @@
+# Source (only publish dist)
+src/
+tsconfig.json
+
+# Development
+.git/
+.github/
+.vscode/
+.idea/
+
+# Tests
+__tests__/
+*.test.ts
+*.spec.ts
+coverage/
+
+# Misc
+.DS_Store
+*.log
+.env*
