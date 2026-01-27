@@ -1,0 +1,399 @@
+/**
+ * Core types for skill-tree
+ * @packageDocumentation
+ */
+
+// =============================================================================
+// SKILL TYPES
+// =============================================================================
+
+/**
+ * Core skill representation combining OpenSkills format with versioning
+ */
+export interface Skill {
+  /** Unique identifier (kebab-case) */
+  id: string;
+  /** Human-readable name */
+  name: string;
+  /** Semantic version (e.g., "1.0.0") */
+  version: string;
+  /** Short description optimized for semantic matching (1-2 sentences) */
+  description: string;
+
+  // Content (Claudeception-inspired structure)
+  /** What problem does this skill solve? */
+  problem: string;
+  /** When should this skill be triggered? */
+  triggerConditions: TriggerCondition[];
+  /** Step-by-step solution */
+  solution: string;
+  /** How to verify the skill worked */
+  verification: string;
+  /** Concrete examples of usage */
+  examples: SkillExample[];
+  /** Additional notes, caveats, edge cases */
+  notes?: string;
+
+  // Metadata
+  author: string;
+  tags: string[];
+  createdAt: Date;
+  updatedAt: Date;
+
+  // Versioning & Evolution
+  /** Status in the skill lifecycle */
+  status: SkillStatus;
+  /** Previous version this was derived from */
+  parentVersion?: string;
+  /** Skills this was composed from */
+  derivedFrom?: string[];
+  /** Performance metrics */
+  metrics: SkillMetrics;
+
+  // Source tracking (OpenSkills-inspired)
+  source?: SkillSource;
+}
+
+export type SkillStatus = 'draft' | 'active' | 'deprecated' | 'experimental';
+
+export interface TriggerCondition {
+  /** Type of trigger */
+  type: 'error' | 'pattern' | 'context' | 'keyword' | 'custom';
+  /** The actual condition (regex, keyword, description) */
+  value: string;
+  /** Optional description of when this triggers */
+  description?: string;
+}
+
+export interface SkillExample {
+  /** Description of the scenario */
+  scenario: string;
+  /** Input/before state */
+  before: string;
+  /** Output/after state */
+  after: string;
+}
+
+export interface SkillMetrics {
+  /** Number of times this skill was used */
+  usageCount: number;
+  /** Success rate (0-1) */
+  successRate: number;
+  /** When was this skill last used */
+  lastUsed?: Date;
+  /** User feedback scores */
+  feedbackScores: number[];
+  /** Average execution time in ms */
+  avgExecutionTime?: number;
+}
+
+export interface SkillSource {
+  /** Where the skill came from */
+  type: 'extracted' | 'manual' | 'imported' | 'composed';
+  /** Original source location (git URL, local path, etc.) */
+  location?: string;
+  /** For extracted skills: the session it came from */
+  sessionId?: string;
+  /** Timestamp of import/extraction */
+  importedAt: Date;
+}
+
+// =============================================================================
+// SKILL VERSION TYPES
+// =============================================================================
+
+export interface SkillVersion {
+  /** Skill ID this version belongs to */
+  skillId: string;
+  /** Version string (semver) */
+  version: string;
+  /** Full skill snapshot at this version */
+  skill: Skill;
+  /** What changed in this version */
+  changelog: string;
+  /** When this version was created */
+  createdAt: Date;
+  /** Hash of skill content for integrity checks */
+  contentHash: string;
+}
+
+export interface SkillLineage {
+  /** Root skill ID */
+  rootId: string;
+  /** Version history in chronological order */
+  versions: SkillVersion[];
+  /** Branches/forks from this skill */
+  forks: SkillFork[];
+}
+
+export interface SkillFork {
+  /** New skill ID that forked */
+  forkedSkillId: string;
+  /** Version it forked from */
+  fromVersion: string;
+  /** Reason for forking */
+  reason: string;
+  /** When the fork happened */
+  forkedAt: Date;
+}
+
+// =============================================================================
+// TRAJECTORY / SESSION TYPES
+// =============================================================================
+
+/**
+ * Represents a parsed agent session/trajectory
+ */
+export interface Trajectory {
+  /** Unique session identifier */
+  sessionId: string;
+  /** When the session started */
+  startedAt: Date;
+  /** When the session ended */
+  endedAt?: Date;
+  /** The messages/turns in this session */
+  turns: Turn[];
+  /** Overall session metadata */
+  metadata: TrajectoryMetadata;
+  /** Session outcome */
+  outcome?: TrajectoryOutcome;
+}
+
+export interface Turn {
+  /** Turn index (0-based) */
+  index: number;
+  /** Role: user, assistant, system, tool */
+  role: 'user' | 'assistant' | 'system' | 'tool';
+  /** Content of the turn */
+  content: string;
+  /** Tool calls made in this turn */
+  toolCalls?: ToolCall[];
+  /** Tool results returned in this turn */
+  toolResults?: ToolResult[];
+  /** Timestamp of this turn */
+  timestamp?: Date;
+}
+
+export interface ToolCall {
+  /** Tool name */
+  name: string;
+  /** Tool input/arguments */
+  input: Record<string, unknown>;
+  /** Unique call ID */
+  callId?: string;
+}
+
+export interface ToolResult {
+  /** Corresponding call ID */
+  callId?: string;
+  /** Tool name */
+  name: string;
+  /** Result content */
+  output: string;
+  /** Whether the tool succeeded */
+  success: boolean;
+  /** Error message if failed */
+  error?: string;
+}
+
+export interface TrajectoryMetadata {
+  /** Agent type (claude-code, custom, etc.) */
+  agentType: string;
+  /** Model used */
+  model?: string;
+  /** Working directory */
+  workingDirectory?: string;
+  /** Project/repo name */
+  projectName?: string;
+  /** Custom metadata */
+  custom?: Record<string, unknown>;
+}
+
+export interface TrajectoryOutcome {
+  /** Did the session succeed in its goal? */
+  success: boolean;
+  /** Summary of what was accomplished */
+  summary?: string;
+  /** Files modified */
+  filesModified?: string[];
+  /** Errors encountered */
+  errors?: string[];
+  /** User satisfaction signal if available */
+  userSatisfaction?: 'positive' | 'negative' | 'neutral';
+}
+
+// =============================================================================
+// EXTRACTION TYPES
+// =============================================================================
+
+/**
+ * Configuration for skill extraction
+ */
+export interface ExtractionConfig {
+  /** Extraction mode */
+  mode: 'manual' | 'automatic' | 'hybrid';
+  /** Quality gates to apply */
+  qualityGates: QualityGate[];
+  /** Minimum confidence score (0-1) for automatic extraction */
+  minConfidence?: number;
+  /** LLM to use for extraction (if automatic) */
+  llmProvider?: LLMProvider;
+}
+
+export interface QualityGate {
+  /** Gate name */
+  name: string;
+  /** Gate type */
+  type: 'reusability' | 'non-trivial' | 'verified' | 'specific' | 'custom';
+  /** Description of what this gate checks */
+  description: string;
+  /** Whether this gate is required to pass */
+  required: boolean;
+}
+
+/**
+ * Result of extraction attempt
+ */
+export interface ExtractionResult {
+  /** Whether extraction succeeded */
+  success: boolean;
+  /** Extracted skill (if successful) */
+  skill?: Skill;
+  /** Confidence score (0-1) */
+  confidence: number;
+  /** Quality gate results */
+  gateResults: QualityGateResult[];
+  /** Reason for failure (if failed) */
+  failureReason?: string;
+  /** Source trajectory info */
+  sourceTrajectory: {
+    sessionId: string;
+    turnRange: [number, number];
+  };
+}
+
+export interface QualityGateResult {
+  /** Gate name */
+  gateName: string;
+  /** Whether the gate passed */
+  passed: boolean;
+  /** Score (0-1) */
+  score: number;
+  /** Explanation */
+  explanation: string;
+}
+
+/**
+ * Manual extraction request
+ */
+export interface ManualExtractionRequest {
+  /** Session to extract from (optional, can be inferred from trajectory) */
+  sessionId?: string;
+  /** Turn range to extract [start, end] */
+  turnRange?: [number, number];
+  /** Suggested skill name */
+  suggestedName?: string;
+  /** User-provided description */
+  description?: string;
+  /** Tags to apply */
+  tags?: string[];
+}
+
+// =============================================================================
+// STORAGE TYPES
+// =============================================================================
+
+export interface StorageAdapter {
+  /** Initialize the storage */
+  initialize(): Promise<void>;
+
+  // Skill operations
+  saveSkill(skill: Skill): Promise<void>;
+  getSkill(id: string, version?: string): Promise<Skill | null>;
+  listSkills(filter?: SkillFilter): Promise<Skill[]>;
+  deleteSkill(id: string, version?: string): Promise<boolean>;
+
+  // Version operations
+  getVersionHistory(skillId: string): Promise<SkillVersion[]>;
+  getLineage(skillId: string): Promise<SkillLineage | null>;
+
+  // Search
+  searchSkills(query: string): Promise<Skill[]>;
+}
+
+export interface SkillFilter {
+  status?: SkillStatus[];
+  tags?: string[];
+  author?: string;
+  minSuccessRate?: number;
+  createdAfter?: Date;
+  createdBefore?: Date;
+}
+
+export interface StorageConfig {
+  /** Storage type */
+  type: 'filesystem' | 'sqlite' | 'memory';
+  /** Base path for filesystem storage */
+  basePath?: string;
+  /** Whether to use OpenSkills-compatible format */
+  openSkillsCompatible?: boolean;
+}
+
+// =============================================================================
+// SESSION ADAPTER TYPES
+// =============================================================================
+
+/**
+ * Adapter for parsing different session formats
+ */
+export interface SessionAdapter {
+  /** Adapter name */
+  name: string;
+  /** Supported file extensions */
+  supportedExtensions: string[];
+
+  /** Check if this adapter can handle the given input */
+  canHandle(input: string | Buffer): boolean;
+
+  /** Parse raw input into a Trajectory */
+  parse(input: string | Buffer): Promise<Trajectory>;
+
+  /** Parse multiple sessions from a directory or file */
+  parseMany(input: string): Promise<Trajectory[]>;
+}
+
+// =============================================================================
+// LLM PROVIDER TYPES (for automatic extraction)
+// =============================================================================
+
+export interface LLMProvider {
+  /** Provider name */
+  name: string;
+
+  /** Generate completion */
+  complete(prompt: string, options?: LLMOptions): Promise<string>;
+
+  /** Generate structured output */
+  completeStructured<T>(prompt: string, schema: object, options?: LLMOptions): Promise<T>;
+}
+
+export interface LLMOptions {
+  temperature?: number;
+  maxTokens?: number;
+  model?: string;
+}
+
+// =============================================================================
+// EVENT TYPES (for hooks/observers)
+// =============================================================================
+
+export type SkillTreeEvent =
+  | { type: 'skill:created'; skill: Skill }
+  | { type: 'skill:updated'; skill: Skill; previousVersion: string }
+  | { type: 'skill:deprecated'; skillId: string }
+  | { type: 'skill:deleted'; skillId: string }
+  | { type: 'extraction:started'; sessionId: string }
+  | { type: 'extraction:completed'; result: ExtractionResult }
+  | { type: 'extraction:failed'; error: string };
+
+export type SkillTreeEventHandler = (event: SkillTreeEvent) => void | Promise<void>;
