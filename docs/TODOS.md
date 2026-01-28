@@ -14,29 +14,15 @@ Tracking remaining features and improvements for the skill-tree library.
 - [x] **Semantic Versioning** - Parse, compare, bump, range satisfaction
 - [x] **Lineage Tracking** - Version history, fork, merge, rollback
 - [x] **SkillBank Orchestrator** - Unified API, events, CRUD, import/export
-- [x] **Test Suite** - 149 tests across all modules
+- [x] **Test Suite** - 200 tests across all modules
+- [x] **Semantic Matching** - Embedding providers, similarity search, context matching, caching
+- [x] **Batch Processing** - Multi-session extraction, deduplication, parallel processing, progress reporting
 
 ---
 
 ## High Priority
 
-### Semantic Matching
-- [ ] Embedding-based skill discovery
-- [ ] Find relevant skills for a given context/problem
-- [ ] Configurable embedding providers (OpenAI, local models)
-- [ ] Similarity threshold configuration
-- [ ] Caching for embeddings
-
-**Why**: Core to making the skill library useful - without semantic matching, users must manually search for skills.
-
-### Batch Processing
-- [ ] Process multiple sessions at once
-- [ ] Aggregate and deduplicate skill candidates across sessions
-- [ ] Parallel extraction support
-- [ ] Progress reporting for large batches
-- [ ] Configurable concurrency limits
-
-**Why**: Essential for bootstrapping a skill library from existing session logs.
+(All high priority items completed!)
 
 ---
 
