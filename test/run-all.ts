@@ -21,6 +21,7 @@ const testFiles = [
   'metrics.test.ts',
   'agents.test.ts',
   'validation.test.ts',
+  'learning.test.ts',
 ];
 
 async function runTest(file: string): Promise<{ file: string; passed: boolean; output: string }> {

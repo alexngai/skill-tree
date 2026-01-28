@@ -278,3 +278,29 @@ export {
   combineHandlers,
   conditionalHook,
 } from './hooks/index.js';
+
+// Learning (meta-learning integration layer)
+export {
+  // Providers
+  NaiveLearningProvider,
+  createNaiveProvider,
+
+  // Types
+  type LearningKind,
+  type LearningCandidate,
+  type LearningContent,
+  type SkillContent,
+  type StrategyContent,
+  type PatternContent,
+  type ErrorFixContent,
+  type TriggerSpec,
+  type ExampleSpec,
+  type StepAttribution,
+  type LearningSource,
+  type LearningProvider,
+  type AnalyzeOptions,
+  type NaiveProviderConfig,
+  type CognitiveCoreProviderConfig,
+  type AnalysisResult,
+  type RejectedCandidate,
+} from './learning/index.js';
