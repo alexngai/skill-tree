@@ -113,3 +113,29 @@ export {
   type VersionDiff,
   type SkillDiffChanges,
 } from './versioning/index.js';
+
+// Semantic Matching
+export {
+  SemanticMatcher,
+  type MatcherConfig,
+  type MatchResult,
+  type MatchContext,
+  type SkillEmbeddingField,
+  type EmbeddingProvider,
+  type EmbeddingProviderOptions,
+  SimpleHashEmbedding,
+  OpenAIEmbedding,
+  VoyageEmbedding,
+  cosineSimilarity,
+  euclideanDistance,
+} from './matching/index.js';
+
+// Batch Processing
+export {
+  BatchProcessor,
+  type BatchConfig,
+  type BatchProgress,
+  type BatchResult,
+  type SessionInput,
+  type DeduplicationStrategy,
+} from './batch/index.js';

@@ -26,6 +26,13 @@ import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/
 import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
 import { LineageTracker, type NewVersionOptions, type ForkOptions } from './versioning/index.js';
+import {
+  SemanticMatcher,
+  type MatcherConfig,
+  type MatchResult,
+  type MatchContext,
+  type EmbeddingProvider,
+} from './matching/index.js';
 
 /**
  * Configuration for SkillBank
@@ -41,6 +48,15 @@ export interface SkillBankConfig {
   adapters?: SessionAdapter[];
   /** Minimum confidence for automatic extraction */
   minExtractionConfidence?: number;
+  /** Semantic matching configuration */
+  matching?: {
+    /** Embedding provider for semantic search */
+    embeddingProvider?: EmbeddingProvider;
+    /** Minimum similarity threshold (0-1) */
+    similarityThreshold?: number;
+    /** Auto-index skills on initialize */
+    autoIndex?: boolean;
+  };
 }
 
 /**
@@ -52,8 +68,10 @@ export class SkillBank {
   private manualExtractor: ManualExtractor;
   private automaticExtractor: AutomaticExtractor;
   private lineageTracker: LineageTracker;
+  private semanticMatcher: SemanticMatcher;
   private eventHandlers: SkillTreeEventHandler[] = [];
   private initialized = false;
+  private autoIndexOnInit = false;
 
   constructor(config: SkillBankConfig = {}) {
     // Initialize storage
@@ -86,6 +104,13 @@ export class SkillBank {
 
     // Initialize lineage tracker
     this.lineageTracker = new LineageTracker(this.storage);
+
+    // Initialize semantic matcher
+    this.semanticMatcher = new SemanticMatcher({
+      embeddingProvider: config.matching?.embeddingProvider,
+      similarityThreshold: config.matching?.similarityThreshold,
+    });
+    this.autoIndexOnInit = config.matching?.autoIndex ?? false;
   }
 
   /**
@@ -94,6 +119,11 @@ export class SkillBank {
   async initialize(): Promise<void> {
     await this.storage.initialize();
     this.initialized = true;
+
+    // Auto-index skills for semantic matching if configured
+    if (this.autoIndexOnInit) {
+      await this.indexSkills();
+    }
   }
 
   /**
@@ -255,6 +285,92 @@ export class SkillBank {
    */
   setLLMProvider(provider: LLMProvider): void {
     this.automaticExtractor.setLLMProvider(provider);
+  }
+
+  // ==========================================================================
+  // Semantic Matching
+  // ==========================================================================
+
+  /**
+   * Find skills matching a query using semantic similarity
+   */
+  async findMatchingSkills(
+    query: string,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skills = await this.storage.listSkills({ status: ['active'] });
+    return this.semanticMatcher.findMatches(query, skills, options);
+  }
+
+  /**
+   * Find skills matching a context (problem, error, keywords)
+   */
+  async findSkillsByContext(
+    context: MatchContext,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skills = await this.storage.listSkills({ status: ['active'] });
+    return this.semanticMatcher.findByContext(context, skills, options);
+  }
+
+  /**
+   * Find skills similar to a given skill
+   */
+  async findSimilarSkills(
+    skillId: string,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skill = await this.storage.getSkill(skillId);
+    if (!skill) {
+      throw new Error(`Skill not found: ${skillId}`);
+    }
+    const allSkills = await this.storage.listSkills({ status: ['active'] });
+    return this.semanticMatcher.findSimilar(skill, allSkills, {
+      ...options,
+      excludeSelf: true,
+    });
+  }
+
+  /**
+   * Find skills that might apply to a trajectory
+   */
+  async findSkillsForTrajectory(
+    trajectory: Trajectory,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skills = await this.storage.listSkills({ status: ['active'] });
+    return this.semanticMatcher.findForTrajectory(trajectory, skills, options);
+  }
+
+  /**
+   * Index all skills for faster semantic matching
+   */
+  async indexSkills(): Promise<number> {
+    this.ensureInitialized();
+    return this.semanticMatcher.indexFromStorage(this.storage);
+  }
+
+  /**
+   * Set embedding provider for semantic matching
+   */
+  setEmbeddingProvider(provider: EmbeddingProvider): void {
+    this.semanticMatcher.setConfig({ embeddingProvider: provider });
   }
 
   // ==========================================================================

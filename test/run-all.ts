@@ -12,6 +12,8 @@ const testFiles = [
   'storage.test.ts',
   'lineage.test.ts',
   'skill-bank.test.ts',
+  'matching.test.ts',
+  'batch.test.ts',
 ];
 
 async function runTest(file: string): Promise<{ file: string; passed: boolean; output: string }> {
