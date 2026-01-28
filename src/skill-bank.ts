@@ -26,6 +26,8 @@ import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/
 import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
 import { LineageTracker, type NewVersionOptions, type ForkOptions } from './versioning/index.js';
+import type { LearningProvider, LearningCandidate, AnalyzeOptions } from './learning/types.js';
+import { NaiveLearningProvider } from './learning/providers/naive.js';
 
 /**
  * Configuration for SkillBank
@@ -54,6 +56,9 @@ export class SkillBank {
   private lineageTracker: LineageTracker;
   private eventHandlers: SkillTreeEventHandler[] = [];
   private initialized = false;
+
+  /** Learning providers for meta-learning integration */
+  private learningProviders: Map<string, LearningProvider> = new Map();
 
   constructor(config: SkillBankConfig = {}) {
     // Initialize storage
@@ -86,6 +91,13 @@ export class SkillBank {
 
     // Initialize lineage tracker
     this.lineageTracker = new LineageTracker(this.storage);
+
+    // Initialize default learning provider
+    const naiveProvider = new NaiveLearningProvider({
+      llmProvider: config.llmProvider,
+      minConfidence: config.minExtractionConfidence,
+    });
+    this.learningProviders.set(naiveProvider.name, naiveProvider);
   }
 
   /**
@@ -255,6 +267,153 @@ export class SkillBank {
    */
   setLLMProvider(provider: LLMProvider): void {
     this.automaticExtractor.setLLMProvider(provider);
+    // Also update the naive learning provider
+    const naiveProvider = this.learningProviders.get('naive');
+    if (naiveProvider && 'setLLMProvider' in naiveProvider) {
+      (naiveProvider as NaiveLearningProvider).setLLMProvider(provider);
+    }
+  }
+
+  // ==========================================================================
+  // Learning Providers (Meta-learning Integration)
+  // ==========================================================================
+
+  /**
+   * Register a learning provider.
+   * Learning providers analyze trajectories and produce learning candidates.
+   * Use this to integrate external learning engines like cognitive-core.
+   */
+  registerLearningProvider(provider: LearningProvider): void {
+    this.learningProviders.set(provider.name, provider);
+  }
+
+  /**
+   * Get a registered learning provider by name
+   */
+  getLearningProvider(name: string): LearningProvider | undefined {
+    return this.learningProviders.get(name);
+  }
+
+  /**
+   * List all registered learning providers
+   */
+  listLearningProviders(): string[] {
+    return Array.from(this.learningProviders.keys());
+  }
+
+  /**
+   * Extract learning candidates from a trajectory using a learning provider.
+   * This is the primary integration point for meta-learning engines.
+   *
+   * @param trajectory - The trajectory to analyze
+   * @param options - Analysis options including which provider to use
+   * @returns Array of learning candidates
+   */
+  async extractLearnings(
+    trajectory: Trajectory,
+    options?: AnalyzeOptions & { provider?: string }
+  ): Promise<LearningCandidate[]> {
+    this.ensureInitialized();
+
+    const providerName = options?.provider ?? 'naive';
+    const provider = this.learningProviders.get(providerName);
+
+    if (!provider) {
+      throw new Error(`Learning provider not found: ${providerName}. Available: ${this.listLearningProviders().join(', ')}`);
+    }
+
+    return provider.analyze(trajectory, options);
+  }
+
+  /**
+   * Extract learning candidates from multiple trajectories.
+   * Providers that support batch analysis can find cross-trajectory patterns.
+   */
+  async extractLearningsBatch(
+    trajectories: Trajectory[],
+    options?: AnalyzeOptions & { provider?: string }
+  ): Promise<LearningCandidate[]> {
+    this.ensureInitialized();
+
+    const providerName = options?.provider ?? 'naive';
+    const provider = this.learningProviders.get(providerName);
+
+    if (!provider) {
+      throw new Error(`Learning provider not found: ${providerName}`);
+    }
+
+    // Use batch analysis if available, otherwise fall back to individual
+    if (provider.analyzeBatch) {
+      return provider.analyzeBatch(trajectories, options);
+    }
+
+    // Fallback: analyze each trajectory individually
+    const allCandidates: LearningCandidate[] = [];
+    for (const trajectory of trajectories) {
+      const candidates = await provider.analyze(trajectory, options);
+      allCandidates.push(...candidates);
+    }
+    return allCandidates;
+  }
+
+  /**
+   * Promote a learning candidate to a versioned skill.
+   * This converts the raw learning into a curated, versioned skill.
+   */
+  async promoteToSkill(
+    candidate: LearningCandidate,
+    options?: {
+      author?: string;
+      tags?: string[];
+      status?: Skill['status'];
+    }
+  ): Promise<Skill> {
+    this.ensureInitialized();
+
+    if (candidate.content.kind !== 'skill') {
+      throw new Error(`Cannot promote ${candidate.content.kind} to skill directly. Only 'skill' kind is supported.`);
+    }
+
+    const content = candidate.content;
+    const skill: Skill = {
+      id: candidate.id,
+      name: candidate.name,
+      version: '1.0.0',
+      description: content.problem.substring(0, 150),
+      problem: content.problem,
+      triggerConditions: (content.triggers ?? []).map((t) => ({
+        type: t.type,
+        value: t.value,
+        description: t.description,
+      })),
+      solution: content.solution,
+      verification: content.verification,
+      examples: (content.examples ?? []).map((e) => ({
+        scenario: e.scenario,
+        before: e.before,
+        after: e.after,
+      })),
+      author: options?.author ?? candidate.source.provider,
+      tags: options?.tags ?? candidate.tags ?? [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      status: options?.status ?? 'draft',
+      metrics: {
+        usageCount: 0,
+        successRate: 0,
+        feedbackScores: [],
+      },
+      source: {
+        type: 'extracted',
+        sessionId: candidate.source.trajectoryId,
+        importedAt: candidate.source.extractedAt,
+      },
+    };
+
+    await this.storage.saveSkill(skill);
+    this.emit({ type: 'skill:created', skill });
+
+    return skill;
   }
 
   // ==========================================================================
