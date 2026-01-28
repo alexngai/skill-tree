@@ -12,6 +12,7 @@ const testFiles = [
   'storage.test.ts',
   'lineage.test.ts',
   'skill-bank.test.ts',
+  'learning.test.ts',
 ];
 
 async function runTest(file: string): Promise<{ file: string; passed: boolean; output: string }> {
