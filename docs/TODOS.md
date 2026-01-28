@@ -22,6 +22,11 @@ Tracking remaining features and improvements for the skill-tree library.
 - [x] **Skill Merging Improvements** - SkillMerger with conflict detection, preview, multiple strategies, merge suggestions
 - [x] **Hooks & Activation System** - HookRegistry, ActivationManager, built-in hooks, auto-trigger extraction
 - [x] **CLI Tool** - Management CLI with list, show, search, stats, versions, diff, rollback, fork, deprecate, activate, delete, export, import
+- [x] **SQLite Storage** - SQLite adapter with FTS5 full-text search, WAL mode, version history
+- [x] **Metrics & Analytics** - MetricsTracker with usage tracking, feedback, rankings, trends, reports, deprecation suggestions
+- [x] **AGENTS.md Integration** - Generator, Parser, Sync for Claude Code's AGENTS.md format (XML, Markdown, JSON)
+- [x] **Skill Validation** - SkillValidator with test cases, version compatibility checking, deprecation suggestions, scheduling
+- [x] **Test Suite** - 459 tests across all modules
 
 ---
 
@@ -40,35 +45,26 @@ Tracking remaining features and improvements for the skill-tree library.
 ## Low Priority
 
 ### Database Storage Adapters
-- [ ] SQLite adapter for local persistence
+- [x] SQLite adapter for local persistence
 - [ ] PostgreSQL adapter for team/production use
 - [ ] Migration support between storage backends
-- [ ] Full-text search integration
+- [x] Full-text search integration (FTS5)
 
 **Why**: Filesystem works well for individual use; DB needed for larger deployments.
 
-### Metrics & Analytics
-- [ ] Track skill usage over time
-- [ ] Update success rates based on feedback
-- [ ] Skill popularity rankings
-- [ ] Decay/freshness scoring
-- [ ] Usage reports and dashboards
-
-**Why**: Helps identify which skills are valuable and which need improvement.
-
 ### Skill Validation
-- [ ] Runtime verification that skills still work
-- [ ] Periodic re-testing of skill solutions
-- [ ] Deprecation suggestions for failing skills
-- [ ] Version compatibility checking
+- [x] Runtime verification that skills still work
+- [x] Periodic re-testing of skill solutions
+- [x] Deprecation suggestions for failing skills
+- [x] Version compatibility checking
 
 **Why**: Skills can become stale as codebases/tools evolve.
 
 ### AGENTS.md Integration
-- [ ] Generate AGENTS.md from skill bank (like OpenSkills)
-- [ ] Sync skills to/from AGENTS.md
-- [ ] XML format for skill descriptions
-- [ ] Selective skill exposure
+- [x] Generate AGENTS.md from skill bank (like OpenSkills)
+- [x] Sync skills to/from AGENTS.md
+- [x] XML format for skill descriptions
+- [x] Selective skill exposure
 
 **Why**: Integration with Claude Code's native skill loading.
 

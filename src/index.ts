@@ -94,7 +94,9 @@ export {
   BaseStorageAdapter,
   MemoryStorageAdapter,
   FilesystemStorageAdapter,
+  SQLiteStorageAdapter,
   type FilesystemStorageConfig,
+  type SQLiteStorageConfig,
 } from './storage/index.js';
 
 // Versioning
@@ -177,6 +179,60 @@ export {
 } from './composer/index.js';
 
 export { isCompoundSkill } from './composer/types.js';
+
+// AGENTS.md Integration
+export {
+  AgentsGenerator,
+  createAgentsGenerator,
+  AgentsParser,
+  createAgentsParser,
+  AgentsSync,
+  createAgentsSync,
+  generateAgentsMd,
+  writeAgentsMd,
+  importFromAgentsMd,
+  type SkillFormat,
+  type AgentsGeneratorConfig,
+  type SkillSelector,
+  type ParsedAgentSkill,
+  type ParsedAgentsFile,
+  type SyncResult,
+  type SyncOptions,
+  DEFAULT_AGENTS_CONFIG,
+} from './agents/index.js';
+
+// Skill Validation
+export {
+  SkillValidator,
+  createSkillValidator,
+  type ValidationTestCase,
+  type TestCaseResult,
+  type SkillValidationResult,
+  type ValidationRecommendation,
+  type ValidationSchedule,
+  type ValidatorConfig,
+  type TestRunner,
+  type CompatibilityCheckResult,
+  type CompatibilityIssue,
+  DEFAULT_VALIDATOR_CONFIG,
+} from './validation/index.js';
+
+// Metrics and Analytics
+export {
+  MetricsTracker,
+  createMetricsTracker,
+  MemoryMetricsStorage,
+  FileMetricsStorage,
+  type UsageEvent,
+  type FeedbackEvent,
+  type SkillMetricsSnapshot,
+  type UsageTrend,
+  type SkillRanking,
+  type UsageReport,
+  type MetricsConfig,
+  type MetricsStorage,
+  DEFAULT_METRICS_CONFIG,
+} from './metrics/index.js';
 
 // Hooks and Activation
 export {

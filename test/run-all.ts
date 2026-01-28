@@ -17,6 +17,10 @@ const testFiles = [
   'composer.test.ts',
   'merge.test.ts',
   'hooks.test.ts',
+  'sqlite.test.ts',
+  'metrics.test.ts',
+  'agents.test.ts',
+  'validation.test.ts',
 ];
 
 async function runTest(file: string): Promise<{ file: string; passed: boolean; output: string }> {
