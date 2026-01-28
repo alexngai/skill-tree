@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+/**
+ * skill-tree CLI
+ * Management tool for agent skills
+ */
+
+import { Command } from 'commander';
+import { VERSION } from '../index.js';
+import { listCommand } from './commands/list.js';
+import { showCommand } from './commands/show.js';
+import { searchCommand } from './commands/search.js';
+import { statsCommand } from './commands/stats.js';
+import { versionsCommand } from './commands/versions.js';
+import { diffCommand } from './commands/diff.js';
+import { rollbackCommand } from './commands/rollback.js';
+import { forkCommand } from './commands/fork.js';
+import { deprecateCommand } from './commands/deprecate.js';
+import { activateCommand } from './commands/activate.js';
+import { deleteCommand } from './commands/delete.js';
+import { exportCommand } from './commands/export.js';
+import { importCommand } from './commands/import.js';
+
+const program = new Command();
+
+program
+  .name('skill-tree')
+  .description('Management CLI for agent skills')
+  .version(VERSION)
+  .option('-p, --path <dir>', 'Skills directory path')
+  .option('--json', 'Output as JSON')
+  .option('-q, --quiet', 'Suppress non-essential output');
+
+// Register commands
+program.addCommand(listCommand);
+program.addCommand(showCommand);
+program.addCommand(searchCommand);
+program.addCommand(statsCommand);
+program.addCommand(versionsCommand);
+program.addCommand(diffCommand);
+program.addCommand(rollbackCommand);
+program.addCommand(forkCommand);
+program.addCommand(deprecateCommand);
+program.addCommand(activateCommand);
+program.addCommand(deleteCommand);
+program.addCommand(exportCommand);
+program.addCommand(importCommand);
+
+// Parse and execute
+program.parse();

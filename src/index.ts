@@ -69,6 +69,14 @@ export {
   adapterRegistry,
   ClaudeCodeAdapter,
   claudeCodeAdapter,
+  OpenAIAdapter,
+  openAIAdapter,
+  AnthropicAdapter,
+  anthropicAdapter,
+  GenericAdapter,
+  genericAdapter,
+  createGenericAdapter,
+  type GenericAdapterConfig,
 } from './adapters/index.js';
 
 // Extraction
@@ -112,6 +120,17 @@ export {
   type LineageTree,
   type VersionDiff,
   type SkillDiffChanges,
+
+  // Skill merging
+  SkillMerger,
+  createSkillMerger,
+  type MergeStrategy,
+  type MergeConfig,
+  type MergeConflict,
+  type ConflictResolution,
+  type MergePreview,
+  type MergeResult,
+  type MergeSuggestion,
 } from './versioning/index.js';
 
 // Semantic Matching
@@ -139,3 +158,67 @@ export {
   type SessionInput,
   type DeduplicationStrategy,
 } from './batch/index.js';
+
+// Skill Composition
+export {
+  SkillComposer,
+  DependencyGraph,
+  type ComposerConfig,
+  type CompositionResult,
+  type CompositionConflict,
+  type CompositionSuggestion,
+  type GraphNode,
+  type GraphEdge,
+  type DependencyType,
+  type CompoundSkill,
+  type SkillComponent,
+  type CompositionMode,
+  type ExecutionOrder,
+} from './composer/index.js';
+
+export { isCompoundSkill } from './composer/types.js';
+
+// Hooks and Activation
+export {
+  // Types
+  type HookEvent,
+  type HookPriority,
+  type BaseHookContext,
+  type ExtractionHookContext,
+  type QualityHookContext,
+  type StorageHookContext,
+  type SessionHookContext,
+  type SkillHookContext,
+  type HookContext,
+  type HookResult,
+  type HookHandler,
+  type RegisteredHook,
+  type ActivationTrigger,
+  type ActivationConfig,
+  type ActivationState,
+  DEFAULT_ACTIVATION_CONFIG,
+
+  // Registry
+  HookRegistry,
+  hookRegistry,
+  type RegisterHookOptions,
+  type HookExecutionResult,
+
+  // Activation
+  ActivationManager,
+  createActivationManager,
+  type ActivationCheckResult,
+  type ActivationCallback,
+
+  // Built-in hooks
+  createLoggingHook,
+  createExtractionValidationHook,
+  createExtractionEnrichmentHook,
+  createQualityLoggingHook,
+  createQualityBypassHook,
+  createBackupHook,
+  createSaveValidationHook,
+  createMetricsHook,
+  combineHandlers,
+  conditionalHook,
+} from './hooks/index.js';

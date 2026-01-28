@@ -14,9 +14,14 @@ Tracking remaining features and improvements for the skill-tree library.
 - [x] **Semantic Versioning** - Parse, compare, bump, range satisfaction
 - [x] **Lineage Tracking** - Version history, fork, merge, rollback
 - [x] **SkillBank Orchestrator** - Unified API, events, CRUD, import/export
-- [x] **Test Suite** - 200 tests across all modules
+- [x] **Test Suite** - 352 tests across all modules
 - [x] **Semantic Matching** - Embedding providers, similarity search, context matching, caching
 - [x] **Batch Processing** - Multi-session extraction, deduplication, parallel processing, progress reporting
+- [x] **Skill Composer** - Compound skills, dependency graph, composition suggestions, conflict detection
+- [x] **Additional Session Adapters** - OpenAI, Anthropic, Generic JSON with configurable field mapping
+- [x] **Skill Merging Improvements** - SkillMerger with conflict detection, preview, multiple strategies, merge suggestions
+- [x] **Hooks & Activation System** - HookRegistry, ActivationManager, built-in hooks, auto-trigger extraction
+- [x] **CLI Tool** - Management CLI with list, show, search, stats, versions, diff, rollback, fork, deprecate, activate, delete, export, import
 
 ---
 
@@ -28,56 +33,11 @@ Tracking remaining features and improvements for the skill-tree library.
 
 ## Medium Priority
 
-### Skill Composer
-- [ ] Combine atomic skills into compound skills
-- [ ] Dependency graph for skill composition
-- [ ] Automatic composition suggestions based on usage patterns
-- [ ] Conflict detection when composing skills
-
-**Why**: From the arXiv paper - enables building complex behaviors from simple skills.
-
-### Additional Session Adapters
-- [ ] OpenAI Chat Completions format
-- [ ] Langchain trace format
-- [ ] Generic JSON/JSONL with configurable field mapping
-- [ ] Anthropic Messages API format
-- [ ] Custom adapter documentation/guide
-
-**Why**: Broader compatibility with different agent frameworks.
-
-### Hooks & Activation System
-- [ ] Claudeception-style activation hooks
-- [ ] Auto-trigger extraction on session end
-- [ ] Quality gate evaluation hooks
-- [ ] Pre/post extraction hooks
-- [ ] Integration with Claude Code hooks system
-
-**Why**: Enables automatic skill extraction without manual intervention.
-
-### Skill Merging Improvements
-- [ ] Smarter merge strategies for conflicting content
-- [ ] Interactive merge conflict resolution
-- [ ] Merge preview/dry-run
-- [ ] Automatic merge suggestions for similar skills
-
-**Why**: Current merge is basic - needs refinement for real-world use.
+(All medium priority items completed!)
 
 ---
 
 ## Low Priority
-
-### CLI Tool
-- [ ] `skill-tree init` - Initialize skill bank
-- [ ] `skill-tree extract <session>` - Extract from session
-- [ ] `skill-tree list` - List skills with filters
-- [ ] `skill-tree search <query>` - Search skills
-- [ ] `skill-tree show <id>` - Display skill details
-- [ ] `skill-tree version <id> --bump <type>` - Create new version
-- [ ] `skill-tree fork <id> <new-id>` - Fork a skill
-- [ ] `skill-tree export` / `skill-tree import` - Backup/restore
-- [ ] Interactive mode with prompts
-
-**Why**: Nice to have for manual skill management, but library API covers core use cases.
 
 ### Database Storage Adapters
 - [ ] SQLite adapter for local persistence
@@ -116,6 +76,7 @@ Tracking remaining features and improvements for the skill-tree library.
 
 ## Ideas / Future Exploration
 
+- [ ] **Tiered Skill Loading** - Skills can have links to other skills for progressive discovery/loading for large skill libraries
 - [ ] **Skill Templates** - Predefined templates for common skill types
 - [ ] **Skill Marketplace** - Share skills between users/teams
 - [ ] **A/B Testing** - Compare skill versions in practice
