@@ -1,7 +1,7 @@
 {
   "name": "skill-tree",
-  "version": "0.0.1",
-  "description": "Framework for agents to gradually refine skills",
+  "version": "0.1.0",
+  "description": "Library for managing agent skill versions and evolution - extract, iterate, and adapt skills from agent trajectories",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
@@ -19,13 +19,25 @@
     "build": "tsup src/index.ts --format cjs,esm --dts",
     "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
     "lint": "tsc --noEmit",
+    "test": "tsx test/run-all.ts",
+    "test:semver": "tsx test/semver.test.ts",
+    "test:adapters": "tsx test/adapters.test.ts",
+    "test:extraction": "tsx test/extraction.test.ts",
+    "test:storage": "tsx test/storage.test.ts",
+    "test:lineage": "tsx test/lineage.test.ts",
+    "test:skill-bank": "tsx test/skill-bank.test.ts",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
     "ai",
     "agents",
     "skills",
-    "llm"
+    "llm",
+    "versioning",
+    "extraction",
+    "trajectory",
+    "claude",
+    "skill-tree"
   ],
   "author": "",
   "license": "MIT",
@@ -34,7 +46,9 @@
     "url": "git+https://github.com/alexngai/skill-tree.git"
   },
   "devDependencies": {
+    "@types/node": "^25.0.10",
     "tsup": "^8.0.0",
+    "tsx": "^4.21.0",
     "typescript": "^5.0.0"
   }
 }

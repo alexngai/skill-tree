@@ -1,0 +1,27 @@
+/**
+ * Versioning module for semantic versioning and lineage tracking
+ */
+
+export {
+  parseVersion,
+  formatVersion,
+  isValidVersion,
+  compareVersions,
+  bumpVersion,
+  satisfiesRange,
+  getLatestVersion,
+  sortVersions,
+  inferBumpType,
+  type ParsedVersion,
+  type BumpType,
+  type VersionChanges,
+} from './semver.js';
+
+export {
+  LineageTracker,
+  type NewVersionOptions,
+  type ForkOptions,
+  type LineageTree,
+  type VersionDiff,
+  type SkillDiffChanges,
+} from './lineage.js';

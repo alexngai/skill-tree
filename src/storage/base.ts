@@ -1,0 +1,276 @@
+/**
+ * Base storage adapter interface and utilities
+ */
+
+import type {
+  StorageAdapter,
+  Skill,
+  SkillFilter,
+  SkillVersion,
+  SkillLineage,
+} from '../types.js';
+
+/**
+ * Abstract base class for storage adapters
+ */
+export abstract class BaseStorageAdapter implements StorageAdapter {
+  protected initialized = false;
+
+  abstract initialize(): Promise<void>;
+  abstract saveSkill(skill: Skill): Promise<void>;
+  abstract getSkill(id: string, version?: string): Promise<Skill | null>;
+  abstract listSkills(filter?: SkillFilter): Promise<Skill[]>;
+  abstract deleteSkill(id: string, version?: string): Promise<boolean>;
+  abstract getVersionHistory(skillId: string): Promise<SkillVersion[]>;
+  abstract getLineage(skillId: string): Promise<SkillLineage | null>;
+  abstract searchSkills(query: string): Promise<Skill[]>;
+
+  /**
+   * Ensure storage is initialized before operations
+   */
+  protected ensureInitialized(): void {
+    if (!this.initialized) {
+      throw new Error('Storage not initialized. Call initialize() first.');
+    }
+  }
+
+  /**
+   * Apply filters to a list of skills
+   */
+  protected applyFilter(skills: Skill[], filter?: SkillFilter): Skill[] {
+    if (!filter) return skills;
+
+    return skills.filter((skill) => {
+      // Status filter
+      if (filter.status && filter.status.length > 0) {
+        if (!filter.status.includes(skill.status)) return false;
+      }
+
+      // Tags filter (any match)
+      if (filter.tags && filter.tags.length > 0) {
+        const hasTag = filter.tags.some((tag) => skill.tags.includes(tag));
+        if (!hasTag) return false;
+      }
+
+      // Author filter
+      if (filter.author && skill.author !== filter.author) {
+        return false;
+      }
+
+      // Success rate filter
+      if (
+        filter.minSuccessRate !== undefined &&
+        skill.metrics.successRate < filter.minSuccessRate
+      ) {
+        return false;
+      }
+
+      // Date filters
+      if (filter.createdAfter && skill.createdAt < filter.createdAfter) {
+        return false;
+      }
+      if (filter.createdBefore && skill.createdAt > filter.createdBefore) {
+        return false;
+      }
+
+      return true;
+    });
+  }
+
+  /**
+   * Simple text search across skill fields
+   */
+  protected textSearch(skills: Skill[], query: string): Skill[] {
+    const lowerQuery = query.toLowerCase();
+    const terms = lowerQuery.split(/\s+/).filter((t) => t.length > 0);
+
+    return skills.filter((skill) => {
+      const searchText = [
+        skill.name,
+        skill.description,
+        skill.problem,
+        skill.solution,
+        ...skill.tags,
+        skill.triggerConditions.map((t) => t.value).join(' '),
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      // All terms must match
+      return terms.every((term) => searchText.includes(term));
+    });
+  }
+}
+
+/**
+ * In-memory storage adapter (useful for testing)
+ */
+export class MemoryStorageAdapter extends BaseStorageAdapter {
+  private skills = new Map<string, Map<string, Skill>>(); // skillId -> version -> skill
+  private lineages = new Map<string, SkillLineage>();
+
+  async initialize(): Promise<void> {
+    this.initialized = true;
+  }
+
+  async saveSkill(skill: Skill): Promise<void> {
+    this.ensureInitialized();
+
+    // Get or create version map for this skill
+    if (!this.skills.has(skill.id)) {
+      this.skills.set(skill.id, new Map());
+    }
+
+    const versionMap = this.skills.get(skill.id)!;
+    versionMap.set(skill.version, { ...skill });
+
+    // Update lineage
+    this.updateLineage(skill);
+  }
+
+  async getSkill(id: string, version?: string): Promise<Skill | null> {
+    this.ensureInitialized();
+
+    const versionMap = this.skills.get(id);
+    if (!versionMap) return null;
+
+    if (version) {
+      return versionMap.get(version) || null;
+    }
+
+    // Return latest version
+    const versions = Array.from(versionMap.keys()).sort(this.compareVersions);
+    const latestVersion = versions[versions.length - 1];
+    return latestVersion ? versionMap.get(latestVersion) || null : null;
+  }
+
+  async listSkills(filter?: SkillFilter): Promise<Skill[]> {
+    this.ensureInitialized();
+
+    // Get latest version of each skill
+    const skills: Skill[] = [];
+    for (const versionMap of this.skills.values()) {
+      const versions = Array.from(versionMap.keys()).sort(this.compareVersions);
+      const latestVersion = versions[versions.length - 1];
+      if (latestVersion) {
+        const skill = versionMap.get(latestVersion);
+        if (skill) skills.push(skill);
+      }
+    }
+
+    return this.applyFilter(skills, filter);
+  }
+
+  async deleteSkill(id: string, version?: string): Promise<boolean> {
+    this.ensureInitialized();
+
+    if (version) {
+      const versionMap = this.skills.get(id);
+      if (!versionMap) return false;
+      return versionMap.delete(version);
+    }
+
+    // Delete all versions
+    const existed = this.skills.has(id);
+    this.skills.delete(id);
+    this.lineages.delete(id);
+    return existed;
+  }
+
+  async getVersionHistory(skillId: string): Promise<SkillVersion[]> {
+    this.ensureInitialized();
+
+    const versionMap = this.skills.get(skillId);
+    if (!versionMap) return [];
+
+    const versions: SkillVersion[] = [];
+    for (const [version, skill] of versionMap) {
+      versions.push({
+        skillId,
+        version,
+        skill,
+        changelog: '', // Not tracked in memory
+        createdAt: skill.createdAt,
+        contentHash: this.hashSkill(skill),
+      });
+    }
+
+    return versions.sort((a, b) => this.compareVersions(a.version, b.version));
+  }
+
+  async getLineage(skillId: string): Promise<SkillLineage | null> {
+    this.ensureInitialized();
+    return this.lineages.get(skillId) || null;
+  }
+
+  async searchSkills(query: string): Promise<Skill[]> {
+    this.ensureInitialized();
+    const allSkills = await this.listSkills();
+    return this.textSearch(allSkills, query);
+  }
+
+  private updateLineage(skill: Skill): void {
+    if (!this.lineages.has(skill.id)) {
+      this.lineages.set(skill.id, {
+        rootId: skill.id,
+        versions: [],
+        forks: [],
+      });
+    }
+
+    const lineage = this.lineages.get(skill.id)!;
+    const existingIndex = lineage.versions.findIndex((v) => v.version === skill.version);
+
+    const versionEntry: SkillVersion = {
+      skillId: skill.id,
+      version: skill.version,
+      skill,
+      changelog: '',
+      createdAt: skill.createdAt,
+      contentHash: this.hashSkill(skill),
+    };
+
+    if (existingIndex >= 0) {
+      lineage.versions[existingIndex] = versionEntry;
+    } else {
+      lineage.versions.push(versionEntry);
+      lineage.versions.sort((a, b) => this.compareVersions(a.version, b.version));
+    }
+  }
+
+  private compareVersions(a: string, b: string): number {
+    const partsA = a.split('.').map(Number);
+    const partsB = b.split('.').map(Number);
+
+    for (let i = 0; i < Math.max(partsA.length, partsB.length); i++) {
+      const numA = partsA[i] || 0;
+      const numB = partsB[i] || 0;
+      if (numA !== numB) return numA - numB;
+    }
+    return 0;
+  }
+
+  private hashSkill(skill: Skill): string {
+    // Simple hash for content integrity
+    const content = JSON.stringify({
+      problem: skill.problem,
+      solution: skill.solution,
+      triggerConditions: skill.triggerConditions,
+    });
+    let hash = 0;
+    for (let i = 0; i < content.length; i++) {
+      const char = content.charCodeAt(i);
+      hash = (hash << 5) - hash + char;
+      hash = hash & hash;
+    }
+    return Math.abs(hash).toString(16);
+  }
+
+  /**
+   * Clear all stored skills (for testing)
+   */
+  clear(): void {
+    this.skills.clear();
+    this.lineages.clear();
+  }
+}
