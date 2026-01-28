@@ -19,7 +19,13 @@
     "build": "tsup src/index.ts --format cjs,esm --dts",
     "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
     "lint": "tsc --noEmit",
-    "test": "tsx test/semver.test.ts",
+    "test": "tsx test/run-all.ts",
+    "test:semver": "tsx test/semver.test.ts",
+    "test:adapters": "tsx test/adapters.test.ts",
+    "test:extraction": "tsx test/extraction.test.ts",
+    "test:storage": "tsx test/storage.test.ts",
+    "test:lineage": "tsx test/lineage.test.ts",
+    "test:skill-bank": "tsx test/skill-bank.test.ts",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
