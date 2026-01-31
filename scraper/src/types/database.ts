@@ -2,7 +2,7 @@
  * Database adapter types
  */
 
-import type { RawSkill, SkillFilter, SkillSearchResult } from './skill.js';
+import type { RawSkill, IndexedSkill, SkillFilter, SkillSearchResult } from './skill.js';
 import type {
   TaxonomyNode,
   TaxonomyTree,
@@ -10,6 +10,13 @@ import type {
   SkillRelationship,
 } from './taxonomy.js';
 import type { ScrapeState } from './scraper.js';
+
+/**
+ * Update payload for skills - supports both RawSkill and IndexedSkill properties
+ */
+export type SkillUpdate = Partial<RawSkill> & Partial<Pick<IndexedSkill,
+  'primaryPath' | 'secondaryPaths' | 'confidence' | 'classificationReasoning' | 'tags'
+>>;
 
 /**
  * Abstract database adapter interface
@@ -26,7 +33,7 @@ export interface DatabaseAdapter {
   getSkill(id: string): Promise<RawSkill | null>;
   getSkillBySlug(slug: string): Promise<RawSkill | null>;
   listSkills(filter?: SkillFilter): Promise<RawSkill[]>;
-  updateSkill(id: string, updates: Partial<RawSkill>): Promise<void>;
+  updateSkill(id: string, updates: SkillUpdate): Promise<void>;
   deleteSkill(id: string): Promise<boolean>;
   skillExists(slug: string): Promise<boolean>;
 

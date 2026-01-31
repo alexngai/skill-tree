@@ -56,8 +56,8 @@ export function parseSkillMd(
  * Parse and validate frontmatter
  */
 function parseFrontmatter(data: Record<string, unknown>): SkillFrontmatter {
-  const name = String(data.name || data.title || '').trim();
-  const description = String(data.description || '').trim();
+  const name = String(data['name'] || data['title'] || '').trim();
+  const description = String(data['description'] || '').trim();
 
   if (!name) {
     throw new Error('Skill must have a name in frontmatter');
@@ -70,8 +70,8 @@ function parseFrontmatter(data: Record<string, unknown>): SkillFrontmatter {
   return {
     name,
     description,
-    homepage: data.homepage ? String(data.homepage) : undefined,
-    metadata: typeof data.metadata === 'object' ? (data.metadata as Record<string, unknown>) : undefined,
+    homepage: data['homepage'] ? String(data['homepage']) : undefined,
+    metadata: typeof data['metadata'] === 'object' ? (data['metadata'] as Record<string, unknown>) : undefined,
   };
 }
 
@@ -118,9 +118,9 @@ export function parseMetaJson(content: string): SkillMeta {
         : undefined,
       history: Array.isArray(data.history)
         ? data.history.map((h: Record<string, unknown>) => ({
-            version: String(h.version || ''),
-            publishedAt: Number(h.publishedAt || 0),
-            commit: h.commit ? String(h.commit) : undefined,
+            version: String(h['version'] || ''),
+            publishedAt: Number(h['publishedAt'] || 0),
+            commit: h['commit'] ? String(h['commit']) : undefined,
           }))
         : undefined,
     };
@@ -207,8 +207,9 @@ export function extractAuthorFromPath(path: string): string {
 
   // Look for 'skills' directory and take the next part as author
   const skillsIndex = parts.findIndex((p) => p.toLowerCase() === 'skills');
-  if (skillsIndex !== -1 && parts[skillsIndex + 1]) {
-    return parts[skillsIndex + 1];
+  const authorPart = parts[skillsIndex + 1];
+  if (skillsIndex !== -1 && authorPart) {
+    return authorPart;
   }
 
   // Otherwise take the first directory

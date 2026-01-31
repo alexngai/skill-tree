@@ -433,10 +433,11 @@ export function convertToSkillTree(
   let hasStructuredContent = false;
 
   if (parseStructuredContent) {
-    sections = parseMarkdownSections(
-      skill.content,
-      sectionPatterns || DEFAULT_SECTION_PATTERNS
-    );
+    // Merge custom patterns with defaults
+    const patterns = sectionPatterns
+      ? { ...DEFAULT_SECTION_PATTERNS, ...sectionPatterns }
+      : DEFAULT_SECTION_PATTERNS;
+    sections = parseMarkdownSections(skill.content, patterns);
 
     hasStructuredContent = !!(
       sections.problem ||

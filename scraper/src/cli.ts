@@ -52,7 +52,8 @@ program
   .description('Scrape skills from GitHub sources')
   .argument('[url]', 'Repository or awesome-list URL')
   .option('-d, --discover', 'Discover from default sources')
-  .action(async (url?: string, options?: { discover?: boolean }) => {
+  .option('-f, --force', 'Force scrape even if no changes detected')
+  .action(async (url?: string, options?: { discover?: boolean; force?: boolean }) => {
     const spinner = ora('Initializing...').start();
 
     try {
@@ -96,15 +97,24 @@ program
 
       spinner.text = `Scraping ${sources.length} source(s)...`;
 
-      const results = await scraper.scrapeAll(sources);
+      const results = await scraper.scrapeAll(sources, { force: options?.force });
 
       let totalDiscovered = 0;
       let totalScraped = 0;
+      let totalSkipped = 0;
       let totalFailed = 0;
+      let totalUnchanged = 0;
 
       for (const [sourceUrl, result] of results) {
+        if (result.unchanged) {
+          totalUnchanged++;
+          logger.info(`${sourceUrl}: unchanged`);
+          continue;
+        }
+
         totalDiscovered += result.discovered;
         totalScraped += result.scraped;
+        totalSkipped += result.skipped;
         totalFailed += result.failed;
 
         if (result.errors.length > 0) {
@@ -113,8 +123,9 @@ program
         }
       }
 
+      const unchangedMsg = totalUnchanged > 0 ? `, ${totalUnchanged} unchanged` : '';
       spinner.succeed(
-        `Scraped ${totalScraped} skills (${totalDiscovered} discovered, ${totalFailed} failed)`
+        `Scraped ${totalScraped} skills (${totalDiscovered} discovered, ${totalSkipped} existing, ${totalFailed} failed${unchangedMsg})`
       );
     } catch (err) {
       spinner.fail(`Scrape failed: ${err}`);
@@ -318,6 +329,98 @@ program
       for (const { skill } of results) {
         console.log(`${pc.bold(skill.name)} (${skill.slug})`);
         console.log(`  ${pc.dim(skill.description.substring(0, 80))}...`);
+        console.log();
+      }
+    } catch (err) {
+      console.error(pc.red(`Error: ${err}`));
+      process.exit(1);
+    }
+  });
+
+// Find command - advanced filtering
+program
+  .command('find')
+  .description('Find skills with advanced filters')
+  .option('-t, --tag <tags...>', 'Filter by tags (multiple allowed)')
+  .option('-a, --author <author>', 'Filter by author')
+  .option('-r, --repo <repo>', 'Filter by source repository')
+  .option('-s, --status <status>', 'Filter by status (raw, indexed, failed)')
+  .option('-c, --category <path>', 'Filter by taxonomy path (e.g., "Development/Python")')
+  .option('-l, --limit <n>', 'Limit results', '20')
+  .option('--json', 'Output as JSON')
+  .action(async (options: {
+    tag?: string[];
+    author?: string;
+    repo?: string;
+    status?: string;
+    category?: string;
+    limit?: string;
+    json?: boolean;
+  }) => {
+    try {
+      loadConfig();
+      const database = await getDatabase();
+
+      // Build filter
+      const filter = {
+        status: options.status ? [options.status as 'raw' | 'indexed' | 'failed'] : undefined,
+        author: options.author,
+        sourceRepo: options.repo,
+        tags: options.tag,
+        limit: parseInt(options.limit || '20', 10),
+      };
+
+      let skills = await database.listSkills(filter);
+
+      // Filter by category if specified
+      if (options.category) {
+        const categoryPath = options.category.split('/');
+        skills = skills.filter(skill => {
+          const indexed = skill as IndexedSkill;
+          if (!indexed.primaryPath) return false;
+          // Check if skill's primary path starts with the filter path
+          return categoryPath.every((cat, i) =>
+            indexed.primaryPath[i]?.toLowerCase() === cat.toLowerCase()
+          );
+        });
+      }
+
+      if (skills.length === 0) {
+        if (options.json) {
+          console.log(JSON.stringify([]));
+        } else {
+          console.log(pc.dim('No skills found matching filters.'));
+        }
+        return;
+      }
+
+      if (options.json) {
+        console.log(JSON.stringify(skills, null, 2));
+        return;
+      }
+
+      console.log(`Found ${skills.length} skill(s):\n`);
+
+      for (const skill of skills) {
+        const indexed = skill as IndexedSkill;
+        const status = skill.status === 'indexed'
+          ? pc.green('●')
+          : skill.status === 'failed'
+          ? pc.red('●')
+          : pc.yellow('●');
+
+        console.log(`${status} ${pc.bold(skill.name)} (${skill.slug})`);
+        console.log(`  ${pc.dim(skill.description.substring(0, 70))}...`);
+        console.log(`  ${pc.dim(`Author: ${skill.author} | Repo: ${skill.sourceRepo}`)}`);
+
+        if (indexed.primaryPath) {
+          console.log(`  ${pc.cyan('Category:')} ${indexed.primaryPath.join(' > ')}`);
+        }
+
+        if (indexed.tags && indexed.tags.length > 0) {
+          console.log(`  ${pc.cyan('Tags:')} ${indexed.tags.slice(0, 5).join(', ')}`);
+        }
+
         console.log();
       }
     } catch (err) {

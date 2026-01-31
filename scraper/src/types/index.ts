@@ -41,4 +41,5 @@ export type {
   DatabaseConfig,
   PostgresConnectionConfig,
   MigrationInfo,
+  SkillUpdate,
 } from './database.js';

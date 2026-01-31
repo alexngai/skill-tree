@@ -27,6 +27,13 @@ export interface ScrapeResult {
   skipped: number;
   failed: number;
   errors: string[];
+  /** Whether the source was skipped due to no changes */
+  unchanged?: boolean;
+}
+
+export interface ScrapeOptions {
+  /** Force scrape even if no changes detected */
+  force?: boolean;
 }
 
 export class ScraperService {
@@ -46,9 +53,9 @@ export class ScraperService {
   }
 
   /**
-   * Scrape skills from a source
+   * Scrape skills from a source with incremental support
    */
-  async scrape(source: SkillSource): Promise<ScrapeResult> {
+  async scrape(source: SkillSource, options: ScrapeOptions = {}): Promise<ScrapeResult> {
     const result: ScrapeResult = {
       discovered: 0,
       scraped: 0,
@@ -57,11 +64,38 @@ export class ScraperService {
       errors: [],
     };
 
-    // Update scrape state
+    // Check for incremental scraping
+    const previousState = await this.db.getScrapeState(source.url);
+    let currentCommitSha: string | undefined;
+
+    // Try to get current commit SHA for change detection
+    if (source.type === 'repository' || source.type === 'awesome-list') {
+      try {
+        const parsed = GitHubClient.parseRepoUrl(source.url);
+        if (parsed) {
+          currentCommitSha = await this.github.getLatestCommit(parsed.owner, parsed.name);
+
+          // Check if unchanged
+          if (!options.force && previousState?.lastCommitSha === currentCommitSha) {
+            logger.info(`No changes detected for ${source.url} (commit: ${currentCommitSha.substring(0, 7)})`);
+            return { ...result, unchanged: true };
+          }
+
+          if (previousState?.lastCommitSha) {
+            logger.info(`Changes detected: ${previousState.lastCommitSha.substring(0, 7)} -> ${currentCommitSha.substring(0, 7)}`);
+          }
+        }
+      } catch (err) {
+        logger.warn(`Could not check for changes: ${err}`);
+      }
+    }
+
+    // Update scrape state to in_progress
     await this.db.upsertScrapeState({
       sourceUrl: source.url,
       status: 'in_progress',
       skillCount: 0,
+      lastCommitSha: currentCommitSha,
     });
 
     try {
@@ -99,6 +133,7 @@ export class ScraperService {
         status: 'completed',
         skillCount: result.scraped,
         lastScrapedAt: new Date(),
+        lastCommitSha: currentCommitSha,
       });
     } catch (err) {
       await this.db.upsertScrapeState({
@@ -106,6 +141,7 @@ export class ScraperService {
         status: 'failed',
         skillCount: result.scraped,
         error: String(err),
+        lastCommitSha: currentCommitSha,
       });
       throw err;
     }
@@ -116,12 +152,12 @@ export class ScraperService {
   /**
    * Scrape skills from multiple sources
    */
-  async scrapeAll(sources: SkillSource[]): Promise<Map<string, ScrapeResult>> {
+  async scrapeAll(sources: SkillSource[], options: ScrapeOptions = {}): Promise<Map<string, ScrapeResult>> {
     const results = new Map<string, ScrapeResult>();
 
     for (const source of sources) {
       try {
-        const result = await this.scrape(source);
+        const result = await this.scrape(source, options);
         results.set(source.url, result);
       } catch (err) {
         logger.error(`Failed to scrape ${source.url}: ${err}`);

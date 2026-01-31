@@ -718,93 +718,93 @@ export class PostgresAdapter implements DatabaseAdapter {
     };
   }
 
-  // Row converters
+  // Row converters - using bracket notation for Record<string, unknown> access
   private rowToSkill(row: Record<string, unknown>): RawSkill {
     return {
-      id: String(row.id),
-      slug: String(row.slug),
-      name: String(row.name),
-      displayName: row.display_name ? String(row.display_name) : undefined,
-      sourceRepo: String(row.source_repo),
-      sourcePath: String(row.source_path),
-      sourceUrl: String(row.source_url),
-      author: String(row.author),
-      description: String(row.description),
-      content: String(row.content),
-      version: String(row.version),
-      homepage: row.homepage ? String(row.homepage) : undefined,
-      metadata: row.metadata as Record<string, unknown> | undefined,
-      status: row.status as 'raw' | 'indexed' | 'failed',
-      indexedAt: row.indexed_at ? new Date(row.indexed_at as string) : undefined,
-      indexingError: row.indexing_error
-        ? String(row.indexing_error)
+      id: String(row['id']),
+      slug: String(row['slug']),
+      name: String(row['name']),
+      displayName: row['display_name'] ? String(row['display_name']) : undefined,
+      sourceRepo: String(row['source_repo']),
+      sourcePath: String(row['source_path']),
+      sourceUrl: String(row['source_url']),
+      author: String(row['author']),
+      description: String(row['description']),
+      content: String(row['content']),
+      version: String(row['version']),
+      homepage: row['homepage'] ? String(row['homepage']) : undefined,
+      metadata: row['metadata'] as Record<string, unknown> | undefined,
+      status: row['status'] as 'raw' | 'indexed' | 'failed',
+      indexedAt: row['indexed_at'] ? new Date(row['indexed_at'] as string) : undefined,
+      indexingError: row['indexing_error']
+        ? String(row['indexing_error'])
         : undefined,
-      scrapedAt: new Date(row.scraped_at as string),
-      updatedAt: new Date(row.updated_at as string),
-      publishedAt: row.published_at
-        ? new Date(row.published_at as string)
+      scrapedAt: new Date(row['scraped_at'] as string),
+      updatedAt: new Date(row['updated_at'] as string),
+      publishedAt: row['published_at']
+        ? new Date(row['published_at'] as string)
         : undefined,
     };
   }
 
   private rowToTaxonomyNode(row: Record<string, unknown>): TaxonomyNode {
     return {
-      id: String(row.id),
-      name: String(row.name),
-      path: row.path as string[],
-      fullPath: String(row.full_path),
-      parentId: row.parent_id ? String(row.parent_id) : null,
-      depth: Number(row.depth),
-      childCount: Number(row.child_count),
-      skillCount: Number(row.skill_count),
-      createdBy: row.created_by as 'ai' | 'manual',
-      creationReasoning: row.creation_reasoning
-        ? String(row.creation_reasoning)
+      id: String(row['id']),
+      name: String(row['name']),
+      path: row['path'] as string[],
+      fullPath: String(row['full_path']),
+      parentId: row['parent_id'] ? String(row['parent_id']) : null,
+      depth: Number(row['depth']),
+      childCount: Number(row['child_count']),
+      skillCount: Number(row['skill_count']),
+      createdBy: row['created_by'] as 'ai' | 'manual',
+      creationReasoning: row['creation_reasoning']
+        ? String(row['creation_reasoning'])
         : undefined,
-      createdAt: new Date(row.created_at as string),
-      updatedAt: new Date(row.updated_at as string),
+      createdAt: new Date(row['created_at'] as string),
+      updatedAt: new Date(row['updated_at'] as string),
     };
   }
 
   private rowToPlacement(row: Record<string, unknown>): SkillPlacement {
     return {
-      id: String(row.id),
-      skillId: String(row.skill_id),
-      taxonomyNodeId: String(row.taxonomy_node_id),
-      isPrimary: Boolean(row.is_primary),
-      confidence: Number(row.confidence),
-      reasoning: String(row.reasoning),
-      placedAt: new Date(row.placed_at as string),
-      placedBy: row.placed_by as 'ai' | 'manual',
+      id: String(row['id']),
+      skillId: String(row['skill_id']),
+      taxonomyNodeId: String(row['taxonomy_node_id']),
+      isPrimary: Boolean(row['is_primary']),
+      confidence: Number(row['confidence']),
+      reasoning: String(row['reasoning']),
+      placedAt: new Date(row['placed_at'] as string),
+      placedBy: row['placed_by'] as 'ai' | 'manual',
     };
   }
 
   private rowToRelationship(row: Record<string, unknown>): SkillRelationship {
     return {
-      id: String(row.id),
-      sourceSkillId: String(row.source_skill_id),
-      targetSkillId: String(row.target_skill_id),
-      type: row.type as 'depends_on' | 'extends' | 'alternative' | 'related',
-      strength: Number(row.strength),
-      reasoning: String(row.reasoning),
-      detectedAt: new Date(row.detected_at as string),
-      detectedBy: row.detected_by as 'ai' | 'manual',
+      id: String(row['id']),
+      sourceSkillId: String(row['source_skill_id']),
+      targetSkillId: String(row['target_skill_id']),
+      type: row['type'] as 'depends_on' | 'extends' | 'alternative' | 'related',
+      strength: Number(row['strength']),
+      reasoning: String(row['reasoning']),
+      detectedAt: new Date(row['detected_at'] as string),
+      detectedBy: row['detected_by'] as 'ai' | 'manual',
     };
   }
 
   private rowToScrapeState(row: Record<string, unknown>): ScrapeState {
     return {
-      id: String(row.id),
-      sourceUrl: String(row.source_url),
-      lastScrapedAt: row.last_scraped_at
-        ? new Date(row.last_scraped_at as string)
+      id: String(row['id']),
+      sourceUrl: String(row['source_url']),
+      lastScrapedAt: row['last_scraped_at']
+        ? new Date(row['last_scraped_at'] as string)
         : undefined,
-      lastCommitSha: row.last_commit_sha
-        ? String(row.last_commit_sha)
+      lastCommitSha: row['last_commit_sha']
+        ? String(row['last_commit_sha'])
         : undefined,
-      skillCount: Number(row.skill_count),
-      status: row.status as 'pending' | 'in_progress' | 'completed' | 'failed',
-      error: row.error ? String(row.error) : undefined,
+      skillCount: Number(row['skill_count']),
+      status: row['status'] as 'pending' | 'in_progress' | 'completed' | 'failed',
+      error: row['error'] ? String(row['error']) : undefined,
     };
   }
 }

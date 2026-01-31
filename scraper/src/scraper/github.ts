@@ -239,6 +239,18 @@ export class GitHubClient {
   }
 
   /**
+   * Get the latest commit SHA for a repository branch
+   */
+  async getLatestCommit(owner: string, name: string, branch = 'HEAD'): Promise<string> {
+    const data = await this.request<{
+      sha: string;
+      commit: { message: string };
+    }>(`/repos/${owner}/${name}/commits/${branch}`, { useCache: false });
+
+    return data.sha;
+  }
+
+  /**
    * Get current rate limit status
    */
   async getRateLimit(): Promise<RateLimitInfo> {

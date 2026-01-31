@@ -9,6 +9,17 @@ import { logger } from '../utils/logger.js';
 
 export type PermissionMode = 'auto-approve' | 'auto-deny' | 'callback' | 'interactive';
 
+/**
+ * Session update types we handle from acp-factory
+ * Defined locally to avoid type drift issues with the library
+ */
+interface SessionUpdate {
+  type: string;
+  content?: { text?: string };
+  tool?: string;
+  status?: string;
+}
+
 export interface SpawnOptions {
   permissionMode?: PermissionMode;
   workingDirectory?: string;
@@ -59,8 +70,8 @@ export class AgentSpawner {
       env: mergedOptions.env,
     });
 
-    // Note: createSession API may require options depending on acp-factory version
-    const session = await (handle as any).createSession({});
+    // createSession takes cwd as first argument
+    const session = await handle.createSession(mergedOptions.workingDirectory || process.cwd());
 
     const handleId = `${this.agentType}-${Date.now()}`;
     this.activeHandles.set(handleId, handle);
@@ -82,8 +93,8 @@ export class AgentSpawner {
       let output = '';
 
       for await (const update of session.prompt(task.prompt)) {
-        // Type assertion for session update - API may vary by acp-factory version
-        const u = update as any;
+        // Cast to our local SessionUpdate type for consistent handling
+        const u = update as unknown as SessionUpdate;
         if (u.type === 'agent_message_chunk' && u.content?.text) {
           output += u.content.text;
         } else if (u.type === 'tool_call') {
