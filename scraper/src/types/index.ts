@@ -39,5 +39,6 @@ export type {
   DatabaseAdapter,
   DatabaseStats,
   DatabaseConfig,
+  PostgresConnectionConfig,
   MigrationInfo,
 } from './database.js';

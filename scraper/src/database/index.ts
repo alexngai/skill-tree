@@ -4,8 +4,10 @@
 
 export * from './schema.js';
 export { SQLiteAdapter } from './sqlite.js';
+export { PostgresAdapter, type PostgresConfig } from './postgres.js';
 
 import { SQLiteAdapter } from './sqlite.js';
+import { PostgresAdapter } from './postgres.js';
 import type { DatabaseAdapter, DatabaseConfig } from '../types/index.js';
 
 /**
@@ -14,9 +16,12 @@ import type { DatabaseAdapter, DatabaseConfig } from '../types/index.js';
 export function createDatabase(config: DatabaseConfig): DatabaseAdapter {
   switch (config.type) {
     case 'sqlite':
-      return new SQLiteAdapter(config.url);
+      return new SQLiteAdapter(config.path);
     case 'postgresql':
-      throw new Error('PostgreSQL adapter not yet implemented');
+      if (!config.postgres) {
+        throw new Error('PostgreSQL configuration required');
+      }
+      return new PostgresAdapter(config.postgres);
     default:
       throw new Error(`Unknown database type: ${config.type}`);
   }

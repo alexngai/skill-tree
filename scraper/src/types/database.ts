@@ -77,13 +77,28 @@ export interface DatabaseStats {
 }
 
 /**
+ * PostgreSQL configuration
+ */
+export interface PostgresConnectionConfig {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  ssl?: boolean;
+  maxConnections?: number;
+}
+
+/**
  * Database configuration
  */
 export interface DatabaseConfig {
   /** Database type */
   type: 'sqlite' | 'postgresql';
-  /** SQLite: file path, PostgreSQL: connection string */
-  url: string;
+  /** SQLite file path */
+  path: string;
+  /** PostgreSQL connection config */
+  postgres?: PostgresConnectionConfig;
   /** Enable verbose logging */
   debug?: boolean;
 }

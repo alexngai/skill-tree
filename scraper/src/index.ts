@@ -5,12 +5,14 @@
  * - GitHub scraper for discovering skills from awesome-lists and repositories
  * - AI-powered classification using Claude
  * - Hierarchical taxonomy management
- * - SQLite storage with PostgreSQL migration path
+ * - SQLite storage with PostgreSQL + pgvector migration path
+ * - Agent spawning via acp-factory for parallel processing
+ * - Seed management for configurable skill sources
  *
  * @packageDocumentation
  */
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 // Configuration
 export { loadConfig, getConfig, resetConfig, type Config } from './config.js';
@@ -19,12 +21,37 @@ export { loadConfig, getConfig, resetConfig, type Config } from './config.js';
 export {
   createDatabase,
   SQLiteAdapter,
+  PostgresAdapter,
   skills,
   taxonomyNodes,
   skillPlacements,
   skillRelationships,
   scrapeState,
+  type PostgresConfig,
 } from './database/index.js';
+
+// Agents
+export {
+  AgentSpawner,
+  ScraperAgentSpawner,
+  IndexerAgentSpawner,
+  type SpawnOptions,
+  type PermissionMode,
+  type WorkerTask,
+  type WorkerResult,
+} from './agents/index.js';
+
+// Seeds
+export {
+  SeedManager,
+  PRESET_SEEDS,
+  SeedEntrySchema,
+  SeedCollectionSchema,
+  UserSeedConfigSchema,
+  type SeedEntry,
+  type SeedCollection,
+  type UserSeedConfig,
+} from './seeds/index.js';
 
 // Scraper
 export {
@@ -98,5 +125,6 @@ export type {
   DatabaseAdapter,
   DatabaseStats,
   DatabaseConfig,
+  PostgresConnectionConfig,
   MigrationInfo,
 } from './types/index.js';
