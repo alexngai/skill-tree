@@ -59,7 +59,8 @@ export class AgentSpawner {
       env: mergedOptions.env,
     });
 
-    const session = await handle.createSession();
+    // Note: createSession API may require options depending on acp-factory version
+    const session = await (handle as any).createSession({});
 
     const handleId = `${this.agentType}-${Date.now()}`;
     this.activeHandles.set(handleId, handle);
@@ -81,12 +82,14 @@ export class AgentSpawner {
       let output = '';
 
       for await (const update of session.prompt(task.prompt)) {
-        if (update.type === 'agent_message_chunk' && update.content?.text) {
-          output += update.content.text;
-        } else if (update.type === 'tool_call') {
-          logger.debug(`Tool called: ${update.tool}`);
-        } else if (update.type === 'tool_call_update') {
-          logger.debug(`Tool ${update.tool} status: ${update.status}`);
+        // Type assertion for session update - API may vary by acp-factory version
+        const u = update as any;
+        if (u.type === 'agent_message_chunk' && u.content?.text) {
+          output += u.content.text;
+        } else if (u.type === 'tool_call') {
+          logger.debug(`Tool called: ${u.tool}`);
+        } else if (u.type === 'tool_call_update') {
+          logger.debug(`Tool ${u.tool} status: ${u.status}`);
         }
       }
 

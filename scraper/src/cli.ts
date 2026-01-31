@@ -14,7 +14,8 @@ import { createDatabase } from './database/index.js';
 import { ScraperService } from './scraper/index.js';
 import { IndexerService } from './indexer/index.js';
 import { logger, setLogLevel } from './utils/index.js';
-import type { SkillSource, DatabaseAdapter, RawSkill } from './types/index.js';
+import { exportSkills } from './compat/index.js';
+import type { SkillSource, DatabaseAdapter, RawSkill, IndexedSkill } from './types/index.js';
 
 const VERSION = '0.1.0';
 
@@ -40,7 +41,7 @@ const program = new Command()
   .option('-v, --verbose', 'Enable verbose output')
   .option('-q, --quiet', 'Minimal output')
   .hook('preAction', (thisCommand) => {
-    const opts = thisCommand.opts();
+    const opts = thisCommand.opts() as { verbose?: boolean; quiet?: boolean };
     if (opts.verbose) setLogLevel('debug');
     if (opts.quiet) setLogLevel('error');
   });
@@ -272,12 +273,14 @@ program
       console.log(`${pc.dim('Status:')} ${skill.status}`);
       console.log(`${pc.dim('Source:')} ${skill.sourceUrl}`);
 
-      if (skill.primaryPath) {
-        console.log(`${pc.dim('Taxonomy:')} ${skill.primaryPath.join(' / ')}`);
+      // Cast to IndexedSkill to access optional indexed properties
+      const indexedSkill = skill as IndexedSkill;
+      if (indexedSkill.primaryPath) {
+        console.log(`${pc.dim('Taxonomy:')} ${indexedSkill.primaryPath.join(' / ')}`);
       }
 
-      if (skill.tags && skill.tags.length > 0) {
-        console.log(`${pc.dim('Tags:')} ${skill.tags.join(', ')}`);
+      if (indexedSkill.tags && indexedSkill.tags.length > 0) {
+        console.log(`${pc.dim('Tags:')} ${indexedSkill.tags.join(', ')}`);
       }
 
       console.log(`\n${pc.dim('Description:')}`);
@@ -376,6 +379,73 @@ program
       await writeFile(options.output, JSON.stringify(exportData, null, 2));
 
       spinner.succeed(`Exported to ${options.output}`);
+    } catch (err) {
+      spinner.fail(`Export failed: ${err}`);
+      process.exit(1);
+    }
+  });
+
+// Export to skill-tree format
+program
+  .command('export-skilltree')
+  .description('Export skills to skill-tree compatible format')
+  .option('-o, --output <path>', 'Output path (file or directory)', 'skills-export.json')
+  .option('-f, --format <format>', 'Output format (json, yaml, directory)', 'json')
+  .option('--indexed-only', 'Only export indexed skills')
+  .option('--min-confidence <n>', 'Minimum confidence threshold', '0.7')
+  .option('--no-metadata', 'Exclude export metadata')
+  .action(async (options: {
+    output: string;
+    format: string;
+    indexedOnly?: boolean;
+    minConfidence?: string;
+    metadata?: boolean;
+  }) => {
+    const spinner = ora('Exporting to skill-tree format...').start();
+
+    try {
+      loadConfig();
+      const database = await getDatabase();
+
+      const skills = await database.listSkills({
+        status: options.indexedOnly ? ['indexed'] : undefined,
+      });
+
+      if (skills.length === 0) {
+        spinner.fail('No skills found to export');
+        process.exit(1);
+      }
+
+      spinner.text = `Converting ${skills.length} skills...`;
+
+      const result = await exportSkills(skills, {
+        outputPath: options.output,
+        format: options.format as 'json' | 'yaml' | 'directory',
+        indexedOnly: options.indexedOnly,
+        minConfidence: options.minConfidence ? parseFloat(options.minConfidence) : undefined,
+        includeMetadata: options.metadata !== false,
+        prettyPrint: true,
+      });
+
+      if (result.success) {
+        spinner.succeed(
+          `Exported ${result.skillCount} skills to ${result.outputPath}\n` +
+          `  ${pc.dim('With structured content:')} ${result.stats.withStructuredContent}\n` +
+          `  ${pc.dim('With warnings:')} ${result.stats.withWarnings}`
+        );
+
+        if (result.warnings.length > 0 && result.warnings.length <= 5) {
+          console.log(`\n${pc.yellow('Warnings:')}`);
+          result.warnings.forEach(w => console.log(`  ${pc.dim('•')} ${w}`));
+        } else if (result.warnings.length > 5) {
+          console.log(`\n${pc.yellow(`${result.warnings.length} warnings (showing first 5):`)}`);
+          result.warnings.slice(0, 5).forEach(w => console.log(`  ${pc.dim('•')} ${w}`));
+        }
+      } else {
+        spinner.fail(`Export failed:`);
+        result.errors.forEach(e => console.error(`  ${pc.red('•')} ${e}`));
+        process.exit(1);
+      }
     } catch (err) {
       spinner.fail(`Export failed: ${err}`);
       process.exit(1);

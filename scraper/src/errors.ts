@@ -6,13 +6,16 @@
  * Base error class for all skill indexer errors
  */
 export class SkillIndexerError extends Error {
+  override readonly cause?: Error;
+
   constructor(
     message: string,
     public readonly code: string,
-    public readonly cause?: Error
+    cause?: Error
   ) {
-    super(message);
+    super(message, { cause });
     this.name = 'SkillIndexerError';
+    this.cause = cause;
 
     // Maintain proper stack trace in V8 environments
     if (Error.captureStackTrace) {

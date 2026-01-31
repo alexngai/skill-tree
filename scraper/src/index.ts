@@ -105,6 +105,23 @@ export {
   type ErrorCode,
 } from './errors.js';
 
+// Compatibility (skill-tree integration)
+export {
+  convertToSkillTree,
+  convertManyToSkillTree,
+  parseMarkdownSections,
+  extractTriggerConditions,
+  exportSkills,
+  exportSkillsToJson,
+  exportSkillsToYaml,
+  exportSkillsToDirectory,
+  type ConversionOptions,
+  type ConversionResult,
+  type MarkdownSections,
+  type ExportOptions,
+  type ExportResult,
+} from './compat/index.js';
+
 // Utilities
 export {
   logger,

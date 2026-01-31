@@ -62,7 +62,8 @@ export const taxonomyNodes = sqliteTable(
     path: text('path', { mode: 'json' }).$type<string[]>().notNull(),
     fullPath: text('full_path').notNull().unique(),
 
-    parentId: text('parent_id').references(() => taxonomyNodes.id),
+    // Self-reference for tree structure (using 'as any' to break circular type inference)
+    parentId: text('parent_id').references((): any => taxonomyNodes.id),
     depth: integer('depth').notNull(),
     childCount: integer('child_count').notNull().default(0),
     skillCount: integer('skill_count').notNull().default(0),
