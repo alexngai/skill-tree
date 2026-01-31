@@ -8,14 +8,15 @@ import ora from 'ora';
 import pc from 'picocolors';
 import { mkdir } from 'fs/promises';
 import { dirname } from 'path';
+import * as readline from 'readline';
 
 import { loadConfig, getConfig } from './config.js';
 import { createDatabase } from './database/index.js';
 import { ScraperService } from './scraper/index.js';
-import { IndexerService } from './indexer/index.js';
+import { IndexerService, TaxonomyManager, RelationshipDetector } from './indexer/index.js';
 import { logger, setLogLevel } from './utils/index.js';
 import { exportSkills } from './compat/index.js';
-import type { SkillSource, DatabaseAdapter, RawSkill, IndexedSkill } from './types/index.js';
+import type { SkillSource, DatabaseAdapter, RawSkill, IndexedSkill, TaxonomyTree } from './types/index.js';
 
 const VERSION = '0.1.0';
 
@@ -31,6 +32,175 @@ async function getDatabase(): Promise<DatabaseAdapter> {
     await db.migrate();
   }
   return db;
+}
+
+/**
+ * Interactive tree browser
+ */
+interface TreeItem {
+  node: TaxonomyTree;
+  depth: number;
+  expanded: boolean;
+  parent?: TreeItem;
+}
+
+async function runInteractiveTreeBrowser(
+  database: DatabaseAdapter,
+  taxonomy: TaxonomyManager,
+  initialTree: TaxonomyTree
+): Promise<void> {
+  // Flatten tree into navigable items
+  const items: TreeItem[] = [];
+  let selectedIndex = 0;
+  let currentPath: string[] = [];
+
+  function flattenTree(tree: TaxonomyTree, depth: number, parent?: TreeItem): void {
+    const item: TreeItem = { node: tree, depth, expanded: depth === 0, parent };
+    items.push(item);
+
+    if (item.expanded && tree.children.length > 0) {
+      for (const child of tree.children) {
+        flattenTree(child, depth + 1, item);
+      }
+    }
+  }
+
+  function rebuildItems(): void {
+    items.length = 0;
+    flattenTree(initialTree, 0);
+  }
+
+  function render(): void {
+    // Clear screen
+    process.stdout.write('\x1B[2J\x1B[H');
+
+    console.log(pc.bold(pc.cyan('Taxonomy Browser')));
+    console.log(pc.dim('Use ↑/↓ to navigate, Enter to expand/collapse, s to show skills, q to quit\n'));
+
+    if (currentPath.length > 0) {
+      console.log(pc.dim(`Path: ${currentPath.join(' > ')}\n`));
+    }
+
+    // Calculate visible window
+    const maxVisible = Math.min(process.stdout.rows - 8, items.length);
+    let startIndex = Math.max(0, selectedIndex - Math.floor(maxVisible / 2));
+    const endIndex = Math.min(items.length, startIndex + maxVisible);
+
+    if (endIndex - startIndex < maxVisible) {
+      startIndex = Math.max(0, endIndex - maxVisible);
+    }
+
+    for (let i = startIndex; i < endIndex; i++) {
+      const item = items[i]!;
+      const indent = '  '.repeat(item.depth);
+      const isSelected = i === selectedIndex;
+
+      const hasChildren = item.node.children.length > 0;
+      const prefix = hasChildren ? (item.expanded ? '▼' : '▶') : '•';
+      const skillCount = item.node.node.skillCount > 0
+        ? pc.dim(` (${item.node.node.skillCount} skills)`)
+        : '';
+
+      let line = `${indent}${prefix} ${item.node.node.name}${skillCount}`;
+
+      if (isSelected) {
+        line = pc.bgBlue(pc.white(line));
+      }
+
+      console.log(line);
+    }
+
+    // Show scroll indicators
+    if (startIndex > 0) {
+      console.log(pc.dim('\n  ↑ more above'));
+    }
+    if (endIndex < items.length) {
+      console.log(pc.dim('  ↓ more below'));
+    }
+  }
+
+  async function showSkillsForNode(item: TreeItem): Promise<void> {
+    const skills = await database.getSkillsInNode(item.node.node.id);
+
+    process.stdout.write('\x1B[2J\x1B[H');
+    console.log(pc.bold(pc.cyan(`Skills in: ${item.node.node.name}`)));
+    console.log(pc.dim('Press any key to return\n'));
+
+    if (skills.length === 0) {
+      console.log(pc.dim('No skills in this category.'));
+    } else {
+      for (const skill of skills.slice(0, 20)) {
+        console.log(`${pc.green('•')} ${pc.bold(skill.name)}`);
+        console.log(`  ${pc.dim(skill.description.substring(0, 60))}...`);
+        console.log();
+      }
+      if (skills.length > 20) {
+        console.log(pc.dim(`... and ${skills.length - 20} more`));
+      }
+    }
+
+    // Wait for keypress
+    await new Promise<void>((resolve) => {
+      process.stdin.setRawMode(true);
+      process.stdin.resume();
+      process.stdin.once('data', () => {
+        process.stdin.setRawMode(false);
+        resolve();
+      });
+    });
+  }
+
+  rebuildItems();
+  render();
+
+  // Setup keyboard input
+  process.stdin.setRawMode(true);
+  process.stdin.resume();
+  process.stdin.setEncoding('utf8');
+
+  return new Promise((resolve) => {
+    const handleKey = async (key: string): Promise<void> => {
+      // Handle special keys
+      if (key === '\u001B[A') {
+        // Up arrow
+        selectedIndex = Math.max(0, selectedIndex - 1);
+        render();
+      } else if (key === '\u001B[B') {
+        // Down arrow
+        selectedIndex = Math.min(items.length - 1, selectedIndex + 1);
+        render();
+      } else if (key === '\r' || key === '\n') {
+        // Enter - toggle expand/collapse
+        const item = items[selectedIndex];
+        if (item && item.node.children.length > 0) {
+          item.expanded = !item.expanded;
+          rebuildItems();
+          // Try to keep selection on same node
+          const newIndex = items.findIndex(i => i.node.node.id === item.node.node.id);
+          if (newIndex !== -1) {
+            selectedIndex = newIndex;
+          }
+          render();
+        }
+      } else if (key === 's' || key === 'S') {
+        // Show skills
+        const item = items[selectedIndex];
+        if (item) {
+          process.stdin.removeListener('data', handleKey);
+          await showSkillsForNode(item);
+          process.stdin.on('data', handleKey);
+          render();
+        }
+      } else if (key === 'q' || key === 'Q' || key === '\u0003') {
+        // Quit (q or Ctrl+C)
+        process.stdin.setRawMode(false);
+        process.stdout.write('\x1B[2J\x1B[H');
+        resolve();
+      }
+    };
+
+    process.stdin.on('data', handleKey);
+  });
 }
 
 // Create CLI program
@@ -177,12 +347,106 @@ program
     }
   });
 
+// Detect relationships command
+program
+  .command('detect-relationships')
+  .description('Detect relationships between indexed skills')
+  .option('-s, --skill <id>', 'Detect relationships for specific skill')
+  .option('--use-ai', 'Use AI for relationship reasoning (slower, more accurate)')
+  .option('--clear', 'Clear existing relationships before detection')
+  .action(async (options: { skill?: string; useAi?: boolean; clear?: boolean }) => {
+    const spinner = ora('Initializing...').start();
+
+    try {
+      loadConfig();
+      const config = getConfig();
+      const database = await getDatabase();
+
+      const detector = new RelationshipDetector(database, {
+        apiKey: config.anthropic.apiKey,
+        model: config.anthropic.model,
+        useAI: options.useAi,
+        minConfidence: 0.5,
+      });
+
+      if (options.skill) {
+        spinner.text = `Detecting relationships for skill ${options.skill}...`;
+
+        // Get the skill
+        const skill = await database.getSkill(options.skill) || await database.getSkillBySlug(options.skill);
+        if (!skill) {
+          spinner.fail(`Skill not found: ${options.skill}`);
+          process.exit(1);
+        }
+
+        // Clear existing if requested
+        if (options.clear) {
+          const cleared = await detector.clearRelationships(skill.id);
+          logger.info(`Cleared ${cleared} existing relationships`);
+        }
+
+        // Get all indexed skills for comparison
+        const allSkills = await database.listSkills({ status: ['indexed'] });
+
+        const detected = await detector.detectForSkill(skill, allSkills);
+        spinner.succeed(`Detected ${detected} new relationships for ${skill.name}`);
+
+        // Show the relationships
+        const relationships = await detector.getRelationshipsWithSkills(skill.id);
+        if (relationships.length > 0) {
+          console.log(`\n${pc.bold('Relationships:')}`);
+          for (const rel of relationships) {
+            const direction = rel.sourceSkillId === skill.id ? '→' : '←';
+            const typeColor =
+              rel.type === 'depends_on' ? pc.red :
+              rel.type === 'extends' ? pc.green :
+              rel.type === 'alternative' ? pc.yellow :
+              pc.blue;
+
+            console.log(`  ${direction} ${typeColor(`[${rel.type}]`)} ${rel.relatedSkill.name}`);
+            console.log(`    ${pc.dim(rel.reasoning)}`);
+          }
+        }
+      } else {
+        spinner.text = 'Detecting relationships for all indexed skills...';
+
+        // Clear all relationships if requested
+        if (options.clear) {
+          const skills = await database.listSkills({ status: ['indexed'] });
+          let cleared = 0;
+          for (const skill of skills) {
+            cleared += await detector.clearRelationships(skill.id);
+          }
+          logger.info(`Cleared ${cleared} existing relationships`);
+        }
+
+        const result = await detector.detectAll();
+
+        spinner.succeed(
+          `Detected ${result.detected} relationships (${result.skipped} skills skipped)`
+        );
+
+        if (result.errors.length > 0) {
+          console.log(`\n${pc.yellow('Errors:')}`);
+          result.errors.slice(0, 10).forEach(e => console.log(`  ${pc.dim('•')} ${e}`));
+          if (result.errors.length > 10) {
+            console.log(pc.dim(`  ... and ${result.errors.length - 10} more errors`));
+          }
+        }
+      }
+    } catch (err) {
+      spinner.fail(`Relationship detection failed: ${err}`);
+      process.exit(1);
+    }
+  });
+
 // Tree command
 program
   .command('tree')
   .description('Browse the taxonomy tree')
   .argument('[path]', 'Subtree path (e.g., "Development/Python")')
-  .action(async (path?: string) => {
+  .option('-i, --interactive', 'Interactive browsing mode')
+  .action(async (path?: string, options?: { interactive?: boolean }) => {
     try {
       loadConfig();
       const database = await getDatabase();
@@ -204,8 +468,14 @@ program
         return;
       }
 
-      const lines = taxonomy.formatTree(tree);
-      console.log(lines.join('\n'));
+      if (options?.interactive) {
+        // Interactive mode
+        await runInteractiveTreeBrowser(database, taxonomy, tree);
+      } else {
+        // Static output
+        const lines = taxonomy.formatTree(tree);
+        console.log(lines.join('\n'));
+      }
     } catch (err) {
       console.error(pc.red(`Error: ${err}`));
       process.exit(1);

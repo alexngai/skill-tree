@@ -15,7 +15,7 @@
 export const VERSION = '0.2.0';
 
 // Configuration
-export { loadConfig, getConfig, resetConfig, type Config } from './config.js';
+export { loadConfig, loadConfigAsync, getConfig, resetConfig, type Config, type ConfigFile } from './config.js';
 
 // Database
 export {
@@ -71,9 +71,13 @@ export {
   SkillClassifier,
   TaxonomyManager,
   IndexerService,
+  RelationshipDetector,
   type ClassifierConfig,
   type IndexerConfig,
   type IndexResult,
+  type RelationshipDetectorConfig,
+  type DetectedRelationship,
+  type RelationshipDetectionResult,
 } from './indexer/index.js';
 
 // Embeddings
