@@ -76,6 +76,35 @@ export {
   type IndexResult,
 } from './indexer/index.js';
 
+// Embeddings
+export {
+  createEmbeddingProvider,
+  VoyageEmbeddingProvider,
+  OpenAIEmbeddingProvider,
+  SkillEmbeddingService,
+  type EmbeddingProvider,
+  type EmbeddingProviderConfig,
+  type EmbeddingResult,
+} from './embeddings/index.js';
+
+// Errors
+export {
+  SkillIndexerError,
+  GitHubError,
+  ParseError,
+  ClassificationError,
+  DatabaseError,
+  ConfigurationError,
+  EmbeddingError,
+  ValidationError,
+  NetworkError,
+  ErrorCodes,
+  wrapError,
+  isSkillIndexerError,
+  isRetryableError,
+  type ErrorCode,
+} from './errors.js';
+
 // Utilities
 export {
   logger,

@@ -1,0 +1,21 @@
+{
+  "name": "api-client-generator",
+  "description": "Generates TypeScript API clients from OpenAPI/Swagger specifications. Use when you need to create type-safe HTTP clients for REST APIs.",
+  "version": "1.5.0",
+  "displayName": "API Client Generator",
+  "homepage": "https://openapi-generator.tech/",
+  "instructions": "Generate TypeScript API clients from OpenAPI specs.\n\n## Usage\n\n1. Provide the OpenAPI spec URL or file path\n2. Specify the output directory\n3. Choose generation options (fetch vs axios, etc.)\n\n## Example\n\n```bash\nnpx openapi-generator-cli generate \\\n  -i https://api.example.com/openapi.json \\\n  -g typescript-fetch \\\n  -o ./src/api\n```",
+  "examples": [
+    "Generate client from remote spec: openapi-generator generate -i https://petstore.swagger.io/v2/swagger.json -g typescript-axios -o ./api",
+    "Generate from local file: openapi-generator generate -i ./openapi.yaml -g typescript-fetch -o ./src/generated"
+  ],
+  "tags": ["api", "typescript", "openapi", "codegen", "swagger"],
+  "requirements": {
+    "bins": ["npx", "java"],
+    "packages": ["@openapitools/openapi-generator-cli"]
+  },
+  "metadata": {
+    "category": "Development/API",
+    "difficulty": "intermediate"
+  }
+}

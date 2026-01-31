@@ -1,0 +1,22 @@
+{
+  "owner": "community",
+  "slug": "react-testing-helper-1",
+  "displayName": "React Testing Helper",
+  "latest": {
+    "version": "2.1.0",
+    "publishedAt": 1706140800000,
+    "commit": "https://github.com/openclaw/skills/commit/abc123def456"
+  },
+  "history": [
+    {
+      "version": "2.0.0",
+      "publishedAt": 1703548800000,
+      "commit": "https://github.com/openclaw/skills/commit/789ghi"
+    },
+    {
+      "version": "1.0.0",
+      "publishedAt": 1700870400000,
+      "commit": "https://github.com/openclaw/skills/commit/initial"
+    }
+  ]
+}

@@ -3,6 +3,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { readFile } from 'fs/promises';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
 import {
   parseSkillMd,
   parseSkillJson,
@@ -10,6 +13,9 @@ import {
   getSkillFileType,
   extractAuthorFromPath,
 } from '../src/scraper/parser.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const fixturesDir = join(__dirname, 'fixtures');
 
 describe('parseSkillMd', () => {
   const baseOptions = {
@@ -262,5 +268,160 @@ describe('extractAuthorFromPath', () => {
 
   it('should return unknown for flat paths', () => {
     expect(extractAuthorFromPath('SKILL.md')).toBe('unknown');
+  });
+});
+
+/**
+ * Tests using fixture files
+ */
+describe('Fixture-based parsing', () => {
+  const baseOptions = {
+    sourceRepo: 'test/repo',
+    sourcePath: 'skills/community/test-skill/SKILL.md',
+    sourceUrl: 'https://github.com/test/repo/blob/main/skills/community/test-skill/SKILL.md',
+    author: 'community',
+  };
+
+  describe('valid-skill fixture', () => {
+    it('should parse SKILL.md with full metadata', async () => {
+      const content = await readFile(
+        join(fixturesDir, 'valid-skill/SKILL.md'),
+        'utf-8'
+      );
+
+      const skill = parseSkillMd(content, baseOptions);
+
+      expect(skill.name).toBe('react-testing-helper');
+      expect(skill.description).toContain('React Testing Library');
+      expect(skill.homepage).toBe('https://testing-library.com/react');
+      expect(skill.metadata).toBeDefined();
+      expect(skill.metadata?.['clawdbot.emoji']).toBe('🧪');
+      expect(skill.content).toContain('# React Testing Helper');
+      expect(skill.content).toContain('## When to Use');
+      expect(skill.content).toContain('## Quick Reference');
+    });
+
+    it('should parse _meta.json with version history', async () => {
+      const content = await readFile(
+        join(fixturesDir, 'valid-skill/_meta.json'),
+        'utf-8'
+      );
+
+      const meta = parseMetaJson(content);
+
+      expect(meta.owner).toBe('community');
+      expect(meta.slug).toBe('react-testing-helper-1');
+      expect(meta.displayName).toBe('React Testing Helper');
+      expect(meta.latest?.version).toBe('2.1.0');
+      expect(meta.history).toHaveLength(2);
+      expect(meta.history?.[0]?.version).toBe('2.0.0');
+    });
+
+    it('should combine SKILL.md with _meta.json', async () => {
+      const skillContent = await readFile(
+        join(fixturesDir, 'valid-skill/SKILL.md'),
+        'utf-8'
+      );
+      const metaContent = await readFile(
+        join(fixturesDir, 'valid-skill/_meta.json'),
+        'utf-8'
+      );
+
+      const meta = parseMetaJson(metaContent);
+      const skill = parseSkillMd(skillContent, { ...baseOptions, meta });
+
+      expect(skill.version).toBe('2.1.0');
+      expect(skill.displayName).toBe('React Testing Helper');
+      expect(skill.publishedAt).toBeInstanceOf(Date);
+    });
+  });
+
+  describe('minimal-skill fixture', () => {
+    it('should parse minimal SKILL.md', async () => {
+      const content = await readFile(
+        join(fixturesDir, 'minimal-skill/SKILL.md'),
+        'utf-8'
+      );
+
+      const skill = parseSkillMd(content, baseOptions);
+
+      expect(skill.name).toBe('git-commit-helper');
+      expect(skill.description).toContain('conventional git commit');
+      expect(skill.version).toBe('1.0.0'); // Default
+      expect(skill.homepage).toBeUndefined();
+      expect(skill.metadata).toBeUndefined();
+    });
+  });
+
+  describe('skill-with-meta fixture', () => {
+    it('should parse Docker Compose skill', async () => {
+      const content = await readFile(
+        join(fixturesDir, 'skill-with-meta/SKILL.md'),
+        'utf-8'
+      );
+
+      const skill = parseSkillMd(content, baseOptions);
+
+      expect(skill.name).toBe('docker-compose-helper');
+      expect(skill.homepage).toBe('https://docs.docker.com/compose/');
+      expect(skill.content).toContain('docker-compose up -d');
+      expect(skill.content).toContain('version: \'3.8\'');
+    });
+
+    it('should parse extensive version history', async () => {
+      const content = await readFile(
+        join(fixturesDir, 'skill-with-meta/_meta.json'),
+        'utf-8'
+      );
+
+      const meta = parseMetaJson(content);
+
+      expect(meta.owner).toBe('devops-team');
+      expect(meta.latest?.version).toBe('3.2.1');
+      expect(meta.history).toHaveLength(3);
+    });
+  });
+
+  describe('skill-json fixture', () => {
+    it('should parse SKILL.json format', async () => {
+      const content = await readFile(
+        join(fixturesDir, 'skill-json/SKILL.json'),
+        'utf-8'
+      );
+
+      const skill = parseSkillJson(content, {
+        ...baseOptions,
+        sourcePath: 'skills/api/generator/SKILL.json',
+      });
+
+      expect(skill.name).toBe('api-client-generator');
+      expect(skill.description).toContain('TypeScript API clients');
+      expect(skill.version).toBe('1.5.0');
+      expect(skill.content).toContain('openapi-generator');
+    });
+  });
+
+  describe('invalid-skill fixtures', () => {
+    it('should reject skill missing name', async () => {
+      const content = await readFile(
+        join(fixturesDir, 'invalid-skill/missing-name.md'),
+        'utf-8'
+      );
+
+      expect(() => parseSkillMd(content, baseOptions)).toThrow(
+        'Skill must have a name'
+      );
+    });
+
+    it('should reject skill missing description', async () => {
+      const content = await readFile(
+        join(fixturesDir, 'invalid-skill/missing-description.md'),
+        'utf-8'
+      );
+
+      expect(() => parseSkillMd(content, baseOptions)).toThrow(
+        'Skill must have a description'
+      );
+    });
   });
 });
