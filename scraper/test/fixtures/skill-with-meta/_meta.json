@@ -1,0 +1,24 @@
+{
+  "owner": "devops-team",
+  "slug": "docker-compose-helper-3",
+  "displayName": "Docker Compose Helper",
+  "latest": {
+    "version": "3.2.1",
+    "publishedAt": 1709251200000,
+    "commit": "https://github.com/example/skills/commit/latest123"
+  },
+  "history": [
+    {
+      "version": "3.2.0",
+      "publishedAt": 1708646400000
+    },
+    {
+      "version": "3.1.0",
+      "publishedAt": 1706140800000
+    },
+    {
+      "version": "3.0.0",
+      "publishedAt": 1703548800000
+    }
+  ]
+}
