@@ -25,3 +25,15 @@ export {
   type VersionDiff,
   type SkillDiffChanges,
 } from './lineage.js';
+
+export {
+  SkillMerger,
+  createSkillMerger,
+  type MergeStrategy,
+  type MergeConfig,
+  type MergeConflict,
+  type ConflictResolution,
+  type MergePreview,
+  type MergeResult,
+  type MergeSuggestion,
+} from './merge.js';

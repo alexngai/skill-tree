@@ -12,11 +12,14 @@ import type {
   LearningProvider,
   LearningCandidate,
   AnalyzeOptions,
+  AnalyzeResult,
   NaiveProviderConfig,
   StepAttribution,
   SkillContent,
   TriggerSpec,
   ExampleSpec,
+  ProviderCapabilities,
+  LearningKind,
 } from '../types.js';
 import { ManualExtractor } from '../../extraction/manual.js';
 import { AutomaticExtractor } from '../../extraction/automatic.js';
@@ -34,11 +37,21 @@ type CreditStrategy = 'simple' | 'uniform' | 'llm';
  * - Automatic extraction (requires LLM provider)
  * - Simple credit assignment strategies
  * - Quality gate integration
+ *
+ * This is a non-accumulating provider that returns results immediately.
+ * It does not support outcome feedback or persistent state.
  */
 export class NaiveLearningProvider implements LearningProvider {
   readonly name = 'naive';
   readonly description =
     'Built-in extraction using heuristics and optional LLM analysis';
+
+  readonly capabilities: ProviderCapabilities = {
+    accumulating: false,
+    feedbackEnabled: false,
+    persistent: false,
+    supportedKinds: ['skill', 'strategy', 'pattern', 'error-fix'] as LearningKind[],
+  };
 
   private manualExtractor: ManualExtractor;
   private automaticExtractor: AutomaticExtractor;
@@ -73,7 +86,8 @@ export class NaiveLearningProvider implements LearningProvider {
   async analyze(
     trajectory: Trajectory,
     options?: AnalyzeOptions
-  ): Promise<LearningCandidate[]> {
+  ): Promise<AnalyzeResult> {
+    const startTime = Date.now();
     const candidates: LearningCandidate[] = [];
     const kinds = options?.kinds ?? ['skill'];
 
@@ -111,7 +125,14 @@ export class NaiveLearningProvider implements LearningProvider {
       candidates.push(candidate);
     }
 
-    return candidates;
+    return {
+      candidates,
+      // Naive provider doesn't produce updates, demotions, or anti-patterns
+      metadata: {
+        trajectoriesAnalyzed: 1,
+        durationMs: Date.now() - startTime,
+      },
+    };
   }
 
   /**
@@ -121,16 +142,25 @@ export class NaiveLearningProvider implements LearningProvider {
   async analyzeBatch(
     trajectories: Trajectory[],
     options?: AnalyzeOptions
-  ): Promise<LearningCandidate[]> {
+  ): Promise<AnalyzeResult> {
+    const startTime = Date.now();
     const allCandidates: LearningCandidate[] = [];
 
     for (const trajectory of trajectories) {
-      const candidates = await this.analyze(trajectory, options);
-      allCandidates.push(...candidates);
+      const result = await this.analyze(trajectory, options);
+      allCandidates.push(...result.candidates);
     }
 
     // Basic deduplication by ID
-    return this.deduplicateCandidates(allCandidates);
+    const deduplicated = this.deduplicateCandidates(allCandidates);
+
+    return {
+      candidates: deduplicated,
+      metadata: {
+        trajectoriesAnalyzed: trajectories.length,
+        durationMs: Date.now() - startTime,
+      },
+    };
   }
 
   /**

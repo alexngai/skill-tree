@@ -30,16 +30,44 @@ export type {
   StepAttribution,
   // Source tracking
   LearningSource,
+  // Provider capabilities
+  ProviderCapabilities,
   // Provider interface
   LearningProvider,
   AnalyzeOptions,
+  AnalyzeResult,
+  // Outcome feedback
+  OutcomeFeedback,
+  OutcomeResult,
+  // Updates & demotions
+  CandidateUpdate,
+  CandidateDemotion,
+  // Anti-patterns
+  AntiPattern,
   // Configuration
   NaiveProviderConfig,
   CognitiveCoreProviderConfig,
-  // Results
+  // Legacy results (deprecated)
   AnalysisResult,
   RejectedCandidate,
 } from './types.js';
 
 // Providers
 export { NaiveLearningProvider, createNaiveProvider } from './providers/index.js';
+export {
+  CognitiveCoreProvider,
+  createCognitiveCoreProvider,
+  // Cognitive-core interface types for dependency injection
+  type CognitiveCoreFactory,
+  type CognitiveCoreProviderOptions,
+  type CCStep,
+  type CCTask,
+  type CCOutcome,
+  type CCTrajectory,
+  type CCPlaybook,
+  type CCProcessResult,
+  type CCBatchResult,
+  type CCLearningPipeline,
+  type CCPlaybookLibrary,
+  type CCMemorySystem,
+} from './providers/index.js';

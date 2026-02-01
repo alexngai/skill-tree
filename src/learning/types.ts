@@ -26,7 +26,7 @@ export interface LearningCandidate {
   /** What kind of knowledge is this */
   kind: LearningKind;
 
-  /** Unique identifier for deduplication */
+  /** Unique identifier (provider-generated, used as skill.id in SkillBank) */
   id: string;
 
   /** Human-readable name */
@@ -165,16 +165,43 @@ export interface LearningSource {
 }
 
 // =============================================================================
+// PROVIDER CAPABILITIES
+// =============================================================================
+
+/**
+ * Declares what a learning provider can do.
+ * Used by SkillBank to determine how to interact with the provider.
+ */
+export interface ProviderCapabilities {
+  /** Provider accumulates trajectories for batch processing */
+  accumulating: boolean;
+
+  /** Provider accepts outcome feedback for refinement */
+  feedbackEnabled: boolean;
+
+  /** Provider manages its own persistent state */
+  persistent: boolean;
+
+  /** Minimum trajectories before meaningful extraction (if accumulating) */
+  minTrajectories?: number;
+
+  /** Kinds of learning this provider extracts */
+  supportedKinds: LearningKind[];
+}
+
+// =============================================================================
 // PROVIDER INTERFACE
 // =============================================================================
 
 /**
  * Interface for learning providers.
+ *
  * Providers analyze trajectories and produce learning candidates.
+ * Each provider manages its own internal state and persistence.
+ * Candidate IDs are provider-generated and used consistently in SkillBank.
  *
  * skill-tree includes a naive provider out of the box.
- * External engines like cognitive-core can implement this interface
- * or provide an adapter.
+ * External engines like cognitive-core can implement this interface.
  */
 export interface LearningProvider {
   /** Provider name for identification */
@@ -183,22 +210,52 @@ export interface LearningProvider {
   /** Provider description */
   readonly description?: string;
 
+  /** Provider capabilities */
+  readonly capabilities: ProviderCapabilities;
+
   /**
-   * Analyze a trajectory and extract learning candidates
+   * Analyze a trajectory and extract learning candidates.
+   *
+   * For accumulating providers, may return empty candidates until
+   * internal thresholds are met or flush() is called.
+   *
+   * Provider handles its own trajectory format conversion internally.
    */
   analyze(
     trajectory: Trajectory,
     options?: AnalyzeOptions
-  ): Promise<LearningCandidate[]>;
+  ): Promise<AnalyzeResult>;
 
   /**
-   * Batch analysis for cross-trajectory patterns (optional).
-   * Providers that support this can find patterns that span multiple sessions.
+   * Analyze multiple trajectories together.
+   * Enables cross-trajectory pattern detection.
    */
   analyzeBatch?(
     trajectories: Trajectory[],
     options?: AnalyzeOptions
-  ): Promise<LearningCandidate[]>;
+  ): Promise<AnalyzeResult>;
+
+  /**
+   * Force extraction from accumulated trajectories.
+   * Only meaningful for accumulating providers.
+   */
+  flush?(): Promise<AnalyzeResult>;
+
+  /**
+   * Record outcome when a candidate is applied.
+   * Provider updates its internal state and returns updates for SkillBank.
+   */
+  recordOutcome?(feedback: OutcomeFeedback): Promise<OutcomeResult>;
+
+  /**
+   * Initialize provider (load persisted state, etc.)
+   */
+  initialize?(): Promise<void>;
+
+  /**
+   * Shutdown cleanly (persist state, release resources)
+   */
+  shutdown?(): Promise<void>;
 
   /**
    * Check if a candidate is a duplicate of existing candidates (optional).
@@ -216,6 +273,10 @@ export interface LearningProvider {
   computeSimilarity?(a: LearningCandidate, b: LearningCandidate): number;
 }
 
+// =============================================================================
+// ANALYZE OPTIONS & RESULTS
+// =============================================================================
+
 /**
  * Options for analyze operations
  */
@@ -230,6 +291,147 @@ export interface AnalyzeOptions {
   context?: string;
   /** Skip validation/quality gates */
   skipValidation?: boolean;
+  /** Force immediate extraction (skip accumulation for accumulating providers) */
+  forceImmediate?: boolean;
+}
+
+/**
+ * Result of analyzing trajectory(ies)
+ */
+export interface AnalyzeResult {
+  /** Newly extracted candidates */
+  candidates: LearningCandidate[];
+
+  /** Updates to existing candidates */
+  updates?: CandidateUpdate[];
+
+  /** Candidates to demote */
+  demotions?: CandidateDemotion[];
+
+  /** Anti-patterns discovered */
+  antiPatterns?: AntiPattern[];
+
+  /** Provider state after analysis */
+  providerState?: {
+    pendingCount: number;
+    readyForFlush: boolean;
+  };
+
+  /** Analysis metadata */
+  metadata: {
+    trajectoriesAnalyzed: number;
+    durationMs: number;
+  };
+}
+
+// =============================================================================
+// OUTCOME FEEDBACK & RESULTS
+// =============================================================================
+
+/**
+ * Feedback about a candidate's outcome when applied
+ */
+export interface OutcomeFeedback {
+  /** Which candidate was applied (provider-generated ID) */
+  candidateId: string;
+
+  /** Did it work? */
+  success: boolean;
+
+  /** Trajectory where it was applied */
+  trajectoryId: string;
+
+  /** Context that might explain success/failure */
+  context?: string;
+
+  /** How it failed (if !success) */
+  failureMode?: string;
+
+  /** User signal if available */
+  userSignal?: 'positive' | 'negative' | 'neutral';
+}
+
+/**
+ * Result of recording an outcome
+ */
+export interface OutcomeResult {
+  /** Whether outcome was recorded by provider */
+  recorded: boolean;
+
+  /** Updates to apply to stored skills */
+  updates?: CandidateUpdate[];
+
+  /** New anti-patterns discovered */
+  antiPatterns?: AntiPattern[];
+}
+
+// =============================================================================
+// CANDIDATE UPDATES & DEMOTIONS
+// =============================================================================
+
+/**
+ * Update to an existing candidate/skill
+ */
+export interface CandidateUpdate {
+  /** Candidate ID (provider-generated, used as skill.id in SkillBank) */
+  candidateId: string;
+
+  /** New trigger to add */
+  addTrigger?: TriggerSpec;
+
+  /** Context-specific refinement */
+  refinement?: {
+    context: string;
+    addition: string;
+    source: 'success' | 'failure' | 'manual';
+  };
+
+  /** Confidence adjustment (-1 to +1) */
+  confidenceAdjustment?: number;
+
+  /** Increment success counter */
+  incrementSuccess?: boolean;
+
+  /** Increment failure counter */
+  incrementFailure?: boolean;
+}
+
+/**
+ * Demotion of an existing candidate/skill
+ */
+export interface CandidateDemotion {
+  candidateId: string;
+  reason: string;
+  newConfidence: number;
+  deprecate?: boolean;
+}
+
+// =============================================================================
+// ANTI-PATTERNS
+// =============================================================================
+
+/**
+ * Anti-pattern: context where a candidate should NOT be used.
+ * Stored as separate metadata in SkillBank.
+ */
+export interface AntiPattern {
+  /** Unique ID (provider-generated) */
+  id: string;
+
+  /** Which candidate this applies to */
+  candidateId: string;
+
+  /** Pattern/context where candidate should NOT be used */
+  pattern: string;
+
+  /** Why it doesn't work in this context */
+  reason: string;
+
+  /** Trajectory where this was discovered */
+  discoveredFrom: string;
+
+  /** When discovered */
+  createdAt: Date;
 }
 
 // =============================================================================
@@ -251,23 +453,28 @@ export interface NaiveProviderConfig {
 }
 
 /**
- * Configuration for cognitive-core provider (future)
+ * Configuration for cognitive-core provider
  */
 export interface CognitiveCoreProviderConfig {
-  /** Path to cognitive-core pipeline or instance */
-  pipeline?: unknown;
-  /** Whether to use batch learning */
-  useBatchLearning?: boolean;
-  /** Embedding provider for deduplication */
-  embeddingProvider?: unknown;
+  /** Base path for cognitive-core's persistent storage */
+  storagePath?: string;
+  /** Minimum trajectories before batch extraction */
+  minTrajectories?: number;
+  /** Similarity threshold for playbook deduplication */
+  deduplicationThreshold?: number;
+  /** Credit assignment strategy */
+  creditStrategy?: 'simple' | 'contribution' | 'llm';
+  /** Whether to convert trajectories to ReAct format */
+  convertToReAct?: boolean;
 }
 
 // =============================================================================
-// RESULT TYPES
+// LEGACY RESULT TYPES (for backward compatibility)
 // =============================================================================
 
 /**
- * Result of a learning analysis operation
+ * Result of a learning analysis operation (legacy format)
+ * @deprecated Use AnalyzeResult instead
  */
 export interface AnalysisResult {
   /** Candidates that passed all checks */

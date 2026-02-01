@@ -6,6 +6,8 @@
  * - Extracting skills (manual or automatic)
  * - Storing and retrieving skills
  * - Version management and lineage tracking
+ * - Learning provider integration
+ * - Anti-pattern management
  */
 
 import type {
@@ -26,7 +28,23 @@ import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/
 import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
 import { LineageTracker, type NewVersionOptions, type ForkOptions } from './versioning/index.js';
-import type { LearningProvider, LearningCandidate, AnalyzeOptions } from './learning/types.js';
+import {
+  SemanticMatcher,
+  type MatcherConfig,
+  type MatchResult,
+  type MatchContext,
+  type EmbeddingProvider,
+} from './matching/index.js';
+import type {
+  LearningProvider,
+  LearningCandidate,
+  AnalyzeOptions,
+  AnalyzeResult,
+  OutcomeFeedback,
+  CandidateUpdate,
+  CandidateDemotion,
+  AntiPattern,
+} from './learning/types.js';
 import { NaiveLearningProvider } from './learning/providers/naive.js';
 
 /**
@@ -43,6 +61,62 @@ export interface SkillBankConfig {
   adapters?: SessionAdapter[];
   /** Minimum confidence for automatic extraction */
   minExtractionConfidence?: number;
+  /** Semantic matching configuration */
+  matching?: {
+    /** Embedding provider for semantic search */
+    embeddingProvider?: EmbeddingProvider;
+    /** Minimum similarity threshold (0-1) */
+    similarityThreshold?: number;
+    /** Auto-index skills on initialize */
+    autoIndex?: boolean;
+  };
+}
+
+/**
+ * Result of learning from trajectories
+ */
+export interface LearnResult {
+  /** Number of skills created */
+  skillsCreated: number;
+  /** Number of skills updated */
+  skillsUpdated: number;
+  /** Number of skills demoted */
+  skillsDemoted: number;
+  /** Number of anti-patterns added */
+  antiPatternsAdded: number;
+  /** Provider state (if accumulating) */
+  providerState?: {
+    pendingCount: number;
+    readyForFlush: boolean;
+  };
+  /** IDs of created skills */
+  createdSkillIds: string[];
+  /** IDs of updated skills */
+  updatedSkillIds: string[];
+}
+
+/**
+ * Options for finding skills
+ */
+export interface FindSkillsOptions {
+  /** Current context to check against anti-patterns */
+  context?: string;
+  /** Exclude skills with matching anti-patterns */
+  excludeAntiPatternMatches?: boolean;
+  /** Maximum results */
+  maxResults?: number;
+  /** Minimum similarity threshold */
+  minSimilarity?: number;
+}
+
+/**
+ * Skill match with anti-pattern awareness
+ */
+export interface SkillMatchWithAntiPatterns extends MatchResult {
+  /** Anti-patterns that apply in current context */
+  relevantAntiPatterns?: AntiPattern[];
+  /** Warnings based on anti-patterns or low confidence */
+  warnings?: string[];
 }
 
 /**
@@ -54,11 +128,16 @@ export class SkillBank {
   private manualExtractor: ManualExtractor;
   private automaticExtractor: AutomaticExtractor;
   private lineageTracker: LineageTracker;
+  private semanticMatcher: SemanticMatcher;
   private eventHandlers: SkillTreeEventHandler[] = [];
   private initialized = false;
+  private autoIndexOnInit = false;
 
   /** Learning providers for meta-learning integration */
   private learningProviders: Map<string, LearningProvider> = new Map();
+
+  /** Anti-patterns stored separately as metadata */
+  private antiPatterns: Map<string, AntiPattern[]> = new Map();
 
   constructor(config: SkillBankConfig = {}) {
     // Initialize storage
@@ -92,6 +171,13 @@ export class SkillBank {
     // Initialize lineage tracker
     this.lineageTracker = new LineageTracker(this.storage);
 
+    // Initialize semantic matcher
+    this.semanticMatcher = new SemanticMatcher({
+      embeddingProvider: config.matching?.embeddingProvider,
+      similarityThreshold: config.matching?.similarityThreshold,
+    });
+    this.autoIndexOnInit = config.matching?.autoIndex ?? false;
+
     // Initialize default learning provider
     const naiveProvider = new NaiveLearningProvider({
       llmProvider: config.llmProvider,
@@ -105,7 +191,32 @@ export class SkillBank {
    */
   async initialize(): Promise<void> {
     await this.storage.initialize();
+
+    // Initialize all learning providers
+    for (const provider of this.learningProviders.values()) {
+      if (provider.initialize) {
+        await provider.initialize();
+      }
+    }
+
     this.initialized = true;
+
+    // Auto-index skills for semantic matching if configured
+    if (this.autoIndexOnInit) {
+      await this.indexSkills();
+    }
+  }
+
+  /**
+   * Shutdown the skill bank cleanly
+   */
+  async shutdown(): Promise<void> {
+    // Shutdown all learning providers
+    for (const provider of this.learningProviders.values()) {
+      if (provider.shutdown) {
+        await provider.shutdown();
+      }
+    }
   }
 
   /**
@@ -283,7 +394,10 @@ export class SkillBank {
    * Learning providers analyze trajectories and produce learning candidates.
    * Use this to integrate external learning engines like cognitive-core.
    */
-  registerLearningProvider(provider: LearningProvider): void {
+  async registerLearningProvider(provider: LearningProvider): Promise<void> {
+    if (provider.initialize) {
+      await provider.initialize();
+    }
     this.learningProviders.set(provider.name, provider);
   }
 
@@ -297,17 +411,412 @@ export class SkillBank {
   /**
    * List all registered learning providers
    */
-  listLearningProviders(): string[] {
-    return Array.from(this.learningProviders.keys());
+  listLearningProviders(): LearningProvider[] {
+    return Array.from(this.learningProviders.values());
   }
 
   /**
-   * Extract learning candidates from a trajectory using a learning provider.
+   * Learn from a trajectory using a learning provider.
    * This is the primary integration point for meta-learning engines.
    *
-   * @param trajectory - The trajectory to analyze
-   * @param options - Analysis options including which provider to use
-   * @returns Array of learning candidates
+   * For accumulating providers, this may not return immediate results.
+   * Use flushProviders() to force extraction from accumulated trajectories.
+   */
+  async learnFrom(
+    trajectory: Trajectory,
+    options?: AnalyzeOptions & { provider?: string }
+  ): Promise<LearnResult> {
+    this.ensureInitialized();
+
+    const providerName = options?.provider ?? 'naive';
+    const provider = this.learningProviders.get(providerName);
+
+    if (!provider) {
+      throw new Error(
+        `Learning provider not found: ${providerName}. Available: ${Array.from(this.learningProviders.keys()).join(', ')}`
+      );
+    }
+
+    const result = await provider.analyze(trajectory, options);
+    return this.processAnalyzeResult(result);
+  }
+
+  /**
+   * Learn from multiple trajectories.
+   * Providers that support batch analysis can find cross-trajectory patterns.
+   */
+  async learnFromBatch(
+    trajectories: Trajectory[],
+    options?: AnalyzeOptions & { provider?: string }
+  ): Promise<LearnResult> {
+    this.ensureInitialized();
+
+    const providerName = options?.provider ?? 'naive';
+    const provider = this.learningProviders.get(providerName);
+
+    if (!provider) {
+      throw new Error(`Learning provider not found: ${providerName}`);
+    }
+
+    let result: AnalyzeResult;
+
+    if (provider.analyzeBatch) {
+      result = await provider.analyzeBatch(trajectories, options);
+    } else {
+      // Fallback: analyze each trajectory individually and merge results
+      const candidates: LearningCandidate[] = [];
+      const updates: CandidateUpdate[] = [];
+      const demotions: CandidateDemotion[] = [];
+      const antiPatterns: AntiPattern[] = [];
+      let totalDuration = 0;
+
+      for (const trajectory of trajectories) {
+        const r = await provider.analyze(trajectory, options);
+        candidates.push(...r.candidates);
+        if (r.updates) updates.push(...r.updates);
+        if (r.demotions) demotions.push(...r.demotions);
+        if (r.antiPatterns) antiPatterns.push(...r.antiPatterns);
+        totalDuration += r.metadata.durationMs;
+      }
+
+      result = {
+        candidates,
+        updates: updates.length > 0 ? updates : undefined,
+        demotions: demotions.length > 0 ? demotions : undefined,
+        antiPatterns: antiPatterns.length > 0 ? antiPatterns : undefined,
+        metadata: {
+          trajectoriesAnalyzed: trajectories.length,
+          durationMs: totalDuration,
+        },
+      };
+    }
+
+    return this.processAnalyzeResult(result);
+  }
+
+  /**
+   * Force extraction from all accumulating providers.
+   */
+  async flushProviders(): Promise<LearnResult> {
+    this.ensureInitialized();
+
+    const mergedResult: LearnResult = {
+      skillsCreated: 0,
+      skillsUpdated: 0,
+      skillsDemoted: 0,
+      antiPatternsAdded: 0,
+      createdSkillIds: [],
+      updatedSkillIds: [],
+    };
+
+    for (const provider of this.learningProviders.values()) {
+      if (provider.capabilities.accumulating && provider.flush) {
+        const result = await provider.flush();
+        const processed = await this.processAnalyzeResult(result);
+
+        mergedResult.skillsCreated += processed.skillsCreated;
+        mergedResult.skillsUpdated += processed.skillsUpdated;
+        mergedResult.skillsDemoted += processed.skillsDemoted;
+        mergedResult.antiPatternsAdded += processed.antiPatternsAdded;
+        mergedResult.createdSkillIds.push(...processed.createdSkillIds);
+        mergedResult.updatedSkillIds.push(...processed.updatedSkillIds);
+      }
+    }
+
+    return mergedResult;
+  }
+
+  /**
+   * Record outcome when a skill is applied.
+   * Provider updates internal state and returns updates for SkillBank.
+   */
+  async recordOutcome(
+    feedback: OutcomeFeedback,
+    providerName?: string
+  ): Promise<void> {
+    this.ensureInitialized();
+
+    // Update local skill metrics
+    const skill = await this.storage.getSkill(feedback.candidateId);
+    if (skill) {
+      skill.metrics.usageCount++;
+      if (feedback.success) {
+        // Adjust success rate
+        const totalUses = skill.metrics.usageCount;
+        const currentSuccesses = skill.metrics.successRate * (totalUses - 1);
+        skill.metrics.successRate = (currentSuccesses + 1) / totalUses;
+      } else {
+        const totalUses = skill.metrics.usageCount;
+        const currentSuccesses = skill.metrics.successRate * (totalUses - 1);
+        skill.metrics.successRate = currentSuccesses / totalUses;
+      }
+      skill.metrics.lastUsed = new Date();
+      await this.storage.saveSkill(skill);
+    }
+
+    // Send to provider if it supports feedback
+    const provider = this.learningProviders.get(providerName ?? 'naive');
+    if (provider?.capabilities.feedbackEnabled && provider.recordOutcome) {
+      const result = await provider.recordOutcome(feedback);
+
+      // Apply updates from provider
+      if (result.updates) {
+        for (const update of result.updates) {
+          await this.applyUpdate(update);
+        }
+      }
+
+      // Store new anti-patterns
+      if (result.antiPatterns) {
+        for (const ap of result.antiPatterns) {
+          await this.addAntiPattern(ap);
+        }
+      }
+    }
+  }
+
+  /**
+   * Process an AnalyzeResult: store candidates, apply updates, etc.
+   */
+  private async processAnalyzeResult(result: AnalyzeResult): Promise<LearnResult> {
+    const learnResult: LearnResult = {
+      skillsCreated: 0,
+      skillsUpdated: 0,
+      skillsDemoted: 0,
+      antiPatternsAdded: 0,
+      providerState: result.providerState,
+      createdSkillIds: [],
+      updatedSkillIds: [],
+    };
+
+    // Store new candidates as skills
+    for (const candidate of result.candidates) {
+      if (candidate.content.kind === 'skill') {
+        const skill = await this.promoteToSkill(candidate);
+        learnResult.skillsCreated++;
+        learnResult.createdSkillIds.push(skill.id);
+      }
+      // TODO: Handle other kinds (strategy, pattern, error-fix)
+    }
+
+    // Apply updates
+    if (result.updates) {
+      for (const update of result.updates) {
+        const updated = await this.applyUpdate(update);
+        if (updated) {
+          learnResult.skillsUpdated++;
+          learnResult.updatedSkillIds.push(update.candidateId);
+        }
+      }
+    }
+
+    // Apply demotions
+    if (result.demotions) {
+      for (const demotion of result.demotions) {
+        await this.applyDemotion(demotion);
+        learnResult.skillsDemoted++;
+      }
+    }
+
+    // Store anti-patterns
+    if (result.antiPatterns) {
+      for (const ap of result.antiPatterns) {
+        await this.addAntiPattern(ap);
+        learnResult.antiPatternsAdded++;
+      }
+    }
+
+    return learnResult;
+  }
+
+  /**
+   * Apply an update to an existing skill
+   */
+  private async applyUpdate(update: CandidateUpdate): Promise<boolean> {
+    const skill = await this.storage.getSkill(update.candidateId);
+    if (!skill) return false;
+
+    let modified = false;
+
+    // Add new trigger
+    if (update.addTrigger) {
+      const exists = skill.triggerConditions.some(
+        (t) => t.type === update.addTrigger!.type && t.value === update.addTrigger!.value
+      );
+      if (!exists) {
+        skill.triggerConditions.push({
+          type: update.addTrigger.type,
+          value: update.addTrigger.value,
+          description: update.addTrigger.description,
+        });
+        modified = true;
+      }
+    }
+
+    // Add refinement to notes
+    if (update.refinement) {
+      const refinementNote = `[${update.refinement.source}] ${update.refinement.context}: ${update.refinement.addition}`;
+      skill.notes = skill.notes ? `${skill.notes}\n${refinementNote}` : refinementNote;
+      modified = true;
+    }
+
+    // Adjust confidence via success rate
+    if (update.confidenceAdjustment) {
+      skill.metrics.successRate = Math.max(
+        0,
+        Math.min(1, skill.metrics.successRate + update.confidenceAdjustment)
+      );
+      modified = true;
+    }
+
+    // Increment counters
+    if (update.incrementSuccess || update.incrementFailure) {
+      skill.metrics.usageCount++;
+      if (update.incrementSuccess) {
+        const total = skill.metrics.usageCount;
+        const currentSuccesses = skill.metrics.successRate * (total - 1);
+        skill.metrics.successRate = (currentSuccesses + 1) / total;
+      }
+      modified = true;
+    }
+
+    if (modified) {
+      skill.updatedAt = new Date();
+      await this.storage.saveSkill(skill);
+      this.emit({ type: 'skill:updated', skill, previousVersion: skill.version });
+    }
+
+    return modified;
+  }
+
+  /**
+   * Apply a demotion to an existing skill
+   */
+  private async applyDemotion(demotion: CandidateDemotion): Promise<void> {
+    const skill = await this.storage.getSkill(demotion.candidateId);
+    if (!skill) return;
+
+    skill.metrics.successRate = demotion.newConfidence;
+
+    if (demotion.deprecate) {
+      skill.status = 'deprecated';
+      this.emit({ type: 'skill:deprecated', skillId: skill.id });
+    }
+
+    skill.notes = skill.notes
+      ? `${skill.notes}\n[demotion] ${demotion.reason}`
+      : `[demotion] ${demotion.reason}`;
+
+    skill.updatedAt = new Date();
+    await this.storage.saveSkill(skill);
+  }
+
+  // ==========================================================================
+  // Anti-Pattern Management
+  // ==========================================================================
+
+  /**
+   * Get anti-patterns for a skill
+   */
+  async getAntiPatterns(skillId: string): Promise<AntiPattern[]> {
+    return this.antiPatterns.get(skillId) ?? [];
+  }
+
+  /**
+   * Add an anti-pattern
+   */
+  async addAntiPattern(antiPattern: AntiPattern): Promise<void> {
+    const existing = this.antiPatterns.get(antiPattern.candidateId) ?? [];
+    existing.push(antiPattern);
+    this.antiPatterns.set(antiPattern.candidateId, existing);
+  }
+
+  /**
+   * Remove an anti-pattern by ID
+   */
+  async removeAntiPattern(antiPatternId: string): Promise<boolean> {
+    for (const [skillId, patterns] of this.antiPatterns.entries()) {
+      const index = patterns.findIndex((p) => p.id === antiPatternId);
+      if (index >= 0) {
+        patterns.splice(index, 1);
+        if (patterns.length === 0) {
+          this.antiPatterns.delete(skillId);
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Find skills with anti-pattern awareness
+   */
+  async findSkillsWithAntiPatterns(
+    query: string,
+    options?: FindSkillsOptions
+  ): Promise<SkillMatchWithAntiPatterns[]> {
+    this.ensureInitialized();
+
+    const skills = await this.storage.listSkills({ status: ['active'] });
+    const matches = await this.semanticMatcher.findMatches(query, skills, {
+      threshold: options?.minSimilarity,
+      maxResults: options?.maxResults,
+    });
+
+    const results: SkillMatchWithAntiPatterns[] = [];
+
+    for (const match of matches) {
+      const skillAntiPatterns = await this.getAntiPatterns(match.skill.id);
+      const warnings: string[] = [];
+
+      // Check for relevant anti-patterns
+      let relevantAntiPatterns: AntiPattern[] | undefined;
+      if (options?.context && skillAntiPatterns.length > 0) {
+        relevantAntiPatterns = skillAntiPatterns.filter((ap) =>
+          options.context!.toLowerCase().includes(ap.pattern.toLowerCase())
+        );
+
+        if (relevantAntiPatterns.length > 0) {
+          warnings.push(
+            `This skill has failed in similar contexts: ${relevantAntiPatterns.map((ap) => ap.reason).join('; ')}`
+          );
+        }
+      }
+
+      // Skip if excluding anti-pattern matches
+      if (
+        options?.excludeAntiPatternMatches &&
+        relevantAntiPatterns &&
+        relevantAntiPatterns.length > 0
+      ) {
+        continue;
+      }
+
+      // Add low confidence warning
+      if (match.skill.metrics.successRate < 0.5 && match.skill.metrics.usageCount > 2) {
+        warnings.push(`Low success rate: ${Math.round(match.skill.metrics.successRate * 100)}%`);
+      }
+
+      results.push({
+        ...match,
+        relevantAntiPatterns:
+          relevantAntiPatterns && relevantAntiPatterns.length > 0
+            ? relevantAntiPatterns
+            : undefined,
+        warnings: warnings.length > 0 ? warnings : undefined,
+      });
+    }
+
+    return results;
+  }
+
+  // ==========================================================================
+  // Legacy Learning Methods (backwards compatibility)
+  // ==========================================================================
+
+  /**
+   * Extract learning candidates from a trajectory using a learning provider.
+   * @deprecated Use learnFrom() instead
    */
   async extractLearnings(
     trajectory: Trajectory,
@@ -319,15 +828,18 @@ export class SkillBank {
     const provider = this.learningProviders.get(providerName);
 
     if (!provider) {
-      throw new Error(`Learning provider not found: ${providerName}. Available: ${this.listLearningProviders().join(', ')}`);
+      throw new Error(
+        `Learning provider not found: ${providerName}. Available: ${Array.from(this.learningProviders.keys()).join(', ')}`
+      );
     }
 
-    return provider.analyze(trajectory, options);
+    const result = await provider.analyze(trajectory, options);
+    return result.candidates;
   }
 
   /**
    * Extract learning candidates from multiple trajectories.
-   * Providers that support batch analysis can find cross-trajectory patterns.
+   * @deprecated Use learnFromBatch() instead
    */
   async extractLearningsBatch(
     trajectories: Trajectory[],
@@ -342,16 +854,16 @@ export class SkillBank {
       throw new Error(`Learning provider not found: ${providerName}`);
     }
 
-    // Use batch analysis if available, otherwise fall back to individual
     if (provider.analyzeBatch) {
-      return provider.analyzeBatch(trajectories, options);
+      const result = await provider.analyzeBatch(trajectories, options);
+      return result.candidates;
     }
 
     // Fallback: analyze each trajectory individually
     const allCandidates: LearningCandidate[] = [];
     for (const trajectory of trajectories) {
-      const candidates = await provider.analyze(trajectory, options);
-      allCandidates.push(...candidates);
+      const result = await provider.analyze(trajectory, options);
+      allCandidates.push(...result.candidates);
     }
     return allCandidates;
   }
@@ -371,7 +883,9 @@ export class SkillBank {
     this.ensureInitialized();
 
     if (candidate.content.kind !== 'skill') {
-      throw new Error(`Cannot promote ${candidate.content.kind} to skill directly. Only 'skill' kind is supported.`);
+      throw new Error(
+        `Cannot promote ${candidate.content.kind} to skill directly. Only 'skill' kind is supported.`
+      );
     }
 
     const content = candidate.content;
@@ -400,7 +914,7 @@ export class SkillBank {
       status: options?.status ?? 'draft',
       metrics: {
         usageCount: 0,
-        successRate: 0,
+        successRate: candidate.confidence,
         feedbackScores: [],
       },
       source: {
@@ -414,6 +928,92 @@ export class SkillBank {
     this.emit({ type: 'skill:created', skill });
 
     return skill;
+  }
+
+  // ==========================================================================
+  // Semantic Matching
+  // ==========================================================================
+
+  /**
+   * Find skills matching a query using semantic similarity
+   */
+  async findMatchingSkills(
+    query: string,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skills = await this.storage.listSkills({ status: ['active'] });
+    return this.semanticMatcher.findMatches(query, skills, options);
+  }
+
+  /**
+   * Find skills matching a context (problem, error, keywords)
+   */
+  async findSkillsByContext(
+    context: MatchContext,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skills = await this.storage.listSkills({ status: ['active'] });
+    return this.semanticMatcher.findByContext(context, skills, options);
+  }
+
+  /**
+   * Find skills similar to a given skill
+   */
+  async findSimilarSkills(
+    skillId: string,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skill = await this.storage.getSkill(skillId);
+    if (!skill) {
+      throw new Error(`Skill not found: ${skillId}`);
+    }
+    const allSkills = await this.storage.listSkills({ status: ['active'] });
+    return this.semanticMatcher.findSimilar(skill, allSkills, {
+      ...options,
+      excludeSelf: true,
+    });
+  }
+
+  /**
+   * Find skills that might apply to a trajectory
+   */
+  async findSkillsForTrajectory(
+    trajectory: Trajectory,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skills = await this.storage.listSkills({ status: ['active'] });
+    return this.semanticMatcher.findForTrajectory(trajectory, skills, options);
+  }
+
+  /**
+   * Index all skills for faster semantic matching
+   */
+  async indexSkills(): Promise<number> {
+    this.ensureInitialized();
+    return this.semanticMatcher.indexFromStorage(this.storage);
+  }
+
+  /**
+   * Set embedding provider for semantic matching
+   */
+  setEmbeddingProvider(provider: EmbeddingProvider): void {
+    this.semanticMatcher.setConfig({ embeddingProvider: provider });
   }
 
   // ==========================================================================
@@ -469,6 +1069,8 @@ export class SkillBank {
     const deleted = await this.storage.deleteSkill(id, version);
     if (deleted) {
       this.emit({ type: 'skill:deleted', skillId: id });
+      // Also remove anti-patterns
+      this.antiPatterns.delete(id);
     }
     return deleted;
   }
@@ -511,7 +1113,11 @@ export class SkillBank {
     this.ensureInitialized();
 
     const newSkill = await this.lineageTracker.createVersion(skillId, updates, options);
-    this.emit({ type: 'skill:updated', skill: newSkill, previousVersion: newSkill.parentVersion || '' });
+    this.emit({
+      type: 'skill:updated',
+      skill: newSkill,
+      previousVersion: newSkill.parentVersion || '',
+    });
 
     return newSkill;
   }
@@ -613,6 +1219,7 @@ export class SkillBank {
       byTag: {},
       avgSuccessRate: 0,
       totalUsage: 0,
+      totalAntiPatterns: 0,
     };
 
     let successRateSum = 0;
@@ -632,6 +1239,12 @@ export class SkillBank {
       if (skill.metrics.successRate > 0) {
         successRateSum += skill.metrics.successRate;
         successRateCount++;
+      }
+
+      // Anti-patterns
+      const ap = this.antiPatterns.get(skill.id);
+      if (ap) {
+        stats.totalAntiPatterns += ap.length;
       }
     }
 
@@ -680,6 +1293,7 @@ export interface SkillBankStats {
   byTag: Record<string, number>;
   avgSuccessRate: number;
   totalUsage: number;
+  totalAntiPatterns: number;
 }
 
 /**

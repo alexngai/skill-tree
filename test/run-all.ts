@@ -12,6 +12,15 @@ const testFiles = [
   'storage.test.ts',
   'lineage.test.ts',
   'skill-bank.test.ts',
+  'matching.test.ts',
+  'batch.test.ts',
+  'composer.test.ts',
+  'merge.test.ts',
+  'hooks.test.ts',
+  'sqlite.test.ts',
+  'metrics.test.ts',
+  'agents.test.ts',
+  'validation.test.ts',
   'learning.test.ts',
 ];
 
