@@ -52,6 +52,14 @@ export interface Skill {
 
   // Source tracking (OpenSkills-inspired)
   source?: SkillSource;
+
+  // Extended fields for indexed/imported skills
+  /** Taxonomy classification (from skill indexer) */
+  taxonomy?: SkillTaxonomy;
+  /** External source information (for imported skills) */
+  externalSource?: ExternalSource;
+  /** Relationships to other skills */
+  relationships?: SkillRelationship[];
 }
 
 export type SkillStatus = 'draft' | 'active' | 'deprecated' | 'experimental';
@@ -96,6 +104,46 @@ export interface SkillSource {
   sessionId?: string;
   /** Timestamp of import/extraction */
   importedAt: Date;
+}
+
+/**
+ * Taxonomy classification for indexed skills
+ */
+export interface SkillTaxonomy {
+  /** Primary taxonomy path (e.g., ["Development", "Python", "Testing"]) */
+  primaryPath: string[];
+  /** Secondary taxonomy placements */
+  secondaryPaths?: string[][];
+  /** Classification confidence (0-1) */
+  confidence?: number;
+}
+
+/**
+ * External source information for imported skills
+ */
+export interface ExternalSource {
+  /** Source URL */
+  url: string;
+  /** Source repository */
+  repo: string;
+  /** When the skill was scraped */
+  scrapedAt: Date;
+  /** ETag for change detection */
+  etag?: string;
+}
+
+/**
+ * Relationship between skills
+ */
+export interface SkillRelationship {
+  /** Target skill ID */
+  targetSkillId: string;
+  /** Relationship type */
+  type: 'depends_on' | 'extends' | 'alternative' | 'related';
+  /** Confidence score (0-1) */
+  confidence: number;
+  /** Reasoning for the relationship */
+  reasoning?: string;
 }
 
 // =============================================================================

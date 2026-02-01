@@ -19,6 +19,7 @@ import { activateCommand } from './commands/activate.js';
 import { deleteCommand } from './commands/delete.js';
 import { exportCommand } from './commands/export.js';
 import { importCommand } from './commands/import.js';
+import { indexerCommand } from './commands/indexer/index.js';
 
 const program = new Command();
 
@@ -44,6 +45,7 @@ program.addCommand(activateCommand);
 program.addCommand(deleteCommand);
 program.addCommand(exportCommand);
 program.addCommand(importCommand);
+program.addCommand(indexerCommand);
 
 // Parse and execute
 program.parse();
