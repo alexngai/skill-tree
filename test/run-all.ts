@@ -22,6 +22,8 @@ const testFiles = [
   'agents.test.ts',
   'validation.test.ts',
   'learning.test.ts',
+  'import.test.ts',
+  'sqlite-indexer.test.ts',
 ];
 
 async function runTest(file: string): Promise<{ file: string; passed: boolean; output: string }> {
