@@ -24,6 +24,12 @@ const testFiles = [
   'learning.test.ts',
   'import.test.ts',
   'sqlite-indexer.test.ts',
+  // New integration tests
+  'config.test.ts',
+  'services-indexer.test.ts',
+  'services-sync.test.ts',
+  'skillbank-events.test.ts',
+  'integration.test.ts',
 ];
 
 async function runTest(file: string): Promise<{ file: string; passed: boolean; output: string }> {

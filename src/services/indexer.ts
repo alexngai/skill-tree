@@ -539,7 +539,9 @@ export class IndexerService {
       const storage = (this.skillBank as any).storage;
       if (storage && typeof storage.getTaxonomyTree === 'function') {
         const nodes = await storage.getTaxonomyTree(rootPath);
-        return this.buildTaxonomyTree(nodes, rootPath);
+        // SQLite storage already returns tree structure with children
+        // Convert it to a single root node
+        return this.wrapTreeNodes(nodes, rootPath);
       }
     }
 
@@ -549,6 +551,51 @@ export class IndexerService {
       : this.db?.getAllSkills?.() || [];
 
     return this.buildTaxonomyTreeFromSkills(skills, rootPath);
+  }
+
+  /**
+   * Wrap tree nodes returned from SQLite storage into a root node
+   */
+  private wrapTreeNodes(nodes: any[], rootPath?: string[]): TaxonomyNode {
+    const root: TaxonomyNode = {
+      id: 'root',
+      name: rootPath?.join(' > ') || 'All Skills',
+      path: rootPath || [],
+      skillCount: 0,
+      children: [],
+    };
+
+    // Add root nodes as children and count total skills
+    for (const node of nodes) {
+      root.children.push(this.convertToTaxonomyNode(node));
+      root.skillCount += this.countNodeSkills(node);
+    }
+
+    return root;
+  }
+
+  /**
+   * Convert storage tree node to TaxonomyNode format
+   */
+  private convertToTaxonomyNode(node: any): TaxonomyNode {
+    return {
+      id: node.id,
+      name: node.name,
+      path: Array.isArray(node.path) ? node.path : (node.path || '').split('/'),
+      skillCount: node.skillCount || 0,
+      children: (node.children || []).map((child: any) => this.convertToTaxonomyNode(child)),
+    };
+  }
+
+  /**
+   * Count total skills in a node tree
+   */
+  private countNodeSkills(node: any): number {
+    let count = node.skillCount || 0;
+    for (const child of node.children || []) {
+      count += this.countNodeSkills(child);
+    }
+    return count;
   }
 
   /**
