@@ -42,3 +42,9 @@ export async function createSkillBankFromOptions(options: GlobalOptions): Promis
 export function getSkillPath(options: GlobalOptions): string {
   return resolveSkillPath(options.path);
 }
+
+/**
+ * Alias for createSkillBankFromOptions
+ * Used by indexer commands for consistent naming
+ */
+export const getSkillBank = createSkillBankFromOptions;

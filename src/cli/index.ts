@@ -6,6 +6,7 @@
 
 import { Command } from 'commander';
 import { VERSION } from '../index.js';
+import { loadConfig, getConfigPath } from '../config/index.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
 import { searchCommand } from './commands/search.js';
@@ -19,16 +20,23 @@ import { activateCommand } from './commands/activate.js';
 import { deleteCommand } from './commands/delete.js';
 import { exportCommand } from './commands/export.js';
 import { importCommand } from './commands/import.js';
+import { indexerCommand } from './commands/indexer/index.js';
+import { configCommand } from './commands/config.js';
 
 const program = new Command();
+
+// Load configuration
+const config = loadConfig();
 
 program
   .name('skill-tree')
   .description('Management CLI for agent skills')
   .version(VERSION)
-  .option('-p, --path <dir>', 'Skills directory path')
-  .option('--json', 'Output as JSON')
-  .option('-q, --quiet', 'Suppress non-essential output');
+  .option('-p, --path <dir>', 'Skills directory path', config.storage.path)
+  .option('-c, --config <file>', 'Config file path', getConfigPath())
+  .option('--json', 'Output as JSON', config.cli.output_format === 'json')
+  .option('-q, --quiet', 'Suppress non-essential output', config.cli.quiet)
+  .option('--no-color', 'Disable colored output', !config.cli.color);
 
 // Register commands
 program.addCommand(listCommand);
@@ -44,6 +52,8 @@ program.addCommand(activateCommand);
 program.addCommand(deleteCommand);
 program.addCommand(exportCommand);
 program.addCommand(importCommand);
+program.addCommand(indexerCommand);
+program.addCommand(configCommand);
 
 // Parse and execute
 program.parse();

@@ -13,6 +13,9 @@ import type {
   SkillLineage,
   SkillFork,
   SkillStatus,
+  SkillTaxonomy,
+  ExternalSource,
+  SkillRelationship,
 } from '../types.js';
 
 export interface SQLiteStorageConfig {
@@ -25,7 +28,7 @@ export interface SQLiteStorageConfig {
 }
 
 // Schema version for migrations
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 /**
  * SQLite storage adapter for skill-tree
@@ -101,7 +104,9 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
         parent_version TEXT,
         derived_from TEXT,
         metrics TEXT NOT NULL,
-        source TEXT
+        source TEXT,
+        taxonomy TEXT,
+        external_source TEXT
       )
     `);
 
@@ -163,6 +168,67 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       `);
     }
 
+    // Taxonomy nodes table (for skill classification hierarchy)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS taxonomy_nodes (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        parent_id TEXT REFERENCES taxonomy_nodes(id),
+        path TEXT NOT NULL,
+        skill_count INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    // Skill taxonomy placements (links skills to taxonomy nodes)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS skill_taxonomy_placements (
+        skill_id TEXT NOT NULL,
+        node_id TEXT NOT NULL,
+        is_primary INTEGER DEFAULT 0,
+        confidence REAL,
+        reasoning TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (skill_id, node_id)
+      )
+    `);
+
+    // Skill relationships table
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS skill_relationships (
+        source_skill_id TEXT NOT NULL,
+        target_skill_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        reasoning TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (source_skill_id, target_skill_id, type)
+      )
+    `);
+
+    // External sources tracking table
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS skill_sources (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        url TEXT,
+        last_scraped TEXT,
+        etag TEXT,
+        skill_count INTEGER DEFAULT 0
+      )
+    `);
+
+    // Create indexes for new tables
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_taxonomy_parent ON taxonomy_nodes(parent_id);
+      CREATE INDEX IF NOT EXISTS idx_taxonomy_path ON taxonomy_nodes(path);
+      CREATE INDEX IF NOT EXISTS idx_placements_skill ON skill_taxonomy_placements(skill_id);
+      CREATE INDEX IF NOT EXISTS idx_placements_node ON skill_taxonomy_placements(node_id);
+      CREATE INDEX IF NOT EXISTS idx_relationships_source ON skill_relationships(source_skill_id);
+      CREATE INDEX IF NOT EXISTS idx_relationships_target ON skill_relationships(target_skill_id);
+    `);
+
     // Set initial schema version if not exists
     const version = db.prepare('SELECT version FROM schema_version').get() as { version: number } | undefined;
     if (!version) {
@@ -177,8 +243,20 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
 
     // Add migrations here as schema evolves
     if (currentVersion < SCHEMA_VERSION) {
-      // Run migrations sequentially
-      // Example: if (currentVersion < 2) { ... }
+      // Migration to version 2: Add taxonomy and external_source columns
+      if (currentVersion < 2) {
+        // Add new columns to skills table (if they don't exist)
+        try {
+          db.exec('ALTER TABLE skills ADD COLUMN taxonomy TEXT');
+        } catch {
+          // Column already exists
+        }
+        try {
+          db.exec('ALTER TABLE skills ADD COLUMN external_source TEXT');
+        } catch {
+          // Column already exists
+        }
+      }
 
       db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
     }
@@ -199,9 +277,9 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       INSERT OR REPLACE INTO skills (
         id, version, name, description, problem, trigger_conditions, solution,
         verification, examples, notes, author, tags, created_at, updated_at,
-        status, parent_version, derived_from, metrics, source
+        status, parent_version, derived_from, metrics, source, taxonomy, external_source
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )
     `);
 
@@ -224,8 +302,18 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       skill.parentVersion || null,
       skill.derivedFrom ? JSON.stringify(skill.derivedFrom) : null,
       JSON.stringify(skill.metrics),
-      skill.source ? JSON.stringify(skill.source) : null
+      skill.source ? JSON.stringify(skill.source) : null,
+      skill.taxonomy ? JSON.stringify(skill.taxonomy) : null,
+      skill.externalSource ? JSON.stringify({
+        ...skill.externalSource,
+        scrapedAt: skill.externalSource.scrapedAt.toISOString(),
+      }) : null
     );
+
+    // Save relationships if present
+    if (skill.relationships && skill.relationships.length > 0) {
+      await this.saveSkillRelationships(skill.id, skill.relationships);
+    }
 
     // Update FTS index
     if (this.config.enableFTS) {
@@ -395,6 +483,10 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       if (this.config.enableFTS) {
         db.prepare('DELETE FROM skills_fts WHERE skill_id = ?').run(id);
       }
+      // Delete taxonomy placements
+      db.prepare('DELETE FROM skill_taxonomy_placements WHERE skill_id = ?').run(id);
+      // Delete relationships
+      db.prepare('DELETE FROM skill_relationships WHERE source_skill_id = ? OR target_skill_id = ?').run(id, id);
       const result = db.prepare('DELETE FROM skills WHERE id = ?').run(id);
       return result.changes > 0;
     });
@@ -589,9 +681,256 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
     return { imported, failed };
   }
 
-  // Helper methods
+  // =========================================================================
+  // TAXONOMY METHODS
+  // =========================================================================
+
+  /**
+   * Get or create a taxonomy node
+   */
+  async ensureTaxonomyNode(path: string[]): Promise<string> {
+    this.ensureInitialized();
+    const db = this.getDb();
+
+    const pathStr = path.join('/');
+    const existing = db.prepare('SELECT id FROM taxonomy_nodes WHERE path = ?').get(pathStr) as { id: string } | undefined;
+
+    if (existing) return existing.id;
+
+    // Create the node
+    const id = `node-${pathStr.replace(/\//g, '-').toLowerCase()}`;
+    const name = path[path.length - 1] || 'Root';
+    const parentPath = path.slice(0, -1);
+    let parentId: string | null = null;
+
+    if (parentPath.length > 0) {
+      parentId = await this.ensureTaxonomyNode(parentPath);
+    }
+
+    db.prepare(`
+      INSERT INTO taxonomy_nodes (id, name, parent_id, path, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(id, name, parentId, pathStr, new Date().toISOString());
+
+    return id;
+  }
+
+  /**
+   * Place a skill in the taxonomy
+   */
+  async placeInTaxonomy(
+    skillId: string,
+    taxonomy: SkillTaxonomy
+  ): Promise<void> {
+    this.ensureInitialized();
+    const db = this.getDb();
+
+    // Ensure primary node exists and create placement
+    const primaryNodeId = await this.ensureTaxonomyNode(taxonomy.primaryPath);
+
+    db.prepare(`
+      INSERT OR REPLACE INTO skill_taxonomy_placements
+      (skill_id, node_id, is_primary, confidence, created_at)
+      VALUES (?, ?, 1, ?, ?)
+    `).run(skillId, primaryNodeId, taxonomy.confidence || null, new Date().toISOString());
+
+    // Update skill count
+    db.prepare('UPDATE taxonomy_nodes SET skill_count = skill_count + 1 WHERE id = ?').run(primaryNodeId);
+
+    // Handle secondary paths
+    if (taxonomy.secondaryPaths) {
+      for (const secondaryPath of taxonomy.secondaryPaths) {
+        const secondaryNodeId = await this.ensureTaxonomyNode(secondaryPath);
+        db.prepare(`
+          INSERT OR IGNORE INTO skill_taxonomy_placements
+          (skill_id, node_id, is_primary, created_at)
+          VALUES (?, ?, 0, ?)
+        `).run(skillId, secondaryNodeId, new Date().toISOString());
+      }
+    }
+  }
+
+  /**
+   * Get taxonomy tree
+   */
+  async getTaxonomyTree(rootPath?: string[]): Promise<TaxonomyTreeNode[]> {
+    this.ensureInitialized();
+    const db = this.getDb();
+
+    let sql = 'SELECT * FROM taxonomy_nodes';
+    const params: string[] = [];
+
+    if (rootPath && rootPath.length > 0) {
+      const pathPrefix = rootPath.join('/');
+      sql += ' WHERE path LIKE ? OR path = ?';
+      params.push(`${pathPrefix}/%`, pathPrefix);
+    }
+
+    sql += ' ORDER BY path';
+
+    const rows = db.prepare(sql).all(...params) as TaxonomyNodeRow[];
+
+    // Build tree structure
+    const nodeMap = new Map<string, TaxonomyTreeNode>();
+    const roots: TaxonomyTreeNode[] = [];
+
+    for (const row of rows) {
+      const node: TaxonomyTreeNode = {
+        id: row.id,
+        name: row.name,
+        path: row.path.split('/'),
+        skillCount: row.skill_count,
+        children: [],
+      };
+      nodeMap.set(row.id, node);
+
+      if (row.parent_id && nodeMap.has(row.parent_id)) {
+        nodeMap.get(row.parent_id)!.children.push(node);
+      } else {
+        roots.push(node);
+      }
+    }
+
+    return roots;
+  }
+
+  /**
+   * Get skills in a taxonomy node
+   */
+  async getSkillsInTaxonomyNode(nodeId: string): Promise<Skill[]> {
+    this.ensureInitialized();
+    const db = this.getDb();
+
+    const rows = db.prepare(`
+      SELECT s.* FROM skills s
+      JOIN skill_taxonomy_placements p ON s.id = p.skill_id
+      WHERE p.node_id = ?
+    `).all(nodeId) as SkillRow[];
+
+    return rows.map(row => this.rowToSkill(row));
+  }
+
+  // =========================================================================
+  // RELATIONSHIP METHODS
+  // =========================================================================
+
+  /**
+   * Save skill relationships
+   */
+  private async saveSkillRelationships(skillId: string, relationships: SkillRelationship[]): Promise<void> {
+    const db = this.getDb();
+
+    // Clear existing relationships for this skill
+    db.prepare('DELETE FROM skill_relationships WHERE source_skill_id = ?').run(skillId);
+
+    // Insert new relationships
+    const stmt = db.prepare(`
+      INSERT OR REPLACE INTO skill_relationships
+      (source_skill_id, target_skill_id, type, confidence, reasoning, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+
+    for (const rel of relationships) {
+      stmt.run(
+        skillId,
+        rel.targetSkillId,
+        rel.type,
+        rel.confidence,
+        rel.reasoning || null,
+        new Date().toISOString()
+      );
+    }
+  }
+
+  /**
+   * Add a relationship between skills
+   */
+  async addRelationship(
+    sourceSkillId: string,
+    targetSkillId: string,
+    type: SkillRelationship['type'],
+    confidence: number,
+    reasoning?: string
+  ): Promise<void> {
+    this.ensureInitialized();
+    const db = this.getDb();
+
+    db.prepare(`
+      INSERT OR REPLACE INTO skill_relationships
+      (source_skill_id, target_skill_id, type, confidence, reasoning, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(sourceSkillId, targetSkillId, type, confidence, reasoning || null, new Date().toISOString());
+  }
+
+  /**
+   * Get relationships for a skill
+   */
+  async getRelationships(skillId: string): Promise<SkillRelationship[]> {
+    this.ensureInitialized();
+    const db = this.getDb();
+
+    const rows = db.prepare(`
+      SELECT target_skill_id, type, confidence, reasoning
+      FROM skill_relationships
+      WHERE source_skill_id = ?
+    `).all(skillId) as RelationshipRow[];
+
+    return rows.map(row => ({
+      targetSkillId: row.target_skill_id,
+      type: row.type as SkillRelationship['type'],
+      confidence: row.confidence,
+      reasoning: row.reasoning || undefined,
+    }));
+  }
+
+  /**
+   * Get skills that depend on a given skill
+   */
+  async getDependentSkills(skillId: string): Promise<Skill[]> {
+    this.ensureInitialized();
+    const db = this.getDb();
+
+    const rows = db.prepare(`
+      SELECT s.* FROM skills s
+      JOIN skill_relationships r ON s.id = r.source_skill_id
+      WHERE r.target_skill_id = ? AND r.type = 'depends_on'
+    `).all(skillId) as SkillRow[];
+
+    return rows.map(row => this.rowToSkill(row));
+  }
+
+  /**
+   * Get related skills (any relationship type)
+   */
+  async getRelatedSkills(skillId: string): Promise<Array<{ skill: Skill; relationship: SkillRelationship }>> {
+    this.ensureInitialized();
+    const db = this.getDb();
+
+    const rows = db.prepare(`
+      SELECT s.*, r.type, r.confidence, r.reasoning
+      FROM skills s
+      JOIN skill_relationships r ON s.id = r.target_skill_id
+      WHERE r.source_skill_id = ?
+    `).all(skillId) as (SkillRow & { type: string; confidence: number; reasoning: string | null })[];
+
+    return rows.map(row => ({
+      skill: this.rowToSkill(row),
+      relationship: {
+        targetSkillId: row.id,
+        type: row.type as SkillRelationship['type'],
+        confidence: row.confidence,
+        reasoning: row.reasoning || undefined,
+      },
+    }));
+  }
+
+  // =========================================================================
+  // HELPER METHODS
+  // =========================================================================
 
   private rowToSkill(row: SkillRow): Skill {
+    const externalSource = row.external_source ? JSON.parse(row.external_source) : undefined;
+
     return {
       id: row.id,
       version: row.version,
@@ -612,6 +951,11 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       derivedFrom: row.derived_from ? JSON.parse(row.derived_from) : undefined,
       metrics: JSON.parse(row.metrics),
       source: row.source ? JSON.parse(row.source) : undefined,
+      taxonomy: row.taxonomy ? JSON.parse(row.taxonomy) : undefined,
+      externalSource: externalSource ? {
+        ...externalSource,
+        scrapedAt: new Date(externalSource.scrapedAt),
+      } : undefined,
     };
   }
 
@@ -690,6 +1034,8 @@ interface SkillRow {
   derived_from: string | null;
   metrics: string;
   source: string | null;
+  taxonomy: string | null;
+  external_source: string | null;
 }
 
 interface VersionRow {
@@ -706,4 +1052,32 @@ interface ForkRow {
   from_version: string;
   reason: string;
   forked_at: string;
+}
+
+interface TaxonomyNodeRow {
+  id: string;
+  name: string;
+  description: string | null;
+  parent_id: string | null;
+  path: string;
+  skill_count: number;
+  created_at: string;
+}
+
+interface RelationshipRow {
+  target_skill_id: string;
+  type: string;
+  confidence: number;
+  reasoning: string | null;
+}
+
+/**
+ * Taxonomy tree node (for API responses)
+ */
+export interface TaxonomyTreeNode {
+  id: string;
+  name: string;
+  path: string[];
+  skillCount: number;
+  children: TaxonomyTreeNode[];
 }

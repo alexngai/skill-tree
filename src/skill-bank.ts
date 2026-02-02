@@ -1061,6 +1061,42 @@ export class SkillBank {
   }
 
   /**
+   * Add a new skill (alias for saveSkill with validation)
+   * This is the primary method for adding imported skills
+   */
+  async addSkill(skill: Skill): Promise<Skill> {
+    this.ensureInitialized();
+
+    // Check if skill already exists
+    const existing = await this.storage.getSkill(skill.id);
+    if (existing) {
+      // Update instead of failing
+      skill.updatedAt = new Date();
+      await this.storage.saveSkill(skill);
+      this.emit({ type: 'skill:updated', skill, previousVersion: existing.version });
+    } else {
+      // Set created timestamp if not present
+      if (!skill.createdAt) {
+        skill.createdAt = new Date();
+      }
+      skill.updatedAt = new Date();
+      await this.storage.saveSkill(skill);
+      this.emit({ type: 'skill:created', skill });
+    }
+
+    // Place in taxonomy if available and storage supports it
+    if (skill.taxonomy && this.storage && 'placeInTaxonomy' in this.storage) {
+      try {
+        await (this.storage as any).placeInTaxonomy(skill.id, skill.taxonomy);
+      } catch {
+        // Taxonomy placement is optional
+      }
+    }
+
+    return skill;
+  }
+
+  /**
    * Delete a skill
    */
   async deleteSkill(id: string, version?: string): Promise<boolean> {
@@ -1172,15 +1208,49 @@ export class SkillBank {
 
   /**
    * Subscribe to skill bank events
+   * Returns an unsubscribe function
    */
   on(handler: SkillTreeEventHandler): () => void {
     this.eventHandlers.push(handler);
     return () => {
-      const index = this.eventHandlers.indexOf(handler);
-      if (index >= 0) {
-        this.eventHandlers.splice(index, 1);
+      this.off(handler);
+    };
+  }
+
+  /**
+   * Unsubscribe a handler from events
+   */
+  off(handler: SkillTreeEventHandler): void {
+    const index = this.eventHandlers.indexOf(handler);
+    if (index >= 0) {
+      this.eventHandlers.splice(index, 1);
+    }
+  }
+
+  /**
+   * Subscribe to a specific event type
+   */
+  onEvent<T extends SkillTreeEvent['type']>(
+    eventType: T,
+    handler: (event: Extract<SkillTreeEvent, { type: T }>) => void
+  ): () => void {
+    const wrappedHandler: SkillTreeEventHandler = (event) => {
+      if (event.type === eventType) {
+        handler(event as Extract<SkillTreeEvent, { type: T }>);
       }
     };
+
+    this.eventHandlers.push(wrappedHandler);
+    return () => {
+      this.off(wrappedHandler);
+    };
+  }
+
+  /**
+   * Get current event handler count
+   */
+  getEventHandlerCount(): number {
+    return this.eventHandlers.length;
   }
 
   /**
@@ -1194,6 +1264,14 @@ export class SkillBank {
         console.error('Event handler error:', error);
       }
     }
+  }
+
+  /**
+   * Get the underlying storage adapter (for advanced use cases)
+   * This is exposed for IndexerService integration
+   */
+  getStorage(): StorageAdapter {
+    return this.storage;
   }
 
   // ==========================================================================
