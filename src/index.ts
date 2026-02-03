@@ -60,6 +60,10 @@ export type {
   // Event types
   SkillTreeEvent,
   SkillTreeEventHandler,
+
+  // Serving metadata (defined in types.ts for Skill interface)
+  SkillServingMetadata,
+  ExpandTriggerConfig,
 } from './types.js';
 
 // Adapters
@@ -304,3 +308,77 @@ export {
   type AnalysisResult,
   type RejectedCandidate,
 } from './learning/index.js';
+
+// Serving Layer
+export {
+  // Classes
+  LoadoutCompiler,
+  ViewRenderer,
+  ProjectDetector,
+  SkillGraphServer,
+
+  // Types (SkillServingMetadata and ExpandTriggerConfig exported from types.ts above)
+  type ViewRendererConfig,
+  type SkillState,
+  type ExpandTrigger,
+  type LoadoutCriteria,
+  type LoadoutSource,
+  type LoadoutState,
+  type SkillSummary,
+  type LoadoutView,
+  type ProjectContext,
+  type LoadoutCompilerConfig,
+  type EvictionStrategy,
+  type GraphServerConfig,
+  type ServingEvent,
+  type ServingEventHandler,
+  type ToolDefinition,
+
+  // Built-in profiles
+  builtInProfiles,
+  getBuiltInProfile,
+  listBuiltInProfiles,
+  codeReviewProfile,
+  implementationProfile,
+  debuggingProfile,
+  securityProfile,
+  testingProfile,
+  refactoringProfile,
+  documentationProfile,
+  devopsProfile,
+} from './serving/index.js';
+
+// MCP Tools and Server
+export {
+  // Loadout tools
+  loadoutListTool,
+  loadoutSearchTool,
+  loadoutAddTool,
+  loadoutRemoveTool,
+  loadoutProfileTool,
+  loadoutSetTool,
+  loadoutTools,
+
+  // Skill tools
+  skillExpandTool,
+  skillCollapseTool,
+  skillUseTool,
+  skillGetTool,
+  skillTools,
+
+  // All tools
+  allTools,
+  getToolDefinition,
+  getToolNames,
+
+  // Handlers
+  createToolHandlers,
+  executeToolCall,
+  type ToolHandler,
+  type ToolResult,
+
+  // Server
+  SkillTreeMcpServer,
+  createMcpServer,
+  type McpServerConfig,
+} from './mcp/index.js';
