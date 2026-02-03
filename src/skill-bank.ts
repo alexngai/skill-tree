@@ -23,6 +23,9 @@ import type {
   SkillTreeEvent,
   SkillTreeEventHandler,
   ManualExtractionRequest,
+  SkillScope,
+  SkillVisibility,
+  SkillNamespace,
 } from './types.js';
 import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/index.js';
 import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
@@ -69,6 +72,17 @@ export interface SkillBankConfig {
     similarityThreshold?: number;
     /** Auto-index skills on initialize */
     autoIndex?: boolean;
+  };
+  /** Namespace configuration for multi-tier skill trees */
+  namespace?: {
+    /** Current agent ID (used as owner for personal skills) */
+    agentId: string;
+    /** Team the agent belongs to */
+    team?: string;
+    /** Default scope for new skills */
+    defaultScope?: SkillScope;
+    /** Default visibility for new skills */
+    defaultVisibility?: SkillVisibility;
   };
 }
 
@@ -139,6 +153,14 @@ export class SkillBank {
   /** Anti-patterns stored separately as metadata */
   private antiPatterns: Map<string, AntiPattern[]> = new Map();
 
+  /** Namespace configuration for multi-tier skill trees */
+  private namespaceConfig?: {
+    agentId: string;
+    team?: string;
+    defaultScope: SkillScope;
+    defaultVisibility: SkillVisibility;
+  };
+
   constructor(config: SkillBankConfig = {}) {
     // Initialize storage
     if (config.storage?.type === 'filesystem') {
@@ -184,6 +206,16 @@ export class SkillBank {
       minConfidence: config.minExtractionConfidence,
     });
     this.learningProviders.set(naiveProvider.name, naiveProvider);
+
+    // Initialize namespace configuration
+    if (config.namespace) {
+      this.namespaceConfig = {
+        agentId: config.namespace.agentId,
+        team: config.namespace.team,
+        defaultScope: config.namespace.defaultScope || 'personal',
+        defaultVisibility: config.namespace.defaultVisibility || 'private',
+      };
+    }
   }
 
   /**
@@ -1037,6 +1069,83 @@ export class SkillBank {
   }
 
   /**
+   * List skills accessible to the current agent
+   * Only returns skills the agent can see based on namespace visibility rules
+   */
+  async listAccessibleSkills(filter?: Omit<SkillFilter, 'accessibleBy'>): Promise<Skill[]> {
+    this.ensureInitialized();
+
+    if (!this.namespaceConfig) {
+      // No namespace config, return all skills
+      return this.storage.listSkills(filter);
+    }
+
+    return this.storage.listSkills({
+      ...filter,
+      accessibleBy: this.namespaceConfig.agentId,
+      accessibleByTeam: this.namespaceConfig.team,
+    });
+  }
+
+  /**
+   * List skills by scope
+   */
+  async listSkillsByScope(scope: SkillScope, filter?: SkillFilter): Promise<Skill[]> {
+    this.ensureInitialized();
+    return this.storage.listSkills({
+      ...filter,
+      scope,
+    });
+  }
+
+  /**
+   * List personal skills for the current agent
+   */
+  async listPersonalSkills(filter?: SkillFilter): Promise<Skill[]> {
+    this.ensureInitialized();
+
+    if (!this.namespaceConfig) {
+      throw new Error('Namespace configuration required for personal skills');
+    }
+
+    return this.storage.listSkills({
+      ...filter,
+      scope: 'personal',
+      owner: this.namespaceConfig.agentId,
+    });
+  }
+
+  /**
+   * List team skills for the current agent's team
+   */
+  async listTeamSkills(filter?: SkillFilter): Promise<Skill[]> {
+    this.ensureInitialized();
+
+    if (!this.namespaceConfig?.team) {
+      throw new Error('Team configuration required for team skills');
+    }
+
+    return this.storage.listSkills({
+      ...filter,
+      scope: 'team',
+      team: this.namespaceConfig.team,
+    });
+  }
+
+  /**
+   * List global/public skills
+   */
+  async listGlobalSkills(filter?: SkillFilter): Promise<Skill[]> {
+    this.ensureInitialized();
+
+    return this.storage.listSkills({
+      ...filter,
+      scope: 'global',
+      visibility: 'public',
+    });
+  }
+
+  /**
    * Search skills by query
    */
   async searchSkills(query: string): Promise<Skill[]> {
@@ -1050,14 +1159,53 @@ export class SkillBank {
   async saveSkill(skill: Skill): Promise<void> {
     this.ensureInitialized();
 
-    const existing = await this.storage.getSkill(skill.id);
-    await this.storage.saveSkill(skill);
+    // Apply namespace if configured and skill doesn't have one
+    const namespacedSkill = this.ensureNamespace(skill);
+
+    const existing = await this.storage.getSkill(namespacedSkill.id);
+    await this.storage.saveSkill(namespacedSkill);
 
     if (existing) {
-      this.emit({ type: 'skill:updated', skill, previousVersion: existing.version });
+      this.emit({ type: 'skill:updated', skill: namespacedSkill, previousVersion: existing.version });
     } else {
-      this.emit({ type: 'skill:created', skill });
+      this.emit({ type: 'skill:created', skill: namespacedSkill });
     }
+  }
+
+  /**
+   * Save a skill with explicit namespace
+   */
+  async saveSkillWithNamespace(
+    skill: Skill,
+    namespace: SkillNamespace
+  ): Promise<void> {
+    this.ensureInitialized();
+
+    const namespacedSkill: Skill = {
+      ...skill,
+      namespace,
+    };
+
+    await this.saveSkill(namespacedSkill);
+  }
+
+  /**
+   * Ensure a skill has namespace information
+   */
+  private ensureNamespace(skill: Skill): Skill {
+    if (skill.namespace || !this.namespaceConfig) {
+      return skill;
+    }
+
+    return {
+      ...skill,
+      namespace: {
+        scope: this.namespaceConfig.defaultScope,
+        owner: this.namespaceConfig.agentId,
+        team: this.namespaceConfig.team,
+        visibility: this.namespaceConfig.defaultVisibility,
+      },
+    };
   }
 
   /**
@@ -1300,6 +1448,12 @@ export class SkillBank {
       totalAntiPatterns: 0,
     };
 
+    // Initialize namespace stats if config is present
+    if (this.namespaceConfig) {
+      stats.byScope = { personal: 0, team: 0, global: 0 };
+      stats.byVisibility = { private: 0, 'team-only': 0, public: 0 };
+    }
+
     let successRateSum = 0;
     let successRateCount = 0;
 
@@ -1323,6 +1477,14 @@ export class SkillBank {
       const ap = this.antiPatterns.get(skill.id);
       if (ap) {
         stats.totalAntiPatterns += ap.length;
+      }
+
+      // Namespace stats
+      if (stats.byScope && stats.byVisibility) {
+        const scope = skill.namespace?.scope || 'personal';
+        const visibility = skill.namespace?.visibility || 'private';
+        stats.byScope[scope]++;
+        stats.byVisibility[visibility]++;
       }
     }
 
@@ -1372,6 +1534,17 @@ export interface SkillBankStats {
   avgSuccessRate: number;
   totalUsage: number;
   totalAntiPatterns: number;
+  /** Namespace breakdown (if namespace config is enabled) */
+  byScope?: {
+    personal: number;
+    team: number;
+    global: number;
+  };
+  byVisibility?: {
+    private: number;
+    'team-only': number;
+    public: number;
+  };
 }
 
 /**

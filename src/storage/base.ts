@@ -8,6 +8,8 @@ import type {
   SkillFilter,
   SkillVersion,
   SkillLineage,
+  SkillScope,
+  SkillVisibility,
 } from '../types.js';
 
 /**
@@ -73,8 +75,91 @@ export abstract class BaseStorageAdapter implements StorageAdapter {
         return false;
       }
 
+      // Namespace filters (for multi-tier skill trees)
+      if (!this.applyNamespaceFilter(skill, filter)) {
+        return false;
+      }
+
       return true;
     });
+  }
+
+  /**
+   * Apply namespace-related filters to a skill
+   */
+  protected applyNamespaceFilter(skill: Skill, filter: SkillFilter): boolean {
+    const namespace = skill.namespace;
+
+    // Scope filter
+    if (filter.scope) {
+      const scopes = Array.isArray(filter.scope) ? filter.scope : [filter.scope];
+      const skillScope = namespace?.scope || 'personal';
+      if (!scopes.includes(skillScope)) return false;
+    }
+
+    // Owner filter
+    if (filter.owner) {
+      const skillOwner = namespace?.owner;
+      if (skillOwner !== filter.owner) return false;
+    }
+
+    // Team filter
+    if (filter.team) {
+      const skillTeam = namespace?.team;
+      if (skillTeam !== filter.team) return false;
+    }
+
+    // Visibility filter
+    if (filter.visibility) {
+      const visibilities = Array.isArray(filter.visibility)
+        ? filter.visibility
+        : [filter.visibility];
+      const skillVisibility = namespace?.visibility || 'private';
+      if (!visibilities.includes(skillVisibility)) return false;
+    }
+
+    // Accessibility filter (can this agent access this skill?)
+    if (filter.accessibleBy) {
+      if (!this.canAgentAccessSkill(skill, filter.accessibleBy, filter.accessibleByTeam)) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Check if an agent can access a skill based on namespace rules
+   */
+  protected canAgentAccessSkill(
+    skill: Skill,
+    agentId: string,
+    agentTeam?: string
+  ): boolean {
+    const namespace = skill.namespace;
+
+    // No namespace = accessible to all (backward compatibility)
+    if (!namespace) return true;
+
+    // Owner always has access
+    if (namespace.owner === agentId) return true;
+
+    // Check visibility
+    switch (namespace.visibility) {
+      case 'public':
+        return true;
+
+      case 'team-only':
+        // Agent must be in the same team
+        return agentTeam !== undefined && agentTeam === namespace.team;
+
+      case 'private':
+        // Only owner has access
+        return namespace.owner === agentId;
+
+      default:
+        return false;
+    }
   }
 
   /**

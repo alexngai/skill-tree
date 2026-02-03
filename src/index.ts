@@ -60,6 +60,12 @@ export type {
   // Event types
   SkillTreeEvent,
   SkillTreeEventHandler,
+
+  // Namespace types (for multi-tier skill trees)
+  SkillScope,
+  SkillVisibility,
+  SkillNamespace,
+  SkillAccessControl,
 } from './types.js';
 
 // Adapters
@@ -319,6 +325,12 @@ export {
   // Config Helper
   createDefaultSyncConfig,
 
+  // Hierarchical Sync (Custom Skill Trees)
+  HierarchicalSyncAdapter,
+  createHierarchicalSyncAdapter,
+  createDefaultHierarchicalConfig,
+  type HierarchicalSyncAdapterOptions,
+
   // Types
   type SyncConfig,
   type RemoteConfig,
@@ -338,4 +350,17 @@ export {
   type FetchResult,
   type SyncState,
   type SkillSyncState,
+
+  // Hierarchical Sync Types
+  type HierarchicalSyncConfig,
+  type HierarchicalAgentConfig,
+  type SyncTierConfig,
+  type HierarchicalConflictConfig,
+  type ScopeConflictStrategy,
+  type HierarchicalSyncResult,
+  type CrossTierConflict,
+  type SkillPromotion,
+  type PromoteOptions,
+  type DemoteOptions,
+  type HierarchicalSyncFilter,
 } from './sync/index.js';

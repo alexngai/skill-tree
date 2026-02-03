@@ -60,6 +60,9 @@ export interface Skill {
   externalSource?: ExternalSource;
   /** Relationships to other skills */
   relationships?: SkillRelationship[];
+
+  /** Namespace and scope information for multi-tier skill trees */
+  namespace?: SkillNamespace;
 }
 
 export type SkillStatus = 'draft' | 'active' | 'deprecated' | 'experimental';
@@ -144,6 +147,65 @@ export interface SkillRelationship {
   confidence: number;
   /** Reasoning for the relationship */
   reasoning?: string;
+}
+
+// =============================================================================
+// NAMESPACE & SCOPE TYPES (for multi-tier skill trees)
+// =============================================================================
+
+/**
+ * Scope level for a skill
+ * - personal: Private to a single agent
+ * - team: Shared within a team/organization
+ * - global: Shared across all teams (public)
+ */
+export type SkillScope = 'personal' | 'team' | 'global';
+
+/**
+ * Visibility level for skills
+ * - private: Only owner can see
+ * - team-only: Only team members can see
+ * - public: Everyone can see
+ */
+export type SkillVisibility = 'private' | 'team-only' | 'public';
+
+/**
+ * Namespace configuration for scoped skills
+ */
+export interface SkillNamespace {
+  /** Scope level (personal, team, global) */
+  scope: SkillScope;
+
+  /** Owner identifier (agent ID for personal, team name for team) */
+  owner: string;
+
+  /** Team name (for team-scoped skills) */
+  team?: string;
+
+  /** Visibility setting */
+  visibility: SkillVisibility;
+
+  /** Whether this skill can be promoted to a higher scope */
+  promotable?: boolean;
+
+  /** If promoted from a personal skill, the original ID */
+  promotedFrom?: {
+    originalId: string;
+    originalOwner: string;
+    promotedAt: Date;
+  };
+}
+
+/**
+ * Access control for fine-grained permissions
+ */
+export interface SkillAccessControl {
+  /** Agent IDs that can read this skill */
+  canRead: string[];
+  /** Agent IDs that can modify this skill */
+  canWrite: string[];
+  /** Agent IDs that can delete this skill */
+  canDelete: string[];
 }
 
 // =============================================================================
@@ -376,6 +438,20 @@ export interface SkillFilter {
   minSuccessRate?: number;
   createdAfter?: Date;
   createdBefore?: Date;
+
+  // Namespace filtering (for multi-tier skill trees)
+  /** Filter by scope */
+  scope?: SkillScope | SkillScope[];
+  /** Filter by owner (agent ID or team name) */
+  owner?: string;
+  /** Filter by team */
+  team?: string;
+  /** Filter by visibility */
+  visibility?: SkillVisibility | SkillVisibility[];
+  /** Filter to skills accessible by this agent ID */
+  accessibleBy?: string;
+  /** The team of the agent specified in accessibleBy (for team-only visibility checks) */
+  accessibleByTeam?: string;
 }
 
 export interface StorageConfig {

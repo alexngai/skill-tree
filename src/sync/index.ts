@@ -37,6 +37,19 @@ export type {
   // Internal
   RemoteSkillChange,
   MergeAttempt,
+
+  // Hierarchical sync (custom skill trees)
+  HierarchicalSyncConfig,
+  HierarchicalAgentConfig,
+  SyncTierConfig,
+  HierarchicalConflictConfig,
+  ScopeConflictStrategy,
+  HierarchicalSyncResult,
+  CrossTierConflict,
+  SkillPromotion,
+  PromoteOptions,
+  DemoteOptions,
+  HierarchicalSyncFilter,
 } from './types.js';
 
 // Classes
@@ -44,6 +57,14 @@ export { GitSyncAdapter, createGitSyncAdapter } from './git-sync-adapter.js';
 export type { GitSyncAdapterOptions } from './git-sync-adapter.js';
 
 export { ConflictStore, createConflictStore } from './conflict-store.js';
+
+// Hierarchical sync (custom skill trees with team sync)
+export {
+  HierarchicalSyncAdapter,
+  createHierarchicalSyncAdapter,
+  createDefaultHierarchicalConfig,
+} from './hierarchical-sync-adapter.js';
+export type { HierarchicalSyncAdapterOptions } from './hierarchical-sync-adapter.js';
 
 // Helper to create a default config
 export function createDefaultSyncConfig(
