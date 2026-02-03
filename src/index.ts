@@ -304,3 +304,38 @@ export {
   type AnalysisResult,
   type RejectedCandidate,
 } from './learning/index.js';
+
+// Multi-Agent Sync
+export {
+  // Adapter
+  GitSyncAdapter,
+  createGitSyncAdapter,
+  type GitSyncAdapterOptions,
+
+  // Conflict Store
+  ConflictStore,
+  createConflictStore,
+
+  // Config Helper
+  createDefaultSyncConfig,
+
+  // Types
+  type SyncConfig,
+  type RemoteConfig,
+  type AgentConfig,
+  type SyncBehaviorConfig,
+  type ConflictConfig,
+  type ConflictStrategy,
+  type PullOptions,
+  type PushOptions,
+  type SyncResult as GitSyncResult,
+  type SkillChange,
+  type SkillMergeResult,
+  type SyncError,
+  type SkillConflict,
+  type ConflictResolution as SyncConflictResolution,
+  type SyncStatus,
+  type FetchResult,
+  type SyncState,
+  type SkillSyncState,
+} from './sync/index.js';
