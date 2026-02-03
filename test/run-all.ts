@@ -30,6 +30,7 @@ const testFiles = [
   'services-sync.test.ts',
   'skillbank-events.test.ts',
   'integration.test.ts',
+  'sync.test.ts',
 ];
 
 async function runTest(file: string): Promise<{ file: string; passed: boolean; output: string }> {
