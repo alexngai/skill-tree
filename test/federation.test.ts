@@ -935,6 +935,369 @@ await test('returns error for non-existent remote', async () => {
 });
 
 // =============================================================================
+// Flexible Repo Structure Tests
+// =============================================================================
+
+suite('Flexible Repo Structures');
+
+// Create a mock repo with skills in arbitrary locations
+async function createFlexibleMockRepo(
+  dir: string,
+  structure: { path: string; skillId: string; skill: Skill }[]
+): Promise<void> {
+  // Write skills at specified paths
+  for (const item of structure) {
+    const skillPath = path.join(dir, item.path);
+    fs.mkdirSync(path.dirname(skillPath), { recursive: true });
+
+    const content = `---
+name: "${item.skill.name}"
+version: "${item.skill.version}"
+status: ${item.skill.status}
+author: "${item.skill.author}"
+tags: ${item.skill.tags.join(', ')}
+created: ${item.skill.createdAt.toISOString()}
+updated: ${item.skill.updatedAt.toISOString()}
+---
+
+# ${item.skill.name}
+
+${item.skill.description}
+
+## Problem
+
+${item.skill.problem}
+
+## Solution
+
+${item.skill.solution}
+
+## Verification
+
+${item.skill.verification}
+`;
+
+    fs.writeFileSync(skillPath, content);
+  }
+
+  // Initialize as git repo
+  const { execSync } = await import('child_process');
+  execSync('git init --initial-branch=main', { cwd: dir, stdio: 'pipe' });
+  execSync('git config user.email "test@test.com"', { cwd: dir, stdio: 'pipe' });
+  execSync('git config user.name "Test"', { cwd: dir, stdio: 'pipe' });
+  execSync('git config commit.gpgsign false', { cwd: dir, stdio: 'pipe' });
+  fs.writeFileSync(path.join(dir, '.gitkeep'), '');
+  execSync('git add -A', { cwd: dir, stdio: 'pipe' });
+  execSync('git commit -m "Initial commit"', { cwd: dir, stdio: 'pipe' });
+}
+
+await test('discovers skills in nested directories', async () => {
+  const tempDir = createTempDir('flex-nested');
+  const remoteDir = createTempDir('mock-remote-nested');
+  try {
+    // Create skills in various nested locations
+    await createFlexibleMockRepo(remoteDir, [
+      {
+        path: 'packages/core/skills/auth-skill/SKILL.md',
+        skillId: 'auth-skill',
+        skill: createMockSkill('auth-skill'),
+      },
+      {
+        path: 'packages/utils/playbooks/logging/SKILL.md',
+        skillId: 'logging',
+        skill: createMockSkill('logging'),
+      },
+      {
+        path: 'docs/recipes/debugging/SKILL.md',
+        skillId: 'debugging',
+        skill: createMockSkill('debugging'),
+      },
+    ]);
+
+    const bank = createSkillBank({
+      storage: { type: 'filesystem', basePath: tempDir },
+    });
+    await bank.initialize();
+
+    await bank.addRemote('team', {
+      url: remoteDir,
+      access: 'read-only',
+    });
+
+    const skills = await bank.browse('team');
+    assertEqual(skills.length, 3, 'Should find 3 skills in nested locations');
+    assertTrue(skills.some(s => s.id === 'auth-skill'), 'Should find auth-skill');
+    assertTrue(skills.some(s => s.id === 'logging'), 'Should find logging');
+    assertTrue(skills.some(s => s.id === 'debugging'), 'Should find debugging');
+  } finally {
+    cleanupTempDir(tempDir);
+    cleanupTempDir(remoteDir);
+  }
+});
+
+await test('discovers lowercase skill.md files', async () => {
+  const tempDir = createTempDir('flex-lowercase');
+  const remoteDir = createTempDir('mock-remote-lowercase');
+  try {
+    await createFlexibleMockRepo(remoteDir, [
+      {
+        path: 'my-skill/skill.md',  // lowercase
+        skillId: 'my-skill',
+        skill: createMockSkill('my-skill'),
+      },
+    ]);
+
+    const bank = createSkillBank({
+      storage: { type: 'filesystem', basePath: tempDir },
+    });
+    await bank.initialize();
+
+    await bank.addRemote('team', {
+      url: remoteDir,
+      access: 'read-only',
+    });
+
+    const skills = await bank.browse('team');
+    assertEqual(skills.length, 1, 'Should find lowercase skill.md');
+    assertEqual(skills[0].id, 'my-skill', 'ID should be directory name');
+  } finally {
+    cleanupTempDir(tempDir);
+    cleanupTempDir(remoteDir);
+  }
+});
+
+await test('respects .skilltree config with explicit paths', async () => {
+  const tempDir = createTempDir('flex-config');
+  const remoteDir = createTempDir('mock-remote-config');
+  try {
+    // Create skills in various locations
+    await createFlexibleMockRepo(remoteDir, [
+      {
+        path: 'included/skill-a/SKILL.md',
+        skillId: 'skill-a',
+        skill: createMockSkill('skill-a'),
+      },
+      {
+        path: 'excluded/skill-b/SKILL.md',
+        skillId: 'skill-b',
+        skill: createMockSkill('skill-b'),
+      },
+    ]);
+
+    // Add .skilltree config that only includes specific path
+    fs.writeFileSync(path.join(remoteDir, '.skilltree'), JSON.stringify({
+      version: 1,
+      discovery: 'explicit',
+      paths: ['included'],
+    }));
+
+    // Commit the config
+    const { execSync } = await import('child_process');
+    execSync('git add -A && git commit -m "Add config"', { cwd: remoteDir, stdio: 'pipe' });
+
+    const bank = createSkillBank({
+      storage: { type: 'filesystem', basePath: tempDir },
+    });
+    await bank.initialize();
+
+    await bank.addRemote('team', {
+      url: remoteDir,
+      access: 'read-only',
+    });
+
+    const skills = await bank.browse('team');
+    assertEqual(skills.length, 1, 'Should only find skills in explicit path');
+    assertEqual(skills[0].id, 'skill-a', 'Should find skill-a');
+  } finally {
+    cleanupTempDir(tempDir);
+    cleanupTempDir(remoteDir);
+  }
+});
+
+await test('excludes common directories (node_modules, .git)', async () => {
+  const tempDir = createTempDir('flex-exclude');
+  const remoteDir = createTempDir('mock-remote-exclude');
+  try {
+    // Create skills including some in excluded directories
+    await createFlexibleMockRepo(remoteDir, [
+      {
+        path: 'real-skill/SKILL.md',
+        skillId: 'real-skill',
+        skill: createMockSkill('real-skill'),
+      },
+    ]);
+
+    // Manually add a skill in node_modules (should be excluded)
+    const nmSkillDir = path.join(remoteDir, 'node_modules', 'some-pkg', 'skills', 'nm-skill');
+    fs.mkdirSync(nmSkillDir, { recursive: true });
+    fs.writeFileSync(path.join(nmSkillDir, 'SKILL.md'), `---
+name: "Should be excluded"
+version: "1.0.0"
+status: active
+author: "test"
+tags: test
+created: 2025-01-01T00:00:00.000Z
+updated: 2025-01-01T00:00:00.000Z
+---
+
+# Excluded Skill
+
+## Problem
+
+Test
+
+## Solution
+
+Test
+
+## Verification
+
+Test
+`);
+
+    const { execSync } = await import('child_process');
+    execSync('git add -A && git commit -m "Add more files"', { cwd: remoteDir, stdio: 'pipe' });
+
+    const bank = createSkillBank({
+      storage: { type: 'filesystem', basePath: tempDir },
+    });
+    await bank.initialize();
+
+    await bank.addRemote('team', {
+      url: remoteDir,
+      access: 'read-only',
+    });
+
+    const skills = await bank.browse('team');
+    assertEqual(skills.length, 1, 'Should only find non-excluded skill');
+    assertEqual(skills[0].id, 'real-skill', 'Should find real-skill');
+  } finally {
+    cleanupTempDir(tempDir);
+    cleanupTempDir(remoteDir);
+  }
+});
+
+await test('imports skill from nested location', async () => {
+  const tempDir = createTempDir('flex-import');
+  const remoteDir = createTempDir('mock-remote-import');
+  try {
+    await createFlexibleMockRepo(remoteDir, [
+      {
+        path: 'packages/auth/skills/jwt-validation/SKILL.md',
+        skillId: 'jwt-validation',
+        skill: createMockSkill('jwt-validation', { version: '2.0.0' }),
+      },
+    ]);
+
+    const bank = createSkillBank({
+      storage: { type: 'filesystem', basePath: tempDir },
+    });
+    await bank.initialize();
+
+    await bank.addRemote('team', {
+      url: remoteDir,
+      access: 'read-only',
+    });
+
+    const result = await bank.import('team', 'jwt-validation');
+
+    assertTrue(result.success, 'Import should succeed');
+
+    const skill = await bank.getSkill('@team/jwt-validation');
+    assertNotNull(skill);
+    assertEqual(skill!.version, '2.0.0', 'Version should match');
+  } finally {
+    cleanupTempDir(tempDir);
+    cleanupTempDir(remoteDir);
+  }
+});
+
+await test('handles repos with .skilltree namespace config', async () => {
+  const tempDir = createTempDir('flex-namespace');
+  const remoteDir = createTempDir('mock-remote-namespace');
+  try {
+    await createFlexibleMockRepo(remoteDir, [
+      {
+        path: 'skills/shared-skill/SKILL.md',
+        skillId: 'shared-skill',
+        skill: createMockSkill('shared-skill'),
+      },
+    ]);
+
+    // Add .skilltree config with namespace
+    fs.writeFileSync(path.join(remoteDir, '.skilltree'), JSON.stringify({
+      version: 1,
+      namespace: 'acme-corp',
+    }));
+
+    const { execSync } = await import('child_process');
+    execSync('git add -A && git commit -m "Add config"', { cwd: remoteDir, stdio: 'pipe' });
+
+    const bank = createSkillBank({
+      storage: { type: 'filesystem', basePath: tempDir },
+    });
+    await bank.initialize();
+
+    await bank.addRemote('acme', {
+      url: remoteDir,
+      access: 'read-only',
+    });
+
+    const skills = await bank.browse('acme');
+    assertEqual(skills.length, 1, 'Should find skill');
+  } finally {
+    cleanupTempDir(tempDir);
+    cleanupTempDir(remoteDir);
+  }
+});
+
+await test('hybrid discovery finds explicit and scanned skills', async () => {
+  const tempDir = createTempDir('flex-hybrid');
+  const remoteDir = createTempDir('mock-remote-hybrid');
+  try {
+    await createFlexibleMockRepo(remoteDir, [
+      {
+        path: 'official/skill-official/SKILL.md',
+        skillId: 'skill-official',
+        skill: createMockSkill('skill-official'),
+      },
+      {
+        path: 'community/skill-community/SKILL.md',
+        skillId: 'skill-community',
+        skill: createMockSkill('skill-community'),
+      },
+    ]);
+
+    // Add .skilltree config with hybrid discovery
+    fs.writeFileSync(path.join(remoteDir, '.skilltree'), JSON.stringify({
+      version: 1,
+      discovery: 'hybrid',
+      paths: ['official'],
+    }));
+
+    const { execSync } = await import('child_process');
+    execSync('git add -A && git commit -m "Add config"', { cwd: remoteDir, stdio: 'pipe' });
+
+    const bank = createSkillBank({
+      storage: { type: 'filesystem', basePath: tempDir },
+    });
+    await bank.initialize();
+
+    await bank.addRemote('team', {
+      url: remoteDir,
+      access: 'read-only',
+    });
+
+    const skills = await bank.browse('team');
+    // Hybrid mode should find both official (explicit) and community (scanned)
+    assertEqual(skills.length, 2, 'Should find both official and community skills');
+  } finally {
+    cleanupTempDir(tempDir);
+    cleanupTempDir(remoteDir);
+  }
+});
+
+// =============================================================================
 // Error Handling Tests
 // =============================================================================
 

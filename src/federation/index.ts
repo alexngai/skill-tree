@@ -62,3 +62,13 @@ export {
   createFederationManager,
   type FederationManagerOptions,
 } from './federation-manager.js';
+
+// Skilltree Config
+export {
+  parseSkilltreeConfig,
+  loadSkilltreeConfig,
+  isSkillFile,
+  shouldExclude,
+  DEFAULT_CONFIG,
+  type SkilltreeConfig,
+} from './skilltree-config.js';

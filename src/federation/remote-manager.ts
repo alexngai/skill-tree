@@ -18,6 +18,13 @@ import type {
   RemoteState,
 } from './types.js';
 import { RemoteStore } from './remote-store.js';
+import {
+  SkilltreeConfig,
+  loadSkilltreeConfig,
+  isSkillFile,
+  shouldExclude,
+  DEFAULT_CONFIG,
+} from './skilltree-config.js';
 
 const execAsync = promisify(exec);
 
@@ -46,6 +53,18 @@ export interface RemoteManagerOptions {
  *         skill-id/
  *           SKILL.md
  */
+/**
+ * Discovered skill location
+ */
+interface DiscoveredSkill {
+  /** Skill ID (derived from path) */
+  id: string;
+  /** Full path to the SKILL.md file */
+  filePath: string;
+  /** Directory containing the skill */
+  directory: string;
+}
+
 export class RemoteManager {
   private basePath: string;
   private remotesDir: string;
@@ -55,6 +74,12 @@ export class RemoteManager {
 
   /** Cache of remote states */
   private stateCache: Map<string, RemoteState> = new Map();
+
+  /** Cache of skilltree configs per remote */
+  private configCache: Map<string, SkilltreeConfig> = new Map();
+
+  /** Cache of discovered skill locations per remote */
+  private discoveryCache: Map<string, DiscoveredSkill[]> = new Map();
 
   constructor(options: RemoteManagerOptions) {
     this.basePath = options.basePath;
@@ -109,6 +134,9 @@ export class RemoteManager {
         // Clone fresh
         await this.gitClone(name, config);
       }
+
+      // Invalidate caches after fetching new data
+      this.invalidateCaches(name);
 
       // Count skills
       const skillCount = await this.countSkillsInCache(name);
@@ -187,6 +215,7 @@ export class RemoteManager {
     }
 
     this.stateCache.delete(name);
+    this.invalidateCaches(name);
   }
 
   // ===========================================================================
@@ -199,38 +228,31 @@ export class RemoteManager {
   async listSkills(name: string, filter?: SkillFilter): Promise<Skill[]> {
     this.ensureInitialized();
 
-    const config = this.remoteStore.getRemote(name);
-    if (!config) {
+    const remoteConfig = this.remoteStore.getRemote(name);
+    if (!remoteConfig) {
       throw new Error(`Remote not found: ${name}`);
     }
 
-    const skillsPath = this.getSkillsPath(name);
+    const cachePath = this.getCachePath(name);
 
     // Ensure cache exists
-    if (!fs.existsSync(skillsPath)) {
+    if (!fs.existsSync(cachePath)) {
       await this.refreshRemote(name);
     }
 
+    // Discover all skills in the repo
+    const discovered = await this.discoverSkills(name);
     const skills: Skill[] = [];
 
-    try {
-      const entries = await fs.promises.readdir(skillsPath, { withFileTypes: true });
-
-      for (const entry of entries) {
-        if (!entry.isDirectory() || entry.name.startsWith('.')) {
-          continue;
-        }
-
-        const skill = await this.readSkillFromCache(name, entry.name);
-        if (skill) {
-          skills.push(skill);
-        }
+    for (const location of discovered) {
+      try {
+        const content = await fs.promises.readFile(location.filePath, 'utf-8');
+        const skill = this.parseSkillContent(content, location.id);
+        skills.push(skill);
+      } catch (error) {
+        // Skip unreadable skills
+        console.warn(`Failed to read skill at ${location.filePath}:`, error);
       }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return [];
-      }
-      throw error;
     }
 
     return this.applyFilter(skills, filter);
@@ -242,19 +264,32 @@ export class RemoteManager {
   async getSkill(remoteName: string, skillId: string): Promise<Skill | null> {
     this.ensureInitialized();
 
-    const config = this.remoteStore.getRemote(remoteName);
-    if (!config) {
+    const remoteConfig = this.remoteStore.getRemote(remoteName);
+    if (!remoteConfig) {
       throw new Error(`Remote not found: ${remoteName}`);
     }
 
-    const skillsPath = this.getSkillsPath(remoteName);
+    const cachePath = this.getCachePath(remoteName);
 
     // Ensure cache exists
-    if (!fs.existsSync(skillsPath)) {
+    if (!fs.existsSync(cachePath)) {
       await this.refreshRemote(remoteName);
     }
 
-    return this.readSkillFromCache(remoteName, skillId);
+    // Find the skill in discovered locations
+    const discovered = await this.discoverSkills(remoteName);
+    const location = discovered.find(d => d.id === skillId);
+
+    if (!location) {
+      return null;
+    }
+
+    try {
+      const content = await fs.promises.readFile(location.filePath, 'utf-8');
+      return this.parseSkillContent(content, location.id);
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -263,16 +298,17 @@ export class RemoteManager {
   async writeSkill(remoteName: string, skill: Skill): Promise<string> {
     this.ensureInitialized();
 
-    const config = this.remoteStore.getRemote(remoteName);
-    if (!config) {
+    const remoteConfig = this.remoteStore.getRemote(remoteName);
+    if (!remoteConfig) {
       throw new Error(`Remote not found: ${remoteName}`);
     }
 
-    if (config.access !== 'read-write') {
+    if (remoteConfig.access !== 'read-write') {
       throw new Error(`Remote ${remoteName} is read-only`);
     }
 
-    const skillsPath = this.getSkillsPath(remoteName);
+    // Determine where to write skills
+    const skillsPath = await this.getWritePath(remoteName);
     const skillDir = path.join(skillsPath, skill.id);
 
     // Ensure skill directory exists
@@ -283,6 +319,9 @@ export class RemoteManager {
     const skillPath = path.join(skillDir, 'SKILL.md');
     await fs.promises.writeFile(skillPath, content, 'utf-8');
 
+    // Invalidate discovery cache since we added a new skill
+    this.discoveryCache.delete(remoteName);
+
     return skillPath;
   }
 
@@ -292,23 +331,28 @@ export class RemoteManager {
   async deleteSkill(remoteName: string, skillId: string): Promise<boolean> {
     this.ensureInitialized();
 
-    const config = this.remoteStore.getRemote(remoteName);
-    if (!config) {
+    const remoteConfig = this.remoteStore.getRemote(remoteName);
+    if (!remoteConfig) {
       throw new Error(`Remote not found: ${remoteName}`);
     }
 
-    if (config.access !== 'read-write') {
+    if (remoteConfig.access !== 'read-write') {
       throw new Error(`Remote ${remoteName} is read-only`);
     }
 
-    const skillsPath = this.getSkillsPath(remoteName);
-    const skillDir = path.join(skillsPath, skillId);
+    // Find the skill location
+    const discovered = await this.discoverSkills(remoteName);
+    const location = discovered.find(d => d.id === skillId);
 
-    if (!fs.existsSync(skillDir)) {
+    if (!location) {
       return false;
     }
 
-    await fs.promises.rm(skillDir, { recursive: true });
+    await fs.promises.rm(location.directory, { recursive: true });
+
+    // Invalidate discovery cache
+    this.discoveryCache.delete(remoteName);
+
     return true;
   }
 
@@ -424,7 +468,7 @@ export class RemoteManager {
   }
 
   // ===========================================================================
-  // Private Helpers - Skill I/O
+  // Private Helpers - Skill Discovery
   // ===========================================================================
 
   /**
@@ -435,49 +479,233 @@ export class RemoteManager {
   }
 
   /**
-   * Get the skills directory path in a remote's cache
+   * Load and cache the .skilltree config for a remote
    */
-  private getSkillsPath(name: string): string {
-    const config = this.remoteStore.getRemote(name);
-    const skillsPath = config?.skillsPath || 'skills/';
-    return path.join(this.getCachePath(name), skillsPath);
+  private async getSkilltreeConfig(remoteName: string): Promise<SkilltreeConfig> {
+    const cached = this.configCache.get(remoteName);
+    if (cached) {
+      return cached;
+    }
+
+    const cachePath = this.getCachePath(remoteName);
+    const config = await loadSkilltreeConfig(cachePath);
+    this.configCache.set(remoteName, config);
+    return config;
+  }
+
+  /**
+   * Discover all skills in a remote repository
+   */
+  private async discoverSkills(remoteName: string): Promise<DiscoveredSkill[]> {
+    // Check cache first
+    const cached = this.discoveryCache.get(remoteName);
+    if (cached) {
+      return cached;
+    }
+
+    const cachePath = this.getCachePath(remoteName);
+    const config = await this.getSkilltreeConfig(remoteName);
+    const discovered: DiscoveredSkill[] = [];
+
+    if (config.discovery === 'explicit' && config.paths) {
+      // Only look in explicit paths
+      for (const searchPath of config.paths) {
+        await this.discoverInPath(
+          cachePath,
+          path.join(cachePath, searchPath),
+          config,
+          discovered
+        );
+      }
+    } else if (config.discovery === 'hybrid' && config.paths) {
+      // Look in explicit paths first
+      for (const searchPath of config.paths) {
+        await this.discoverInPath(
+          cachePath,
+          path.join(cachePath, searchPath),
+          config,
+          discovered
+        );
+      }
+      // Then scan entire repo
+      await this.scanForSkills(cachePath, cachePath, config, discovered);
+    } else {
+      // Default: scan entire repo
+      await this.scanForSkills(cachePath, cachePath, config, discovered);
+    }
+
+    this.discoveryCache.set(remoteName, discovered);
+    return discovered;
+  }
+
+  /**
+   * Discover skills in a specific path (may be a directory or file)
+   */
+  private async discoverInPath(
+    repoRoot: string,
+    searchPath: string,
+    config: SkilltreeConfig,
+    discovered: DiscoveredSkill[]
+  ): Promise<void> {
+    try {
+      const stat = await fs.promises.stat(searchPath);
+
+      if (stat.isFile()) {
+        // Direct file path
+        if (isSkillFile(path.basename(searchPath), config.skillFilePatterns)) {
+          const id = this.deriveSkillId(repoRoot, searchPath);
+          if (!discovered.some(d => d.id === id)) {
+            discovered.push({
+              id,
+              filePath: searchPath,
+              directory: path.dirname(searchPath),
+            });
+          }
+        }
+      } else if (stat.isDirectory()) {
+        // Directory - look for skill files or subdirectories
+        await this.scanForSkills(repoRoot, searchPath, config, discovered);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+
+  /**
+   * Recursively scan a directory for skill files
+   */
+  private async scanForSkills(
+    repoRoot: string,
+    dir: string,
+    config: SkilltreeConfig,
+    discovered: DiscoveredSkill[]
+  ): Promise<void> {
+    const relativePath = path.relative(repoRoot, dir);
+
+    // Check exclusions
+    if (relativePath && shouldExclude(relativePath, config.exclude || [])) {
+      return;
+    }
+
+    try {
+      const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+
+      // First, check for skill files in this directory
+      for (const entry of entries) {
+        if (entry.isFile() && isSkillFile(entry.name, config.skillFilePatterns)) {
+          const filePath = path.join(dir, entry.name);
+          const id = this.deriveSkillId(repoRoot, filePath);
+
+          if (!discovered.some(d => d.id === id)) {
+            discovered.push({
+              id,
+              filePath,
+              directory: dir,
+            });
+          }
+        }
+      }
+
+      // Then recurse into subdirectories
+      for (const entry of entries) {
+        if (entry.isDirectory() && !entry.name.startsWith('.')) {
+          await this.scanForSkills(
+            repoRoot,
+            path.join(dir, entry.name),
+            config,
+            discovered
+          );
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+
+  /**
+   * Derive a skill ID from its file path
+   *
+   * Strategy:
+   * 1. If skill is in a directory, use the directory name
+   * 2. If skill file is named like "foo.skill.md", use "foo"
+   * 3. Otherwise, use relative path without extension
+   */
+  private deriveSkillId(repoRoot: string, filePath: string): string {
+    const dir = path.dirname(filePath);
+    const filename = path.basename(filePath);
+    const dirName = path.basename(dir);
+
+    // If in a dedicated skill directory (not repo root)
+    if (dir !== repoRoot) {
+      // Check if this is a pattern like "skillname.skill.md"
+      const skillMatch = filename.match(/^(.+)\.skill\.md$/i);
+      if (skillMatch) {
+        return skillMatch[1];
+      }
+
+      // Standard case: use directory name as skill ID
+      // Unless it's a common directory name like "skills"
+      const commonDirs = ['skills', 'skill', 'playbooks', 'recipes'];
+      if (!commonDirs.includes(dirName.toLowerCase())) {
+        return dirName;
+      }
+    }
+
+    // Fall back to relative path-based ID
+    const relativePath = path.relative(repoRoot, filePath);
+    const withoutExt = relativePath.replace(/\.(skill\.)?md$/i, '');
+    return withoutExt.replace(/[\/\\]/g, '-');
+  }
+
+  /**
+   * Get the path to write new skills to
+   */
+  private async getWritePath(remoteName: string): Promise<string> {
+    const cachePath = this.getCachePath(remoteName);
+    const config = await this.getSkilltreeConfig(remoteName);
+
+    // If explicit paths are configured, use the first one
+    if (config.paths && config.paths.length > 0) {
+      return path.join(cachePath, config.paths[0]);
+    }
+
+    // Check for common skill directories
+    const commonDirs = ['skills', 'skill', 'playbooks', '.skills'];
+    for (const dir of commonDirs) {
+      const dirPath = path.join(cachePath, dir);
+      if (fs.existsSync(dirPath)) {
+        return dirPath;
+      }
+    }
+
+    // Default to 'skills/' directory
+    const defaultPath = path.join(cachePath, 'skills');
+    await fs.promises.mkdir(defaultPath, { recursive: true });
+    return defaultPath;
   }
 
   /**
    * Count skills in a remote's cache
    */
   private async countSkillsInCache(name: string): Promise<number> {
-    const skillsPath = this.getSkillsPath(name);
-
     try {
-      const entries = await fs.promises.readdir(skillsPath, { withFileTypes: true });
-      return entries.filter(e => e.isDirectory() && !e.name.startsWith('.')).length;
+      const discovered = await this.discoverSkills(name);
+      return discovered.length;
     } catch {
       return 0;
     }
   }
 
   /**
-   * Read a skill from the cache
+   * Invalidate caches for a remote (call after fetch/clone)
    */
-  private async readSkillFromCache(
-    remoteName: string,
-    skillId: string
-  ): Promise<Skill | null> {
-    const skillsPath = this.getSkillsPath(remoteName);
-    const skillDir = path.join(skillsPath, skillId);
-    const skillPath = path.join(skillDir, 'SKILL.md');
-
-    if (!fs.existsSync(skillPath)) {
-      return null;
-    }
-
-    try {
-      const content = await fs.promises.readFile(skillPath, 'utf-8');
-      return this.parseSkillContent(content, skillId);
-    } catch {
-      return null;
-    }
+  private invalidateCaches(remoteName: string): void {
+    this.configCache.delete(remoteName);
+    this.discoveryCache.delete(remoteName);
   }
 
   /**
