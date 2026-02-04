@@ -1,20 +1,22 @@
 /**
- * .skilltree Configuration
+ * .skilltree Directory Structure
  *
- * Defines the format for .skilltree config files that can exist
- * at the root of any repository to declare skill locations.
+ * Defines the format for .skilltree directories that can exist
+ * at the root of any repository to declare it as a skill repository.
  *
- * Supports multiple discovery modes:
- * 1. Explicit paths - list specific directories containing skills
- * 2. Glob patterns - match skill locations with patterns
- * 3. Auto-discovery - scan entire repo for SKILL.md files
+ * Structure:
+ *   .skilltree/
+ *     config.json     <- optional configuration
+ *     skills/         <- default skills location (or custom paths in config)
+ *       skill-id/
+ *         SKILL.md
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 
 /**
- * .skilltree config file format
+ * .skilltree/config.json format
  */
 export interface SkilltreeConfig {
   /** Config version (currently 1) */
@@ -22,15 +24,15 @@ export interface SkilltreeConfig {
 
   /**
    * How to discover skills in this repo
-   * - 'explicit': Use only the paths listed in `paths`
-   * - 'scan': Scan entire repo for SKILL.md files
-   * - 'hybrid': Use explicit paths, but also scan for additional skills
+   * - 'default': Look in .skilltree/skills/ only
+   * - 'explicit': Use only the paths listed in `paths` (relative to .skilltree/)
+   * - 'scan': Scan .skilltree/ directory for SKILL.md files
    */
-  discovery?: 'explicit' | 'scan' | 'hybrid';
+  discovery?: 'default' | 'explicit' | 'scan';
 
   /**
-   * Explicit paths to skill directories or individual SKILL.md files
-   * Supports glob patterns like 'packages/* /skills'
+   * Explicit paths to skill directories (relative to .skilltree/)
+   * Default: ['skills']
    */
   paths?: string[];
 
@@ -45,137 +47,137 @@ export interface SkilltreeConfig {
   namespace?: string;
 
   /**
-   * Minimum skill file name (default: SKILL.md)
-   * Can also recognize: skill.md, *.skill.md
+   * Skill file patterns to recognize
+   * Default: ['SKILL.md', 'skill.md']
    */
   skillFilePatterns?: string[];
 }
 
 /**
- * Default config when no .skilltree file exists
+ * Default config when no config.json exists
  */
 export const DEFAULT_CONFIG: SkilltreeConfig = {
   version: 1,
-  discovery: 'scan',
+  discovery: 'default',
+  paths: ['skills'],
   exclude: [
     'node_modules',
     '.git',
-    '.remotes',
     'dist',
     'build',
     'coverage',
-    '.next',
-    '.nuxt',
-    'vendor',
-    '__pycache__',
-    '.venv',
-    'venv',
   ],
   skillFilePatterns: ['SKILL.md', 'skill.md'],
 };
 
 /**
- * Parse a .skilltree config file
+ * Check if a directory has a .skilltree directory
+ */
+export async function hasSkilltreeDir(repoRoot: string): Promise<boolean> {
+  const skilltreeDir = path.join(repoRoot, '.skilltree');
+  try {
+    const stat = await fs.promises.stat(skilltreeDir);
+    return stat.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Get the .skilltree directory path
+ */
+export function getSkilltreeDir(repoRoot: string): string {
+  return path.join(repoRoot, '.skilltree');
+}
+
+/**
+ * Get the skills directory path (where skills are stored)
+ */
+export function getSkillsDir(repoRoot: string, config?: SkilltreeConfig): string {
+  const skilltreeDir = getSkilltreeDir(repoRoot);
+  const paths = config?.paths || DEFAULT_CONFIG.paths!;
+  return path.join(skilltreeDir, paths[0]);
+}
+
+/**
+ * Parse a config.json file
  */
 export function parseSkilltreeConfig(content: string): SkilltreeConfig {
-  // Support both JSON and simple YAML-like format
-  const trimmed = content.trim();
-
-  if (trimmed.startsWith('{')) {
-    // JSON format
-    const parsed = JSON.parse(trimmed);
-    return validateConfig(parsed);
-  }
-
-  // Simple line-based format
-  const config: SkilltreeConfig = { version: 1 };
-  const lines = trimmed.split('\n');
-
-  for (const line of lines) {
-    const trimmedLine = line.trim();
-    if (!trimmedLine || trimmedLine.startsWith('#')) continue;
-
-    const [key, ...valueParts] = trimmedLine.split(':');
-    const value = valueParts.join(':').trim();
-
-    switch (key.trim()) {
-      case 'version':
-        config.version = parseInt(value) as 1;
-        break;
-      case 'discovery':
-        config.discovery = value as 'explicit' | 'scan' | 'hybrid';
-        break;
-      case 'namespace':
-        config.namespace = value;
-        break;
-      case 'path':
-      case 'paths':
-        config.paths = config.paths || [];
-        if (value.startsWith('[')) {
-          config.paths.push(...JSON.parse(value));
-        } else {
-          config.paths.push(value);
-        }
-        break;
-      case 'exclude':
-        config.exclude = config.exclude || [];
-        if (value.startsWith('[')) {
-          config.exclude.push(...JSON.parse(value));
-        } else {
-          config.exclude.push(value);
-        }
-        break;
-    }
-  }
-
-  return validateConfig(config);
+  const parsed = JSON.parse(content);
+  return validateConfig(parsed);
 }
 
 /**
  * Validate and normalize a config
  */
 function validateConfig(config: Partial<SkilltreeConfig>): SkilltreeConfig {
-  if (config.version !== 1) {
-    throw new Error(`Unsupported .skilltree version: ${config.version}`);
+  if (config.version && config.version !== 1) {
+    throw new Error(`Unsupported .skilltree config version: ${config.version}`);
   }
 
   return {
-    ...DEFAULT_CONFIG,
-    ...config,
+    version: 1,
+    discovery: config.discovery || DEFAULT_CONFIG.discovery,
+    paths: config.paths || DEFAULT_CONFIG.paths,
     exclude: [...(DEFAULT_CONFIG.exclude || []), ...(config.exclude || [])],
     skillFilePatterns: config.skillFilePatterns || DEFAULT_CONFIG.skillFilePatterns,
+    namespace: config.namespace,
   };
 }
 
 /**
- * Load .skilltree config from a repository root
+ * Load .skilltree/config.json from a repository root
  */
 export async function loadSkilltreeConfig(repoRoot: string): Promise<SkilltreeConfig> {
-  const configPaths = [
-    path.join(repoRoot, '.skilltree'),
-    path.join(repoRoot, '.skilltree.json'),
-    path.join(repoRoot, 'skilltree.config.json'),
-  ];
+  const configPath = path.join(repoRoot, '.skilltree', 'config.json');
 
-  for (const configPath of configPaths) {
-    try {
-      const content = await fs.promises.readFile(configPath, 'utf-8');
-      return parseSkilltreeConfig(content);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
-      }
+  try {
+    const content = await fs.promises.readFile(configPath, 'utf-8');
+    return parseSkilltreeConfig(content);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      // No config file, use defaults
+      return { ...DEFAULT_CONFIG };
     }
+    throw error;
   }
+}
 
-  // No config file found, use defaults (scan mode)
-  return DEFAULT_CONFIG;
+/**
+ * Initialize a .skilltree directory structure
+ */
+export async function initSkilltreeDir(
+  repoRoot: string,
+  config?: Partial<SkilltreeConfig>
+): Promise<void> {
+  const skilltreeDir = getSkilltreeDir(repoRoot);
+  const fullConfig = validateConfig(config || {});
+
+  // Create .skilltree directory
+  await fs.promises.mkdir(skilltreeDir, { recursive: true });
+
+  // Create skills directory
+  const skillsDir = getSkillsDir(repoRoot, fullConfig);
+  await fs.promises.mkdir(skillsDir, { recursive: true });
+
+  // Write config.json if custom config provided
+  if (config && Object.keys(config).length > 0) {
+    const configPath = path.join(skilltreeDir, 'config.json');
+    await fs.promises.writeFile(
+      configPath,
+      JSON.stringify(fullConfig, null, 2),
+      'utf-8'
+    );
+  }
 }
 
 /**
  * Check if a file matches skill file patterns
  */
-export function isSkillFile(filename: string, patterns: string[] = DEFAULT_CONFIG.skillFilePatterns!): boolean {
+export function isSkillFile(
+  filename: string,
+  patterns: string[] = DEFAULT_CONFIG.skillFilePatterns!
+): boolean {
   const lower = filename.toLowerCase();
 
   for (const pattern of patterns) {
@@ -206,4 +208,127 @@ export function shouldExclude(relativePath: string, excludePatterns: string[]): 
   }
 
   return false;
+}
+
+/**
+ * Discovered skill location
+ */
+export interface DiscoveredSkill {
+  /** Skill ID (derived from path) */
+  id: string;
+  /** Full path to the SKILL.md file */
+  filePath: string;
+  /** Directory containing the skill */
+  directory: string;
+}
+
+/**
+ * Discover all skills in a .skilltree directory
+ */
+export async function discoverSkills(repoRoot: string): Promise<DiscoveredSkill[]> {
+  const skilltreeDir = getSkilltreeDir(repoRoot);
+  const config = await loadSkilltreeConfig(repoRoot);
+  const discovered: DiscoveredSkill[] = [];
+
+  // Check if .skilltree directory exists
+  if (!(await hasSkilltreeDir(repoRoot))) {
+    return discovered;
+  }
+
+  if (config.discovery === 'scan') {
+    // Scan entire .skilltree directory
+    await scanForSkills(skilltreeDir, skilltreeDir, config, discovered);
+  } else {
+    // Look in explicit paths (default or configured)
+    const paths = config.paths || DEFAULT_CONFIG.paths!;
+    for (const searchPath of paths) {
+      const fullPath = path.join(skilltreeDir, searchPath);
+      await scanForSkills(skilltreeDir, fullPath, config, discovered);
+    }
+  }
+
+  return discovered;
+}
+
+/**
+ * Recursively scan a directory for skill files
+ */
+async function scanForSkills(
+  skilltreeDir: string,
+  dir: string,
+  config: SkilltreeConfig,
+  discovered: DiscoveredSkill[]
+): Promise<void> {
+  const relativePath = path.relative(skilltreeDir, dir);
+
+  // Check exclusions
+  if (relativePath && shouldExclude(relativePath, config.exclude || [])) {
+    return;
+  }
+
+  try {
+    const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+
+    // First, check for skill files in this directory
+    for (const entry of entries) {
+      if (entry.isFile() && isSkillFile(entry.name, config.skillFilePatterns)) {
+        const filePath = path.join(dir, entry.name);
+        const id = deriveSkillId(skilltreeDir, filePath);
+
+        if (!discovered.some(d => d.id === id)) {
+          discovered.push({
+            id,
+            filePath,
+            directory: dir,
+          });
+        }
+      }
+    }
+
+    // Then recurse into subdirectories
+    for (const entry of entries) {
+      if (entry.isDirectory() && !entry.name.startsWith('.')) {
+        await scanForSkills(
+          skilltreeDir,
+          path.join(dir, entry.name),
+          config,
+          discovered
+        );
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+}
+
+/**
+ * Derive a skill ID from its file path
+ */
+export function deriveSkillId(skilltreeDir: string, filePath: string): string {
+  const dir = path.dirname(filePath);
+  const filename = path.basename(filePath);
+  const dirName = path.basename(dir);
+
+  // If in a dedicated skill directory (not .skilltree root)
+  if (dir !== skilltreeDir) {
+    // Check if this is a pattern like "skillname.skill.md"
+    const skillMatch = filename.match(/^(.+)\.skill\.md$/i);
+    if (skillMatch) {
+      return skillMatch[1];
+    }
+
+    // Standard case: use directory name as skill ID
+    // Unless it's a common directory name like "skills"
+    const commonDirs = ['skills', 'skill', 'playbooks', 'recipes'];
+    if (!commonDirs.includes(dirName.toLowerCase())) {
+      return dirName;
+    }
+  }
+
+  // Fall back to relative path-based ID
+  const relativePath = path.relative(skilltreeDir, filePath);
+  const withoutExt = relativePath.replace(/\.(skill\.)?md$/i, '');
+  return withoutExt.replace(/[\/\\]/g, '-');
 }

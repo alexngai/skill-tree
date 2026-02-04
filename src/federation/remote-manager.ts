@@ -21,9 +21,12 @@ import { RemoteStore } from './remote-store.js';
 import {
   SkilltreeConfig,
   loadSkilltreeConfig,
-  isSkillFile,
-  shouldExclude,
-  DEFAULT_CONFIG,
+  hasSkilltreeDir,
+  getSkilltreeDir,
+  getSkillsDir,
+  discoverSkills as discoverSkillsInRepo,
+  deriveSkillId,
+  type DiscoveredSkill,
 } from './skilltree-config.js';
 
 const execAsync = promisify(exec);
@@ -53,18 +56,6 @@ export interface RemoteManagerOptions {
  *         skill-id/
  *           SKILL.md
  */
-/**
- * Discovered skill location
- */
-interface DiscoveredSkill {
-  /** Skill ID (derived from path) */
-  id: string;
-  /** Full path to the SKILL.md file */
-  filePath: string;
-  /** Directory containing the skill */
-  directory: string;
-}
-
 export class RemoteManager {
   private basePath: string;
   private remotesDir: string;
@@ -494,7 +485,7 @@ export class RemoteManager {
   }
 
   /**
-   * Discover all skills in a remote repository
+   * Discover all skills in a remote repository's .skilltree directory
    */
   private async discoverSkills(remoteName: string): Promise<DiscoveredSkill[]> {
     // Check cache first
@@ -504,188 +495,35 @@ export class RemoteManager {
     }
 
     const cachePath = this.getCachePath(remoteName);
-    const config = await this.getSkilltreeConfig(remoteName);
-    const discovered: DiscoveredSkill[] = [];
 
-    if (config.discovery === 'explicit' && config.paths) {
-      // Only look in explicit paths
-      for (const searchPath of config.paths) {
-        await this.discoverInPath(
-          cachePath,
-          path.join(cachePath, searchPath),
-          config,
-          discovered
-        );
-      }
-    } else if (config.discovery === 'hybrid' && config.paths) {
-      // Look in explicit paths first
-      for (const searchPath of config.paths) {
-        await this.discoverInPath(
-          cachePath,
-          path.join(cachePath, searchPath),
-          config,
-          discovered
-        );
-      }
-      // Then scan entire repo
-      await this.scanForSkills(cachePath, cachePath, config, discovered);
-    } else {
-      // Default: scan entire repo
-      await this.scanForSkills(cachePath, cachePath, config, discovered);
+    // Check if repo has a .skilltree directory
+    if (!(await hasSkilltreeDir(cachePath))) {
+      // No .skilltree directory - return empty
+      this.discoveryCache.set(remoteName, []);
+      return [];
     }
+
+    // Use the shared discovery function
+    const discovered = await discoverSkillsInRepo(cachePath);
 
     this.discoveryCache.set(remoteName, discovered);
     return discovered;
   }
 
   /**
-   * Discover skills in a specific path (may be a directory or file)
-   */
-  private async discoverInPath(
-    repoRoot: string,
-    searchPath: string,
-    config: SkilltreeConfig,
-    discovered: DiscoveredSkill[]
-  ): Promise<void> {
-    try {
-      const stat = await fs.promises.stat(searchPath);
-
-      if (stat.isFile()) {
-        // Direct file path
-        if (isSkillFile(path.basename(searchPath), config.skillFilePatterns)) {
-          const id = this.deriveSkillId(repoRoot, searchPath);
-          if (!discovered.some(d => d.id === id)) {
-            discovered.push({
-              id,
-              filePath: searchPath,
-              directory: path.dirname(searchPath),
-            });
-          }
-        }
-      } else if (stat.isDirectory()) {
-        // Directory - look for skill files or subdirectories
-        await this.scanForSkills(repoRoot, searchPath, config, discovered);
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
-      }
-    }
-  }
-
-  /**
-   * Recursively scan a directory for skill files
-   */
-  private async scanForSkills(
-    repoRoot: string,
-    dir: string,
-    config: SkilltreeConfig,
-    discovered: DiscoveredSkill[]
-  ): Promise<void> {
-    const relativePath = path.relative(repoRoot, dir);
-
-    // Check exclusions
-    if (relativePath && shouldExclude(relativePath, config.exclude || [])) {
-      return;
-    }
-
-    try {
-      const entries = await fs.promises.readdir(dir, { withFileTypes: true });
-
-      // First, check for skill files in this directory
-      for (const entry of entries) {
-        if (entry.isFile() && isSkillFile(entry.name, config.skillFilePatterns)) {
-          const filePath = path.join(dir, entry.name);
-          const id = this.deriveSkillId(repoRoot, filePath);
-
-          if (!discovered.some(d => d.id === id)) {
-            discovered.push({
-              id,
-              filePath,
-              directory: dir,
-            });
-          }
-        }
-      }
-
-      // Then recurse into subdirectories
-      for (const entry of entries) {
-        if (entry.isDirectory() && !entry.name.startsWith('.')) {
-          await this.scanForSkills(
-            repoRoot,
-            path.join(dir, entry.name),
-            config,
-            discovered
-          );
-        }
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
-      }
-    }
-  }
-
-  /**
-   * Derive a skill ID from its file path
-   *
-   * Strategy:
-   * 1. If skill is in a directory, use the directory name
-   * 2. If skill file is named like "foo.skill.md", use "foo"
-   * 3. Otherwise, use relative path without extension
-   */
-  private deriveSkillId(repoRoot: string, filePath: string): string {
-    const dir = path.dirname(filePath);
-    const filename = path.basename(filePath);
-    const dirName = path.basename(dir);
-
-    // If in a dedicated skill directory (not repo root)
-    if (dir !== repoRoot) {
-      // Check if this is a pattern like "skillname.skill.md"
-      const skillMatch = filename.match(/^(.+)\.skill\.md$/i);
-      if (skillMatch) {
-        return skillMatch[1];
-      }
-
-      // Standard case: use directory name as skill ID
-      // Unless it's a common directory name like "skills"
-      const commonDirs = ['skills', 'skill', 'playbooks', 'recipes'];
-      if (!commonDirs.includes(dirName.toLowerCase())) {
-        return dirName;
-      }
-    }
-
-    // Fall back to relative path-based ID
-    const relativePath = path.relative(repoRoot, filePath);
-    const withoutExt = relativePath.replace(/\.(skill\.)?md$/i, '');
-    return withoutExt.replace(/[\/\\]/g, '-');
-  }
-
-  /**
-   * Get the path to write new skills to
+   * Get the path to write new skills to (.skilltree/skills/)
    */
   private async getWritePath(remoteName: string): Promise<string> {
     const cachePath = this.getCachePath(remoteName);
     const config = await this.getSkilltreeConfig(remoteName);
 
-    // If explicit paths are configured, use the first one
-    if (config.paths && config.paths.length > 0) {
-      return path.join(cachePath, config.paths[0]);
-    }
+    // Get the skills directory from config (defaults to .skilltree/skills/)
+    const skillsPath = getSkillsDir(cachePath, config);
 
-    // Check for common skill directories
-    const commonDirs = ['skills', 'skill', 'playbooks', '.skills'];
-    for (const dir of commonDirs) {
-      const dirPath = path.join(cachePath, dir);
-      if (fs.existsSync(dirPath)) {
-        return dirPath;
-      }
-    }
+    // Ensure it exists
+    await fs.promises.mkdir(skillsPath, { recursive: true });
 
-    // Default to 'skills/' directory
-    const defaultPath = path.join(cachePath, 'skills');
-    await fs.promises.mkdir(defaultPath, { recursive: true });
-    return defaultPath;
+    return skillsPath;
   }
 
   /**

@@ -72,10 +72,11 @@ function createMockSkill(id: string, overrides?: Partial<Skill>): Skill {
   };
 }
 
-// Create a mock remote repo structure
+// Create a mock remote repo structure with .skilltree directory
 async function createMockRemoteRepo(dir: string, skills: Skill[]): Promise<void> {
-  // Create skills directory
-  const skillsDir = path.join(dir, 'skills');
+  // Create .skilltree/skills directory
+  const skilltreeDir = path.join(dir, '.skilltree');
+  const skillsDir = path.join(skilltreeDir, 'skills');
   fs.mkdirSync(skillsDir, { recursive: true });
 
   // Write skills
@@ -938,16 +939,21 @@ await test('returns error for non-existent remote', async () => {
 // Flexible Repo Structure Tests
 // =============================================================================
 
-suite('Flexible Repo Structures');
+suite('.skilltree Directory Structure');
 
-// Create a mock repo with skills in arbitrary locations
-async function createFlexibleMockRepo(
+// Create a mock repo with skills in .skilltree/ directory
+async function createSkilltreeRepo(
   dir: string,
-  structure: { path: string; skillId: string; skill: Skill }[]
+  structure: { path: string; skillId: string; skill: Skill }[],
+  config?: object
 ): Promise<void> {
-  // Write skills at specified paths
+  // Create .skilltree directory
+  const skilltreeDir = path.join(dir, '.skilltree');
+  fs.mkdirSync(skilltreeDir, { recursive: true });
+
+  // Write skills at specified paths (relative to .skilltree/)
   for (const item of structure) {
-    const skillPath = path.join(dir, item.path);
+    const skillPath = path.join(skilltreeDir, item.path);
     fs.mkdirSync(path.dirname(skillPath), { recursive: true });
 
     const content = `---
@@ -980,6 +986,14 @@ ${item.skill.verification}
     fs.writeFileSync(skillPath, content);
   }
 
+  // Write config.json if provided
+  if (config) {
+    fs.writeFileSync(
+      path.join(skilltreeDir, 'config.json'),
+      JSON.stringify(config, null, 2)
+    );
+  }
+
   // Initialize as git repo
   const { execSync } = await import('child_process');
   execSync('git init --initial-branch=main', { cwd: dir, stdio: 'pipe' });
@@ -991,26 +1005,21 @@ ${item.skill.verification}
   execSync('git commit -m "Initial commit"', { cwd: dir, stdio: 'pipe' });
 }
 
-await test('discovers skills in nested directories', async () => {
-  const tempDir = createTempDir('flex-nested');
-  const remoteDir = createTempDir('mock-remote-nested');
+await test('discovers skills in .skilltree/skills/', async () => {
+  const tempDir = createTempDir('skilltree-basic');
+  const remoteDir = createTempDir('mock-remote-basic');
   try {
-    // Create skills in various nested locations
-    await createFlexibleMockRepo(remoteDir, [
+    // Create skills in .skilltree/skills/ (default location)
+    await createSkilltreeRepo(remoteDir, [
       {
-        path: 'packages/core/skills/auth-skill/SKILL.md',
+        path: 'skills/auth-skill/SKILL.md',
         skillId: 'auth-skill',
         skill: createMockSkill('auth-skill'),
       },
       {
-        path: 'packages/utils/playbooks/logging/SKILL.md',
+        path: 'skills/logging/SKILL.md',
         skillId: 'logging',
         skill: createMockSkill('logging'),
-      },
-      {
-        path: 'docs/recipes/debugging/SKILL.md',
-        skillId: 'debugging',
-        skill: createMockSkill('debugging'),
       },
     ]);
 
@@ -1025,10 +1034,9 @@ await test('discovers skills in nested directories', async () => {
     });
 
     const skills = await bank.browse('team');
-    assertEqual(skills.length, 3, 'Should find 3 skills in nested locations');
+    assertEqual(skills.length, 2, 'Should find 2 skills');
     assertTrue(skills.some(s => s.id === 'auth-skill'), 'Should find auth-skill');
     assertTrue(skills.some(s => s.id === 'logging'), 'Should find logging');
-    assertTrue(skills.some(s => s.id === 'debugging'), 'Should find debugging');
   } finally {
     cleanupTempDir(tempDir);
     cleanupTempDir(remoteDir);
@@ -1036,12 +1044,12 @@ await test('discovers skills in nested directories', async () => {
 });
 
 await test('discovers lowercase skill.md files', async () => {
-  const tempDir = createTempDir('flex-lowercase');
+  const tempDir = createTempDir('skilltree-lowercase');
   const remoteDir = createTempDir('mock-remote-lowercase');
   try {
-    await createFlexibleMockRepo(remoteDir, [
+    await createSkilltreeRepo(remoteDir, [
       {
-        path: 'my-skill/skill.md',  // lowercase
+        path: 'skills/my-skill/skill.md',  // lowercase
         skillId: 'my-skill',
         skill: createMockSkill('my-skill'),
       },
@@ -1066,34 +1074,31 @@ await test('discovers lowercase skill.md files', async () => {
   }
 });
 
-await test('respects .skilltree config with explicit paths', async () => {
-  const tempDir = createTempDir('flex-config');
+await test('respects config.json with explicit paths', async () => {
+  const tempDir = createTempDir('skilltree-config');
   const remoteDir = createTempDir('mock-remote-config');
   try {
-    // Create skills in various locations
-    await createFlexibleMockRepo(remoteDir, [
+    // Create skills in various locations inside .skilltree/
+    await createSkilltreeRepo(
+      remoteDir,
+      [
+        {
+          path: 'included/skill-a/SKILL.md',
+          skillId: 'skill-a',
+          skill: createMockSkill('skill-a'),
+        },
+        {
+          path: 'excluded/skill-b/SKILL.md',
+          skillId: 'skill-b',
+          skill: createMockSkill('skill-b'),
+        },
+      ],
       {
-        path: 'included/skill-a/SKILL.md',
-        skillId: 'skill-a',
-        skill: createMockSkill('skill-a'),
-      },
-      {
-        path: 'excluded/skill-b/SKILL.md',
-        skillId: 'skill-b',
-        skill: createMockSkill('skill-b'),
-      },
-    ]);
-
-    // Add .skilltree config that only includes specific path
-    fs.writeFileSync(path.join(remoteDir, '.skilltree'), JSON.stringify({
-      version: 1,
-      discovery: 'explicit',
-      paths: ['included'],
-    }));
-
-    // Commit the config
-    const { execSync } = await import('child_process');
-    execSync('git add -A && git commit -m "Add config"', { cwd: remoteDir, stdio: 'pipe' });
+        version: 1,
+        discovery: 'explicit',
+        paths: ['included'],
+      }
+    );
 
     const bank = createSkillBank({
       storage: { type: 'filesystem', basePath: tempDir },
@@ -1114,21 +1119,28 @@ await test('respects .skilltree config with explicit paths', async () => {
   }
 });
 
-await test('excludes common directories (node_modules, .git)', async () => {
-  const tempDir = createTempDir('flex-exclude');
+await test('excludes common directories when scanning', async () => {
+  const tempDir = createTempDir('skilltree-exclude');
   const remoteDir = createTempDir('mock-remote-exclude');
   try {
-    // Create skills including some in excluded directories
-    await createFlexibleMockRepo(remoteDir, [
+    // Create skill in .skilltree/skills/
+    await createSkilltreeRepo(
+      remoteDir,
+      [
+        {
+          path: 'skills/real-skill/SKILL.md',
+          skillId: 'real-skill',
+          skill: createMockSkill('real-skill'),
+        },
+      ],
       {
-        path: 'real-skill/SKILL.md',
-        skillId: 'real-skill',
-        skill: createMockSkill('real-skill'),
-      },
-    ]);
+        version: 1,
+        discovery: 'scan',  // Scan entire .skilltree/
+      }
+    );
 
-    // Manually add a skill in node_modules (should be excluded)
-    const nmSkillDir = path.join(remoteDir, 'node_modules', 'some-pkg', 'skills', 'nm-skill');
+    // Manually add a skill in node_modules inside .skilltree (should be excluded)
+    const nmSkillDir = path.join(remoteDir, '.skilltree', 'node_modules', 'pkg', 'nm-skill');
     fs.mkdirSync(nmSkillDir, { recursive: true });
     fs.writeFileSync(path.join(nmSkillDir, 'SKILL.md'), `---
 name: "Should be excluded"
@@ -1177,13 +1189,13 @@ Test
   }
 });
 
-await test('imports skill from nested location', async () => {
-  const tempDir = createTempDir('flex-import');
+await test('imports skill from .skilltree/skills/', async () => {
+  const tempDir = createTempDir('skilltree-import');
   const remoteDir = createTempDir('mock-remote-import');
   try {
-    await createFlexibleMockRepo(remoteDir, [
+    await createSkilltreeRepo(remoteDir, [
       {
-        path: 'packages/auth/skills/jwt-validation/SKILL.md',
+        path: 'skills/jwt-validation/SKILL.md',
         skillId: 'jwt-validation',
         skill: createMockSkill('jwt-validation', { version: '2.0.0' }),
       },
@@ -1212,26 +1224,24 @@ await test('imports skill from nested location', async () => {
   }
 });
 
-await test('handles repos with .skilltree namespace config', async () => {
-  const tempDir = createTempDir('flex-namespace');
+await test('handles config.json with namespace', async () => {
+  const tempDir = createTempDir('skilltree-namespace');
   const remoteDir = createTempDir('mock-remote-namespace');
   try {
-    await createFlexibleMockRepo(remoteDir, [
+    await createSkilltreeRepo(
+      remoteDir,
+      [
+        {
+          path: 'skills/shared-skill/SKILL.md',
+          skillId: 'shared-skill',
+          skill: createMockSkill('shared-skill'),
+        },
+      ],
       {
-        path: 'skills/shared-skill/SKILL.md',
-        skillId: 'shared-skill',
-        skill: createMockSkill('shared-skill'),
-      },
-    ]);
-
-    // Add .skilltree config with namespace
-    fs.writeFileSync(path.join(remoteDir, '.skilltree'), JSON.stringify({
-      version: 1,
-      namespace: 'acme-corp',
-    }));
-
-    const { execSync } = await import('child_process');
-    execSync('git add -A && git commit -m "Add config"', { cwd: remoteDir, stdio: 'pipe' });
+        version: 1,
+        namespace: 'acme-corp',
+      }
+    );
 
     const bank = createSkillBank({
       storage: { type: 'filesystem', basePath: tempDir },
@@ -1251,46 +1261,32 @@ await test('handles repos with .skilltree namespace config', async () => {
   }
 });
 
-await test('hybrid discovery finds explicit and scanned skills', async () => {
-  const tempDir = createTempDir('flex-hybrid');
-  const remoteDir = createTempDir('mock-remote-hybrid');
+await test('returns empty for repo without .skilltree directory', async () => {
+  const tempDir = createTempDir('skilltree-missing');
+  const remoteDir = createTempDir('mock-remote-missing');
   try {
-    await createFlexibleMockRepo(remoteDir, [
-      {
-        path: 'official/skill-official/SKILL.md',
-        skillId: 'skill-official',
-        skill: createMockSkill('skill-official'),
-      },
-      {
-        path: 'community/skill-community/SKILL.md',
-        skillId: 'skill-community',
-        skill: createMockSkill('skill-community'),
-      },
-    ]);
-
-    // Add .skilltree config with hybrid discovery
-    fs.writeFileSync(path.join(remoteDir, '.skilltree'), JSON.stringify({
-      version: 1,
-      discovery: 'hybrid',
-      paths: ['official'],
-    }));
-
+    // Create a repo WITHOUT .skilltree directory
     const { execSync } = await import('child_process');
-    execSync('git add -A && git commit -m "Add config"', { cwd: remoteDir, stdio: 'pipe' });
+    fs.mkdirSync(remoteDir, { recursive: true });
+    execSync('git init --initial-branch=main', { cwd: remoteDir, stdio: 'pipe' });
+    execSync('git config user.email "test@test.com"', { cwd: remoteDir, stdio: 'pipe' });
+    execSync('git config user.name "Test"', { cwd: remoteDir, stdio: 'pipe' });
+    execSync('git config commit.gpgsign false', { cwd: remoteDir, stdio: 'pipe' });
+    fs.writeFileSync(path.join(remoteDir, 'README.md'), '# No skills here');
+    execSync('git add -A && git commit -m "Init"', { cwd: remoteDir, stdio: 'pipe' });
 
     const bank = createSkillBank({
       storage: { type: 'filesystem', basePath: tempDir },
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.addRemote('empty', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skills = await bank.browse('team');
-    // Hybrid mode should find both official (explicit) and community (scanned)
-    assertEqual(skills.length, 2, 'Should find both official and community skills');
+    const skills = await bank.browse('empty');
+    assertEqual(skills.length, 0, 'Should find no skills');
   } finally {
     cleanupTempDir(tempDir);
     cleanupTempDir(remoteDir);

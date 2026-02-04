@@ -67,8 +67,15 @@ export {
 export {
   parseSkilltreeConfig,
   loadSkilltreeConfig,
+  hasSkilltreeDir,
+  getSkilltreeDir,
+  getSkillsDir,
+  initSkilltreeDir,
+  discoverSkills,
+  deriveSkillId,
   isSkillFile,
   shouldExclude,
   DEFAULT_CONFIG,
   type SkilltreeConfig,
+  type DiscoveredSkill,
 } from './skilltree-config.js';
