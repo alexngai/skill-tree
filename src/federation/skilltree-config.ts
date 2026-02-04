@@ -305,18 +305,33 @@ async function scanForSkills(
 
 /**
  * Derive a skill ID from its file path
+ *
+ * Handles namespaced skills like @team/skill-id which create nested directories:
+ *   .skilltree/skills/@team/skill-id/SKILL.md -> @team/skill-id
  */
 export function deriveSkillId(skilltreeDir: string, filePath: string): string {
   const dir = path.dirname(filePath);
   const filename = path.basename(filePath);
   const dirName = path.basename(dir);
+  const parentDir = path.dirname(dir);
+  const parentDirName = path.basename(parentDir);
 
   // If in a dedicated skill directory (not .skilltree root)
   if (dir !== skilltreeDir) {
     // Check if this is a pattern like "skillname.skill.md"
     const skillMatch = filename.match(/^(.+)\.skill\.md$/i);
     if (skillMatch) {
+      // Check if in a namespace directory (starts with @)
+      if (parentDirName.startsWith('@')) {
+        return `${parentDirName}/${skillMatch[1]}`;
+      }
       return skillMatch[1];
+    }
+
+    // Check if in a namespace directory (parent starts with @)
+    // e.g., .skilltree/skills/@team/skill-id/SKILL.md
+    if (parentDirName.startsWith('@')) {
+      return `${parentDirName}/${dirName}`;
     }
 
     // Standard case: use directory name as skill ID

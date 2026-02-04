@@ -1,9 +1,20 @@
 /**
  * Filesystem storage adapter
  * Compatible with OpenSkills SKILL.md format (YAML frontmatter + Markdown)
+ *
+ * Directory structure:
+ *   basePath/
+ *     .skilltree/
+ *       config.json           <- optional configuration
+ *       skills/               <- default skills location
+ *         skill-id/
+ *           SKILL.md
+ *           .skilltree.json   <- metadata
+ *       .versions/            <- version history
  */
 
 import * as fs from 'fs/promises';
+import * as fss from 'fs';
 import * as path from 'path';
 import type {
   Skill,
@@ -13,6 +24,13 @@ import type {
   SkillFork,
 } from '../types.js';
 import { BaseStorageAdapter } from './base.js';
+import {
+  getSkilltreeDir,
+  getSkillsDir,
+  initSkilltreeDir,
+  discoverSkills,
+  type DiscoveredSkill,
+} from '../federation/skilltree-config.js';
 
 /**
  * Configuration for filesystem storage
@@ -51,9 +69,15 @@ interface SkillTreeMetadata {
 
 /**
  * Filesystem storage adapter with OpenSkills compatibility
+ *
+ * Uses .skilltree/ directory structure:
+ *   basePath/.skilltree/skills/  <- skills stored here
+ *   basePath/.skilltree/.versions/  <- version history
  */
 export class FilesystemStorageAdapter extends BaseStorageAdapter {
   private config: Required<FilesystemStorageConfig>;
+  private skilltreeDir: string;
+  private skillsDir: string;
   private versionsDir: string;
 
   constructor(config: FilesystemStorageConfig) {
@@ -63,12 +87,14 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
       openSkillsCompatible: config.openSkillsCompatible ?? true,
       trackVersions: config.trackVersions ?? true,
     };
-    this.versionsDir = path.join(this.config.basePath, '.versions');
+    this.skilltreeDir = getSkilltreeDir(this.config.basePath);
+    this.skillsDir = getSkillsDir(this.config.basePath);
+    this.versionsDir = path.join(this.skilltreeDir, '.versions');
   }
 
   async initialize(): Promise<void> {
-    // Create base directory
-    await fs.mkdir(this.config.basePath, { recursive: true });
+    // Initialize .skilltree directory structure
+    await initSkilltreeDir(this.config.basePath);
 
     // Create versions directory if tracking
     if (this.config.trackVersions) {
@@ -78,10 +104,17 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
     this.initialized = true;
   }
 
+  /**
+   * Get the base path for this storage
+   */
+  getBasePath(): string {
+    return this.config.basePath;
+  }
+
   async saveSkill(skill: Skill): Promise<void> {
     this.ensureInitialized();
 
-    const skillDir = path.join(this.config.basePath, skill.id);
+    const skillDir = path.join(this.skillsDir, skill.id);
     await fs.mkdir(skillDir, { recursive: true });
 
     // Save main skill file
@@ -110,13 +143,17 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
       return this.getVersionedSkill(id, version);
     }
 
-    const skillDir = path.join(this.config.basePath, id);
-    const skillFileName = this.config.openSkillsCompatible ? 'SKILL.md' : 'skill.md';
-    const skillPath = path.join(skillDir, skillFileName);
+    // Use discovery to find the skill (supports flexible locations)
+    const discovered = await discoverSkills(this.config.basePath);
+    const location = discovered.find(d => d.id === id);
+
+    if (!location) {
+      return null;
+    }
 
     try {
-      const content = await fs.readFile(skillPath, 'utf-8');
-      const metadata = await this.loadMetadata(skillDir);
+      const content = await fs.readFile(location.filePath, 'utf-8');
+      const metadata = await this.loadMetadata(location.directory);
       return this.parseSkill(id, content, metadata);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -131,23 +168,18 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
 
     const skills: Skill[] = [];
 
-    try {
-      const entries = await fs.readdir(this.config.basePath, { withFileTypes: true });
+    // Use discovery to find all skills
+    const discovered = await discoverSkills(this.config.basePath);
 
-      for (const entry of entries) {
-        // Skip hidden directories and versions
-        if (!entry.isDirectory() || entry.name.startsWith('.')) {
-          continue;
-        }
-
-        const skill = await this.getSkill(entry.name);
-        if (skill) {
-          skills.push(skill);
-        }
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
+    for (const location of discovered) {
+      try {
+        const content = await fs.readFile(location.filePath, 'utf-8');
+        const metadata = await this.loadMetadata(location.directory);
+        const skill = this.parseSkill(location.id, content, metadata);
+        skills.push(skill);
+      } catch (error) {
+        // Skip unreadable skills
+        console.warn(`Failed to read skill at ${location.filePath}:`, error);
       }
     }
 
@@ -161,10 +193,16 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
       return this.deleteVersion(id, version);
     }
 
-    const skillDir = path.join(this.config.basePath, id);
+    // Find the skill location
+    const discovered = await discoverSkills(this.config.basePath);
+    const location = discovered.find(d => d.id === id);
+
+    if (!location) {
+      return false;
+    }
 
     try {
-      await fs.rm(skillDir, { recursive: true });
+      await fs.rm(location.directory, { recursive: true });
 
       // Also remove version history
       if (this.config.trackVersions) {
@@ -238,9 +276,10 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
     const versions = await this.getVersionHistory(skillId);
     if (versions.length === 0) return null;
 
-    // Load metadata for fork information
-    const skillDir = path.join(this.config.basePath, skillId);
-    const metadata = await this.loadMetadata(skillDir);
+    // Find the skill location and load metadata
+    const discovered = await discoverSkills(this.config.basePath);
+    const location = discovered.find(d => d.id === skillId);
+    const metadata = location ? await this.loadMetadata(location.directory) : null;
 
     return {
       rootId: metadata?.lineage?.rootId || skillId,
