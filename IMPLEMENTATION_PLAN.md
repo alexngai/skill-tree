@@ -20,7 +20,7 @@ This plan addresses these gaps systematically.
 | Phase | Description | Status | Progress |
 |-------|-------------|--------|----------|
 | 1 | Event System Unification | 🟡 In Progress | 3/5 |
-| 2 | Session/Agent Model | 🔴 Not Started | 0/5 |
+| 2 | Session/Agent Model | 🟡 In Progress | 3/5 |
 | 3 | Learning Candidate Storage | 🟢 Complete | 7/7 |
 | 4 | Validation Integration | 🔴 Not Started | 0/5 |
 | 5 | Serving Layer Decoupling | 🔴 Not Started | 0/7 |
@@ -70,17 +70,18 @@ This plan addresses these gaps systematically.
 
 ### Tasks
 
-- [ ] **2.1** Add `SessionConfig` interface with `agentId`
+- [x] **2.1** Add `SessionConfig` interface with `agentId`
   - File: `src/hooks/types.ts`
   - Fields: `sessionId?`, `agentId` (required), `agentName?`, `agentMetadata?`
 
-- [ ] **2.2** Update `ActivationManager.startSession()` signature
+- [x] **2.2** Update `ActivationManager.startSession()` signature
   - File: `src/hooks/activation.ts`
-  - Accept `SessionConfig` instead of just `sessionId`
+  - Accept `SessionConfig` or string for backward compatibility
 
-- [ ] **2.3** Add agent context to `ActivationState`
+- [x] **2.3** Add agent context to `ActivationState`
   - File: `src/hooks/activation.ts`
   - Track `currentAgentId`, `agentMetadata`
+  - Added `getCurrentAgentId()` and `getAgentMetadata()` methods
 
 - [ ] **2.4** Flow agent context through to extracted skills
   - File: `src/skill-bank.ts`

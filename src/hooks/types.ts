@@ -315,6 +315,24 @@ export interface ActivationState {
   sessionActivations: number;
   /** Current session ID */
   currentSessionId?: string;
+  /** Current agent ID */
+  currentAgentId?: string;
+  /** Agent metadata */
+  agentMetadata?: Record<string, unknown>;
   /** Pending extractions */
   pendingExtractions: Trajectory[];
+}
+
+/**
+ * Configuration for starting a session
+ */
+export interface SessionConfig {
+  /** Optional session ID (auto-generated if not provided) */
+  sessionId?: string;
+  /** Agent ID that owns this session */
+  agentId: string;
+  /** Human-readable agent name */
+  agentName?: string;
+  /** Additional agent metadata */
+  agentMetadata?: Record<string, unknown>;
 }
