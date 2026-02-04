@@ -21,7 +21,7 @@ This plan addresses these gaps systematically.
 |-------|-------------|--------|----------|
 | 1 | Event System Unification | 🟡 In Progress | 3/5 |
 | 2 | Session/Agent Model | 🔴 Not Started | 0/5 |
-| 3 | Learning Candidate Storage | 🟡 In Progress | 4/7 |
+| 3 | Learning Candidate Storage | 🟢 Complete | 7/7 |
 | 4 | Validation Integration | 🔴 Not Started | 0/5 |
 | 5 | Serving Layer Decoupling | 🔴 Not Started | 0/7 |
 | 6 | Composition Integration | 🔴 Not Started | 0/5 |
@@ -119,17 +119,17 @@ This plan addresses these gaps systematically.
   - File: `src/storage/filesystem.ts`
   - Structure: `.skilltree/candidates/{id}.json`, `.skilltree/anti-patterns/{skillId}.json`
 
-- [ ] **3.5** Implement handlers for `strategy`, `pattern`, `error-fix` in `processAnalyzeResult()`
+- [x] **3.5** Implement handlers for `strategy`, `pattern`, `error-fix` in `processAnalyzeResult()`
   - File: `src/skill-bank.ts`
-  - Currently only `skill` kind is handled (line 599)
+  - Non-skill kinds stored as candidates via `storeCandidateForReview()`
 
-- [ ] **3.6** Add `reviewCandidates()`, `promoteCandidate()`, `rejectCandidate()` to SkillBank
+- [x] **3.6** Add `reviewCandidates()`, `promoteCandidate()`, `rejectCandidate()` to SkillBank
   - File: `src/skill-bank.ts`
-  - User-facing methods for candidate lifecycle
+  - Added: `listCandidates()`, `getCandidate()`, `promoteCandidate()`, `rejectCandidate()`, `deleteCandidate()`
 
-- [ ] **3.7** Add anti-pattern persistence
-  - Files: `src/storage/*.ts`
-  - Currently stored in-memory only, lost on restart
+- [x] **3.7** Add anti-pattern persistence
+  - Files: `src/skill-bank.ts`, `src/storage/*.ts`
+  - Anti-patterns now persisted via `saveAntiPatterns()` when storage supports it
 
 **Dependencies:** None (can parallel with Phase 1-2)
 

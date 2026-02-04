@@ -26,6 +26,9 @@ import type {
   SkillScope,
   SkillVisibility,
   SkillNamespace,
+  LearningCandidateRecord,
+  CandidateFilter,
+  AntiPatternRecord,
 } from './types.js';
 import {
   FederationManager,
@@ -53,6 +56,7 @@ import {
 import type {
   LearningProvider,
   LearningCandidate,
+  LearningContent,
   AnalyzeOptions,
   AnalyzeResult,
   OutcomeFeedback,
@@ -654,14 +658,17 @@ export class SkillBank {
       updatedSkillIds: [],
     };
 
-    // Store new candidates as skills
+    // Process all candidates
     for (const candidate of result.candidates) {
       if (candidate.content.kind === 'skill') {
+        // Skills are promoted immediately
         const skill = await this.promoteToSkill(candidate);
         learnResult.skillsCreated++;
         learnResult.createdSkillIds.push(skill.id);
+      } else {
+        // Other kinds (strategy, pattern, error-fix) are stored as candidates
+        await this.storeCandidateForReview(candidate);
       }
-      // TODO: Handle other kinds (strategy, pattern, error-fix)
     }
 
     // Apply updates
@@ -683,7 +690,7 @@ export class SkillBank {
       }
     }
 
-    // Store anti-patterns
+    // Store anti-patterns (now with persistence)
     if (result.antiPatterns) {
       for (const ap of result.antiPatterns) {
         await this.addAntiPattern(ap);
@@ -692,6 +699,37 @@ export class SkillBank {
     }
 
     return learnResult;
+  }
+
+  /**
+   * Store a non-skill candidate for later review
+   */
+  private async storeCandidateForReview(candidate: LearningCandidate): Promise<void> {
+    if (!this.storage.saveCandidate) {
+      // Storage doesn't support candidates, store in memory
+      return;
+    }
+
+    const record: LearningCandidateRecord = {
+      id: candidate.id,
+      kind: candidate.kind,
+      name: candidate.name,
+      content: candidate.content,
+      confidence: candidate.confidence,
+      source: {
+        trajectoryId: candidate.source.trajectoryId,
+        provider: candidate.source.provider,
+        extractedAt: candidate.source.extractedAt,
+        turnRange: candidate.source.turnRange,
+      },
+      tags: candidate.tags,
+      reasoning: candidate.reasoning,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      status: 'pending',
+    };
+
+    await this.storage.saveCandidate(record);
   }
 
   /**
@@ -794,6 +832,20 @@ export class SkillBank {
     const existing = this.antiPatterns.get(antiPattern.candidateId) ?? [];
     existing.push(antiPattern);
     this.antiPatterns.set(antiPattern.candidateId, existing);
+
+    // Persist to storage if supported
+    if (this.storage.saveAntiPatterns) {
+      const records: AntiPatternRecord[] = existing.map((ap) => ({
+        id: ap.id,
+        pattern: ap.pattern,
+        description: ap.reason,
+        context: ap.discoveredFrom,
+        severity: 'warning' as const,
+        learnedAt: ap.createdAt,
+        occurrences: 1,
+      }));
+      await this.storage.saveAntiPatterns(antiPattern.candidateId, records);
+    }
   }
 
   /**
@@ -811,6 +863,110 @@ export class SkillBank {
       }
     }
     return false;
+  }
+
+  // ==========================================================================
+  // Candidate Lifecycle Management
+  // ==========================================================================
+
+  /**
+   * List pending learning candidates for review
+   */
+  async listCandidates(filter?: CandidateFilter): Promise<LearningCandidateRecord[]> {
+    this.ensureInitialized();
+
+    if (!this.storage.listCandidates) {
+      return [];
+    }
+
+    return this.storage.listCandidates(filter);
+  }
+
+  /**
+   * Get a specific candidate by ID
+   */
+  async getCandidate(id: string): Promise<LearningCandidateRecord | null> {
+    this.ensureInitialized();
+
+    if (!this.storage.getCandidate) {
+      return null;
+    }
+
+    return this.storage.getCandidate(id);
+  }
+
+  /**
+   * Promote a candidate to a skill
+   * Works for strategy, pattern, and error-fix candidates that were stored for review
+   */
+  async promoteCandidate(candidateId: string): Promise<Skill | null> {
+    this.ensureInitialized();
+
+    if (!this.storage.getCandidate || !this.storage.updateCandidateStatus) {
+      throw new Error('Storage does not support candidate operations');
+    }
+
+    const record = await this.storage.getCandidate(candidateId);
+    if (!record) return null;
+
+    if (record.status !== 'pending') {
+      throw new Error(`Cannot promote candidate with status: ${record.status}`);
+    }
+
+    // Convert to LearningCandidate format for promoteToSkill
+    const candidate: LearningCandidate = {
+      id: record.id,
+      kind: record.kind,
+      name: record.name,
+      content: record.content as LearningContent,
+      confidence: record.confidence,
+      source: {
+        provider: record.source.provider,
+        trajectoryId: record.source.trajectoryId,
+        extractedAt: record.source.extractedAt,
+        turnRange: record.source.turnRange ?? [0, 0],
+      },
+      tags: record.tags,
+      reasoning: record.reasoning,
+    };
+
+    // Promote to skill
+    const skill = await this.promoteToSkill(candidate);
+
+    // Update candidate status
+    await this.storage.updateCandidateStatus(candidateId, 'promoted', {
+      promotedToSkillId: skill.id,
+    });
+
+    return skill;
+  }
+
+  /**
+   * Reject a candidate with a reason
+   */
+  async rejectCandidate(candidateId: string, reason: string): Promise<boolean> {
+    this.ensureInitialized();
+
+    if (!this.storage.updateCandidateStatus) {
+      throw new Error('Storage does not support candidate operations');
+    }
+
+    return this.storage.updateCandidateStatus(candidateId, 'rejected', {
+      rejectionReason: reason,
+    });
+  }
+
+  /**
+   * Delete a candidate
+   */
+  async deleteCandidate(candidateId: string): Promise<boolean> {
+    this.ensureInitialized();
+
+    if (!this.storage.deleteCandidate) {
+      return false;
+    }
+
+    return this.storage.deleteCandidate(candidateId);
   }
 
   /**

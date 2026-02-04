@@ -522,6 +522,7 @@ export interface LearningCandidateRecord {
     trajectoryId: string;
     provider: string;
     extractedAt: Date;
+    turnRange?: [number, number];
   };
   tags?: string[];
   reasoning?: string;
