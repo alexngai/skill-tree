@@ -330,7 +330,8 @@ async function runTests() {
 
     await storage.saveSkill(createSampleSkill());
 
-    const skillPath = path.join(TEST_DIR, 'test-skill', 'SKILL.md');
+    // Skills are now stored in .skilltree/skills/
+    const skillPath = path.join(TEST_DIR, '.skilltree', 'skills', 'test-skill', 'SKILL.md');
     const exists = await fs.access(skillPath).then(() => true).catch(() => false);
     assertTrue(exists);
 
@@ -348,7 +349,8 @@ async function runTests() {
 
     await storage.saveSkill(createSampleSkill());
 
-    const metaPath = path.join(TEST_DIR, 'test-skill', '.skilltree.json');
+    // Metadata is stored alongside skills in .skilltree/skills/
+    const metaPath = path.join(TEST_DIR, '.skilltree', 'skills', 'test-skill', '.skilltree.json');
     const exists = await fs.access(metaPath).then(() => true).catch(() => false);
     assertTrue(exists);
   });
@@ -402,7 +404,8 @@ async function runTests() {
     const deleted = await storage.deleteSkill('test-skill');
     assertTrue(deleted);
 
-    const skillDir = path.join(TEST_DIR, 'test-skill');
+    // Skills are stored in .skilltree/skills/
+    const skillDir = path.join(TEST_DIR, '.skilltree', 'skills', 'test-skill');
     const exists = await fs.access(skillDir).then(() => true).catch(() => false);
     assertFalse(exists);
   });

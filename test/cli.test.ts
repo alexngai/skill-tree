@@ -63,22 +63,25 @@ function runCli(args: string, options: { cwd?: string } = {}): { stdout: string;
 }
 
 // Create a temporary test directory with skills
+// Returns the base path (not the skills dir) - CLI will look in basePath/.skilltree/skills/
 function createTestSkillDir(): string {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-tree-test-'));
-  const skillsDir = path.join(tempDir, 'skills');
+  // Create .skilltree/skills/ directory structure
+  const skillsDir = path.join(tempDir, '.skilltree', 'skills');
   fs.mkdirSync(skillsDir, { recursive: true });
-  return skillsDir;
+  return tempDir; // Return base path, not skills dir
 }
 
 // Create a test skill in the directory
-function createTestSkill(skillsDir: string, id: string, options: {
+// basePath is the root path passed to --path, skills go in basePath/.skilltree/skills/
+function createTestSkill(basePath: string, id: string, options: {
   name?: string;
   version?: string;
   status?: string;
   description?: string;
   tags?: string[];
 } = {}) {
-  const skillDir = path.join(skillsDir, id);
+  const skillDir = path.join(basePath, '.skilltree', 'skills', id);
   fs.mkdirSync(skillDir, { recursive: true });
 
   const name = options.name || id;
@@ -127,8 +130,8 @@ Test verification
 }
 
 // Cleanup test directory
-function cleanupTestDir(dir: string) {
-  fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+function cleanupTestDir(basePath: string) {
+  fs.rmSync(basePath, { recursive: true, force: true });
 }
 
 async function runTests() {
@@ -380,7 +383,7 @@ async function runTests() {
 
   await test('export --output writes to file', () => {
     const skillsDir = createTestSkillDir();
-    const outputFile = path.join(path.dirname(skillsDir), 'export.json');
+    const outputFile = path.join(skillsDir, 'export.json');
     try {
       createTestSkill(skillsDir, 'file-export-test');
 
@@ -399,7 +402,7 @@ async function runTests() {
 
   await test('import loads skills from file', () => {
     const skillsDir = createTestSkillDir();
-    const importFile = path.join(path.dirname(skillsDir), 'import.json');
+    const importFile = path.join(skillsDir, 'import.json');
     try {
       // Create import file
       const skills = [{
