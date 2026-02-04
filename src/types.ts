@@ -67,6 +67,41 @@ export interface Skill {
 
   /** Namespace and scope information for multi-tier skill trees */
   namespace?: SkillNamespace;
+
+  // Serving layer metadata
+  /** Serving-specific configuration for loadout/expansion behavior */
+  serving?: SkillServingMetadata;
+}
+
+/**
+ * Serving-specific metadata for a skill
+ */
+export interface SkillServingMetadata {
+  /** Short summary for collapsed view (defaults to description) */
+  summary?: string;
+  /** Estimated token count for context budgeting */
+  tokenEstimate?: number;
+  /** Auto-expand triggers */
+  autoExpand?: ExpandTriggerConfig[];
+  /** Group ID for batch expansion */
+  expansionGroup?: string;
+}
+
+/**
+ * Trigger conditions for auto-expanding a skill
+ */
+export interface ExpandTriggerConfig {
+  /** What event triggers expansion */
+  on: 'use' | 'mention' | 'error-match' | 'file-match' | 'explicit';
+  /** Optional conditions for the trigger */
+  conditions?: {
+    /** Keywords that trigger expansion */
+    keywords?: string[];
+    /** Error patterns that trigger expansion */
+    errorPatterns?: string[];
+    /** File patterns that trigger expansion */
+    filePatterns?: string[];
+  };
 }
 
 export type SkillStatus = 'draft' | 'active' | 'deprecated' | 'experimental';

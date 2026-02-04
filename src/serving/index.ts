@@ -1,0 +1,53 @@
+/**
+ * Skill-tree serving layer
+ *
+ * Provides dynamic skill loadouts with mid-session adjustability.
+ * Skills can be selected based on task, project context, semantic matching,
+ * or explicit configuration. Both external orchestrators and agents can
+ * control the loadout.
+ *
+ * @packageDocumentation
+ */
+
+// Types
+export type {
+  SkillState,
+  ExpandTrigger,
+  ExpandTriggerConfig,
+  LoadoutCriteria,
+  LoadoutSource,
+  LoadoutState,
+  SkillSummary,
+  LoadoutView,
+  ProjectContext,
+  LoadoutCompilerConfig,
+  EvictionStrategy,
+  GraphServerConfig,
+  ServingEvent,
+  ServingEventHandler,
+  ToolDefinition,
+} from './types.js';
+
+// Re-export SkillServingMetadata from main types
+export type { SkillServingMetadata } from '../types.js';
+
+// Classes
+export { LoadoutCompiler } from './loadout-compiler.js';
+export { ViewRenderer, type ViewRendererConfig } from './view-renderer.js';
+export { ProjectDetector } from './project-detector.js';
+export { SkillGraphServer } from './graph-server.js';
+
+// Built-in profiles
+export {
+  builtInProfiles,
+  getBuiltInProfile,
+  listBuiltInProfiles,
+  codeReviewProfile,
+  implementationProfile,
+  debuggingProfile,
+  securityProfile,
+  testingProfile,
+  refactoringProfile,
+  documentationProfile,
+  devopsProfile,
+} from './profiles/index.js';

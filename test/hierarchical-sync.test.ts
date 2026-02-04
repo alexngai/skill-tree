@@ -5,6 +5,7 @@
  * syncing with larger team/organizational repositories.
  */
 
+import { describe, it, expect } from 'vitest';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import {
@@ -775,10 +776,10 @@ async function runTests() {
   return printSummary();
 }
 
-// Run tests
-runTests()
-  .then((failed) => process.exit(failed))
-  .catch((err) => {
-    console.error('Test error:', err);
-    process.exit(1);
+// Vitest wrapper
+describe('HierarchicalSync', () => {
+  it('passes all tests', async () => {
+    const failed = await runTests();
+    expect(failed).toBe(0);
   });
+});

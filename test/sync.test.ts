@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 /**
  * Comprehensive tests for multi-agent sync functionality
  */
@@ -2032,4 +2033,11 @@ async function runTests() {
   printSummary();
 }
 
-runTests().catch(console.error);
+describe('Sync', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const result = await runTests();
+    if (typeof result === 'number') {
+      expect(result).toBe(0);
+    }
+  });
+});

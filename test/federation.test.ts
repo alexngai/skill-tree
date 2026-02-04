@@ -9,6 +9,7 @@
  * - Share operations
  */
 
+import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -1321,8 +1322,9 @@ printSummary();
 
 } // end runTests
 
-// Run the tests
-runTests().catch(err => {
-  console.error('Test error:', err);
-  process.exit(1);
+// Vitest wrapper
+describe('Federation', () => {
+  it('passes all tests', async () => {
+    await runTests();
+  });
 });

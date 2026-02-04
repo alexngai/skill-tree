@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 /**
  * Tests for skill extraction
  */
@@ -511,4 +512,9 @@ async function runTests() {
   return printSummary();
 }
 
-runTests().then(failed => process.exit(failed));
+describe('Extraction', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const failed = await runTests();
+    expect(failed).toBe(0);
+  });
+});

@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 /**
  * Tests for session adapters
  */
@@ -782,4 +783,9 @@ async function runTests() {
   return printSummary();
 }
 
-runTests().then(failed => process.exit(failed));
+describe('Adapters', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const failed = await runTests();
+    expect(failed).toBe(0);
+  });
+});

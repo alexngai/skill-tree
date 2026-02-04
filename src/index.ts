@@ -10,10 +10,15 @@
  * @packageDocumentation
  */
 
-export const VERSION = '0.1.0';
+export const VERSION = "0.1.0";
 
 // Main orchestrator
-export { SkillBank, createSkillBank, type SkillBankConfig, type SkillBankStats } from './skill-bank.js';
+export {
+  SkillBank,
+  createSkillBank,
+  type SkillBankConfig,
+  type SkillBankStats,
+} from "./skill-bank.js";
 
 // Types
 export type {
@@ -61,6 +66,10 @@ export type {
   SkillTreeEvent,
   SkillTreeEventHandler,
 
+  // Serving metadata (defined in types.ts for Skill interface)
+  SkillServingMetadata,
+  ExpandTriggerConfig,
+
   // Namespace types (for multi-tier skill trees)
   SkillScope,
   SkillVisibility,
@@ -69,7 +78,7 @@ export type {
 
   // Federation types
   SkillUpstream,
-} from './types.js';
+} from "./types.js";
 
 // Adapters
 export {
@@ -86,7 +95,7 @@ export {
   genericAdapter,
   createGenericAdapter,
   type GenericAdapterConfig,
-} from './adapters/index.js';
+} from "./adapters/index.js";
 
 // Extraction
 export {
@@ -96,7 +105,7 @@ export {
   QualityGateEvaluator,
   DEFAULT_QUALITY_GATES,
   type ExtractOptions,
-} from './extraction/index.js';
+} from "./extraction/index.js";
 
 // Storage
 export {
@@ -106,7 +115,7 @@ export {
   SQLiteStorageAdapter,
   type FilesystemStorageConfig,
   type SQLiteStorageConfig,
-} from './storage/index.js';
+} from "./storage/index.js";
 
 // Versioning
 export {
@@ -142,7 +151,7 @@ export {
   type MergePreview,
   type MergeResult,
   type MergeSuggestion,
-} from './versioning/index.js';
+} from "./versioning/index.js";
 
 // Semantic Matching
 export {
@@ -158,7 +167,7 @@ export {
   VoyageEmbedding,
   cosineSimilarity,
   euclideanDistance,
-} from './matching/index.js';
+} from "./matching/index.js";
 
 // Batch Processing
 export {
@@ -168,7 +177,7 @@ export {
   type BatchResult,
   type SessionInput,
   type DeduplicationStrategy,
-} from './batch/index.js';
+} from "./batch/index.js";
 
 // Skill Composition
 export {
@@ -185,9 +194,9 @@ export {
   type SkillComponent,
   type CompositionMode,
   type ExecutionOrder,
-} from './composer/index.js';
+} from "./composer/index.js";
 
-export { isCompoundSkill } from './composer/types.js';
+export { isCompoundSkill } from "./composer/types.js";
 
 // AGENTS.md Integration
 export {
@@ -208,7 +217,7 @@ export {
   type SyncResult,
   type SyncOptions,
   DEFAULT_AGENTS_CONFIG,
-} from './agents/index.js';
+} from "./agents/index.js";
 
 // Skill Validation
 export {
@@ -224,7 +233,7 @@ export {
   type CompatibilityCheckResult,
   type CompatibilityIssue,
   DEFAULT_VALIDATOR_CONFIG,
-} from './validation/index.js';
+} from "./validation/index.js";
 
 // Metrics and Analytics
 export {
@@ -241,7 +250,7 @@ export {
   type MetricsConfig,
   type MetricsStorage,
   DEFAULT_METRICS_CONFIG,
-} from './metrics/index.js';
+} from "./metrics/index.js";
 
 // Hooks and Activation
 export {
@@ -286,7 +295,7 @@ export {
   createMetricsHook,
   combineHandlers,
   conditionalHook,
-} from './hooks/index.js';
+} from "./hooks/index.js";
 
 // Learning (meta-learning integration layer)
 export {
@@ -312,9 +321,42 @@ export {
   type CognitiveCoreProviderConfig,
   type AnalysisResult,
   type RejectedCandidate,
-} from './learning/index.js';
+} from "./learning/index.js";
 
-// Multi-Agent Sync
+// Serving
+export {
+  LoadoutCompiler,
+  ViewRenderer,
+  ProjectDetector,
+  SkillGraphServer,
+  builtInProfiles,
+  getBuiltInProfile,
+  listBuiltInProfiles,
+  codeReviewProfile,
+  implementationProfile,
+  debuggingProfile,
+  securityProfile,
+  testingProfile,
+  refactoringProfile,
+  documentationProfile,
+  devopsProfile,
+  type SkillState,
+  type ExpandTrigger,
+  type LoadoutCriteria,
+  type LoadoutSource,
+  type LoadoutState,
+  type SkillSummary,
+  type LoadoutView,
+  type ProjectContext,
+  type LoadoutCompilerConfig,
+  type EvictionStrategy,
+  type GraphServerConfig,
+  type ServingEvent,
+  type ServingEventHandler,
+  type ViewRendererConfig,
+} from "./serving/index.js";
+
+// MCP Integration
 export {
   // Adapter
   GitSyncAdapter,
@@ -327,12 +369,6 @@ export {
 
   // Config Helper
   createDefaultSyncConfig,
-
-  // Hierarchical Sync (Custom Skill Trees)
-  HierarchicalSyncAdapter,
-  createHierarchicalSyncAdapter,
-  createDefaultHierarchicalConfig,
-  type HierarchicalSyncAdapterOptions,
 
   // Types
   type SyncConfig,
@@ -353,54 +389,36 @@ export {
   type FetchResult,
   type SyncState,
   type SkillSyncState,
+} from "./sync/index.js";
 
-  // Hierarchical Sync Types
-  type HierarchicalSyncConfig,
-  type HierarchicalAgentConfig,
-  type SyncTierConfig,
-  type HierarchicalConflictConfig,
-  type ScopeConflictStrategy,
-  type HierarchicalSyncResult,
-  type CrossTierConflict,
-  type SkillPromotion,
-  type PromoteOptions,
-  type DemoteOptions,
-  type HierarchicalSyncFilter,
-} from './sync/index.js';
-
-// Federation (for connecting independent skill repositories)
+// MCP Tools and Server
 export {
-  // Manager
-  FederationManager,
-  createFederationManager,
-  type FederationManagerOptions,
+  // Tool definitions
+  loadoutListTool,
+  loadoutSearchTool,
+  loadoutAddTool,
+  loadoutRemoveTool,
+  loadoutProfileTool,
+  loadoutSetTool,
+  loadoutTools,
+  skillExpandTool,
+  skillCollapseTool,
+  skillUseTool,
+  skillGetTool,
+  skillTools,
+  allTools,
+  getToolDefinition,
+  getToolNames,
+  type ToolDefinition,
 
-  // Remote Store
-  RemoteStore,
-  createRemoteStore,
-  type RemoteStoreOptions,
+  // Handlers
+  createToolHandlers,
+  executeToolCall,
+  type ToolHandler,
+  type ToolResult as McpToolResult,
 
-  // Remote Manager
-  RemoteManager,
-  createRemoteManager,
-  type RemoteManagerOptions,
-
-  // Types
-  type FederatedRemoteConfig,
-  type RemoteAuthConfig,
-  type RemoteState,
-  type PersistedRemotes,
-  type ImportMode,
-  type ImportOptions,
-  type ImportResult,
-  type ShareOptions,
-  type ShareResult,
-  type UpstreamUpdate,
-  type PullUpstreamOptions,
-  type PullUpstreamResult,
-  type UpstreamConflict,
-  type FederatedSearchOptions,
-  type FederatedSearchResult,
-  type FederationEvent,
-  type FederationEventHandler,
-} from './federation/index.js';
+  // Server
+  SkillTreeMcpServer,
+  createMcpServer,
+  type McpServerConfig,
+} from "./mcp/index.js";
