@@ -4,7 +4,7 @@
  * Types for git-based skill synchronization across multiple agents
  */
 
-import type { Skill } from '../types.js';
+import type { Skill, SkillScope, SkillVisibility } from '../types.js';
 import type { MergeConflict } from '../versioning/merge.js';
 
 // =============================================================================
@@ -394,4 +394,237 @@ export interface MergeAttempt {
 
   /** Confidence in the merge (0-1) */
   confidence: number;
+}
+
+// =============================================================================
+// Hierarchical Sync Types (for custom skill trees with team sync)
+// =============================================================================
+
+/**
+ * Configuration for hierarchical/multi-tier sync
+ */
+export interface HierarchicalSyncConfig {
+  /** Agent identity */
+  agent: HierarchicalAgentConfig;
+
+  /** Repository tiers (personal, team, global) */
+  tiers: SyncTierConfig[];
+
+  /** Sync behavior settings */
+  sync: SyncBehaviorConfig;
+
+  /** Conflict resolution settings */
+  conflicts: HierarchicalConflictConfig;
+
+  /** Default scope for new skills */
+  defaultScope: SkillScope;
+
+  /** Default visibility for new skills */
+  defaultVisibility: SkillVisibility;
+}
+
+/**
+ * Extended agent configuration for hierarchical sync
+ */
+export interface HierarchicalAgentConfig extends AgentConfig {
+  /** Team this agent belongs to */
+  team?: string;
+
+  /** Personal repository URL (optional, for separate personal repo) */
+  personalRepoUrl?: string;
+
+  /** Namespace prefix for uniqueness (e.g., agent ID) */
+  namespacePrefix?: string;
+}
+
+/**
+ * Configuration for a single sync tier
+ */
+export interface SyncTierConfig {
+  /** Tier name (e.g., 'personal', 'team', 'global') */
+  name: string;
+
+  /** Scope this tier handles */
+  scope: SkillScope;
+
+  /** Whether this tier is enabled */
+  enabled: boolean;
+
+  /** Remote repository configuration */
+  remote?: RemoteConfig;
+
+  /** Local storage path for this tier (if using local-only) */
+  localPath?: string;
+
+  /** Path within the repo where skills for this tier are stored */
+  skillsPath?: string;
+
+  /** Whether this tier is read-only for this agent */
+  readOnly?: boolean;
+
+  /** Pull strategy specific to this tier */
+  pullStrategy?: 'auto-merge' | 'manual' | 'preview-first';
+
+  /** Push strategy specific to this tier */
+  pushStrategy?: 'immediate' | 'batch' | 'manual' | 'disabled';
+}
+
+/**
+ * Hierarchical conflict resolution configuration
+ */
+export interface HierarchicalConflictConfig extends ConflictConfig {
+  /** How to handle conflicts between scopes */
+  scopeStrategies?: {
+    /** When personal skill conflicts with team skill */
+    'personal-vs-team': ScopeConflictStrategy;
+    /** When personal skill conflicts with global skill */
+    'personal-vs-global': ScopeConflictStrategy;
+    /** When team skill conflicts with global skill */
+    'team-vs-global': ScopeConflictStrategy;
+  };
+
+  /** Whether to auto-namespace skills on ID collision */
+  autoNamespaceOnCollision?: boolean;
+}
+
+/**
+ * Strategies for resolving scope-level conflicts
+ */
+export type ScopeConflictStrategy =
+  | 'higher-scope-wins' // Team/Global takes precedence over personal
+  | 'lower-scope-wins' // Personal/Team takes precedence
+  | 'keep-both' // Keep both with namespace prefix
+  | 'merge' // Attempt to merge, prompt if manual needed
+  | 'manual'; // Always prompt for manual resolution
+
+/**
+ * Result of a hierarchical sync operation
+ */
+export interface HierarchicalSyncResult {
+  /** Results per tier */
+  tierResults: Map<string, SyncResult>;
+
+  /** Overall success status */
+  success: boolean;
+
+  /** Skills that were promoted between tiers */
+  promoted: SkillPromotion[];
+
+  /** Cross-tier conflicts detected */
+  crossTierConflicts: CrossTierConflict[];
+
+  /** Summary of all changes */
+  summary: {
+    totalPulled: number;
+    totalPushed: number;
+    totalConflicts: number;
+    totalAutoMerged: number;
+  };
+}
+
+/**
+ * Record of a skill promotion between tiers
+ */
+export interface SkillPromotion {
+  /** Skill ID */
+  skillId: string;
+
+  /** Source tier (e.g., 'personal') */
+  fromTier: string;
+
+  /** Target tier (e.g., 'team') */
+  toTier: string;
+
+  /** New skill ID after promotion (may be prefixed) */
+  newSkillId?: string;
+
+  /** When promotion occurred */
+  promotedAt: Date;
+
+  /** Who initiated the promotion */
+  promotedBy: string;
+}
+
+/**
+ * A conflict between skills in different tiers
+ */
+export interface CrossTierConflict {
+  /** Skill ID in lower tier */
+  lowerTierSkillId: string;
+
+  /** Skill ID in higher tier (may differ) */
+  higherTierSkillId: string;
+
+  /** Lower tier name */
+  lowerTier: string;
+
+  /** Higher tier name */
+  higherTier: string;
+
+  /** The skills involved */
+  lowerTierSkill: Skill;
+  higherTierSkill: Skill;
+
+  /** Similarity score (0-1) indicating how similar the skills are */
+  similarity: number;
+
+  /** Suggested resolution */
+  suggestion: 'promote' | 'keep-separate' | 'merge' | 'delete-lower';
+
+  /** When detected */
+  detectedAt: Date;
+}
+
+/**
+ * Options for promoting a skill to a higher tier
+ */
+export interface PromoteOptions {
+  /** Target tier name */
+  targetTier: string;
+
+  /** New visibility for the promoted skill */
+  newVisibility?: SkillVisibility;
+
+  /** Custom skill ID for the promoted skill (otherwise auto-generated) */
+  newSkillId?: string;
+
+  /** Whether to keep the original in the source tier */
+  keepOriginal?: boolean;
+
+  /** Commit message for the promotion */
+  commitMessage?: string;
+}
+
+/**
+ * Options for demoting a skill to a lower tier (creating a personal copy)
+ */
+export interface DemoteOptions {
+  /** Target tier name (e.g., 'personal') */
+  targetTier: string;
+
+  /** Custom skill ID for the demoted copy */
+  newSkillId?: string;
+
+  /** Whether to mark as a fork of the original */
+  markAsFork?: boolean;
+}
+
+/**
+ * Sync filter to limit which skills are synced
+ */
+export interface HierarchicalSyncFilter {
+  /** Only sync skills in these scopes */
+  scopes?: SkillScope[];
+
+  /** Only sync skills with these tags */
+  tags?: string[];
+
+  /** Only sync skills matching this pattern (glob) */
+  idPattern?: string;
+
+  /** Exclude skills matching this pattern */
+  excludePattern?: string;
+
+  /** Only sync skills modified after this date */
+  modifiedAfter?: Date;
 }

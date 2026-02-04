@@ -69,6 +69,15 @@ export type {
   // Serving metadata (defined in types.ts for Skill interface)
   SkillServingMetadata,
   ExpandTriggerConfig,
+
+  // Namespace types (for multi-tier skill trees)
+  SkillScope,
+  SkillVisibility,
+  SkillNamespace,
+  SkillAccessControl,
+
+  // Federation types
+  SkillUpstream,
 } from "./types.js";
 
 // Adapters
@@ -349,7 +358,42 @@ export {
 
 // MCP Integration
 export {
-  // Loadout tools
+  // Adapter
+  GitSyncAdapter,
+  createGitSyncAdapter,
+  type GitSyncAdapterOptions,
+
+  // Conflict Store
+  ConflictStore,
+  createConflictStore,
+
+  // Config Helper
+  createDefaultSyncConfig,
+
+  // Types
+  type SyncConfig,
+  type RemoteConfig,
+  type AgentConfig,
+  type SyncBehaviorConfig,
+  type ConflictConfig,
+  type ConflictStrategy,
+  type PullOptions,
+  type PushOptions,
+  type SyncResult as GitSyncResult,
+  type SkillChange,
+  type SkillMergeResult,
+  type SyncError,
+  type SkillConflict,
+  type ConflictResolution as SyncConflictResolution,
+  type SyncStatus,
+  type FetchResult,
+  type SyncState,
+  type SkillSyncState,
+} from "./sync/index.js";
+
+// MCP Tools and Server
+export {
+  // Tool definitions
   loadoutListTool,
   loadoutSearchTool,
   loadoutAddTool,
@@ -357,18 +401,15 @@ export {
   loadoutProfileTool,
   loadoutSetTool,
   loadoutTools,
-
-  // Skill tools
   skillExpandTool,
   skillCollapseTool,
   skillUseTool,
   skillGetTool,
   skillTools,
-
-  // All tools
   allTools,
   getToolDefinition,
   getToolNames,
+  type ToolDefinition,
 
   // Handlers
   createToolHandlers,
