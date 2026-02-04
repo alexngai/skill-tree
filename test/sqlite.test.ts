@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 /**
  * SQLite Storage Adapter Tests
  */
@@ -731,8 +732,14 @@ async function runTests() {
   console.log('\n========================================');
   console.log(`${passedCount} passed, ${testCount - passedCount} failed`);
   console.log('========================================');
-
-  process.exit(testCount === passedCount ? 0 : 1);
+  return testCount === passedCount ? 0 : 1;
 }
 
-runTests();
+describe('Sqlite', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const result = await runTests();
+    if (typeof result === 'number') {
+      expect(result).toBe(0);
+    }
+  });
+});

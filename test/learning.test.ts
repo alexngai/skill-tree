@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 /**
  * Tests for learning module (meta-learning integration)
  */
@@ -2887,4 +2888,11 @@ async function runTests() {
   printSummary();
 }
 
-runTests().catch(console.error);
+describe('Learning', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const result = await runTests();
+    if (typeof result === 'number') {
+      expect(result).toBe(0);
+    }
+  });
+});

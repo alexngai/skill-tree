@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 /**
  * Tests for skill composition module
  */
@@ -420,13 +421,14 @@ async function runTests() {
   console.log('\n' + '='.repeat(40));
   console.log(`${passed} passed, ${failed} failed`);
   console.log('='.repeat(40) + '\n');
-
-  if (failed > 0) {
-    process.exit(1);
-  }
+  return failed > 0 ? 1 : 0;
 }
 
-runTests().catch((err) => {
-  console.error(err);
-  process.exit(1);
+describe('Composer', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const result = await runTests();
+    if (typeof result === 'number') {
+      expect(result).toBe(0);
+    }
+  });
 });
