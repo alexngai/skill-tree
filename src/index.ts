@@ -66,6 +66,9 @@ export type {
   SkillVisibility,
   SkillNamespace,
   SkillAccessControl,
+
+  // Federation types
+  SkillUpstream,
 } from './types.js';
 
 // Adapters
@@ -364,3 +367,40 @@ export {
   type DemoteOptions,
   type HierarchicalSyncFilter,
 } from './sync/index.js';
+
+// Federation (for connecting independent skill repositories)
+export {
+  // Manager
+  FederationManager,
+  createFederationManager,
+  type FederationManagerOptions,
+
+  // Remote Store
+  RemoteStore,
+  createRemoteStore,
+  type RemoteStoreOptions,
+
+  // Remote Manager
+  RemoteManager,
+  createRemoteManager,
+  type RemoteManagerOptions,
+
+  // Types
+  type FederatedRemoteConfig,
+  type RemoteAuthConfig,
+  type RemoteState,
+  type PersistedRemotes,
+  type ImportMode,
+  type ImportOptions,
+  type ImportResult,
+  type ShareOptions,
+  type ShareResult,
+  type UpstreamUpdate,
+  type PullUpstreamOptions,
+  type PullUpstreamResult,
+  type UpstreamConflict,
+  type FederatedSearchOptions,
+  type FederatedSearchResult,
+  type FederationEvent,
+  type FederationEventHandler,
+} from './federation/index.js';

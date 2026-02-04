@@ -50,6 +50,10 @@ export interface Skill {
   /** Performance metrics */
   metrics: SkillMetrics;
 
+  // Federation (for linked/imported skills)
+  /** Upstream tracking for skills imported with 'link' mode */
+  upstream?: SkillUpstream;
+
   // Source tracking (OpenSkills-inspired)
   source?: SkillSource;
 
@@ -107,6 +111,21 @@ export interface SkillSource {
   sessionId?: string;
   /** Timestamp of import/extraction */
   importedAt: Date;
+}
+
+/**
+ * Upstream tracking for skills imported from a remote with 'link' mode.
+ * Enables checking for updates and pulling changes from the source.
+ */
+export interface SkillUpstream {
+  /** Name of the remote this skill was imported from */
+  remote: string;
+  /** Original skill ID in the remote repository */
+  skillId: string;
+  /** Version of the skill when last synced */
+  version: string;
+  /** When the skill was last synced with upstream */
+  syncedAt: Date;
 }
 
 /**

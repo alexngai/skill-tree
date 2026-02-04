@@ -27,6 +27,18 @@ import type {
   SkillVisibility,
   SkillNamespace,
 } from './types.js';
+import {
+  FederationManager,
+  type FederatedRemoteConfig,
+  type RemoteState,
+  type ImportOptions,
+  type ImportResult,
+  type ShareOptions,
+  type ShareResult,
+  type UpstreamUpdate,
+  type PullUpstreamOptions,
+  type PullUpstreamResult,
+} from './federation/index.js';
 import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/index.js';
 import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
@@ -161,9 +173,16 @@ export class SkillBank {
     defaultVisibility: SkillVisibility;
   };
 
+  /** Federation manager for remote repository connections */
+  private federationManager?: FederationManager;
+
+  /** Base path for filesystem storage (needed for federation) */
+  private basePath?: string;
+
   constructor(config: SkillBankConfig = {}) {
     // Initialize storage
     if (config.storage?.type === 'filesystem') {
+      this.basePath = config.storage.basePath;
       this.storage = new FilesystemStorageAdapter({
         basePath: config.storage.basePath,
         openSkillsCompatible: config.storage.openSkillsCompatible ?? true,
@@ -1521,6 +1540,227 @@ export class SkillBank {
     }
 
     return { imported, failed };
+  }
+
+  // ==========================================================================
+  // Federation (Remote Repository Connections)
+  // ==========================================================================
+
+  /**
+   * Ensure federation manager is available.
+   * Lazily initializes federation on first use.
+   */
+  private async ensureFederation(): Promise<FederationManager> {
+    this.ensureInitialized();
+
+    if (!this.basePath) {
+      throw new Error(
+        'Federation requires filesystem storage. Configure storage: { type: "filesystem", basePath: "..." }'
+      );
+    }
+
+    if (!this.federationManager) {
+      this.federationManager = new FederationManager({
+        basePath: this.basePath,
+        storage: this.storage,
+      });
+      await this.federationManager.initialize();
+    }
+
+    return this.federationManager;
+  }
+
+  /**
+   * Add a remote skill repository.
+   *
+   * Once added, you can browse and import skills from this remote.
+   *
+   * @example
+   * ```typescript
+   * bank.addRemote('team', {
+   *   url: 'git@github.com:org/team-skills.git',
+   *   access: 'read-write',
+   * });
+   * ```
+   */
+  async addRemote(name: string, config: FederatedRemoteConfig): Promise<void> {
+    const federation = await this.ensureFederation();
+    await federation.addRemote(name, config);
+  }
+
+  /**
+   * Remove a remote skill repository.
+   */
+  async removeRemote(name: string): Promise<boolean> {
+    const federation = await this.ensureFederation();
+    return federation.removeRemote(name);
+  }
+
+  /**
+   * List configured remotes.
+   */
+  async listRemotes(): Promise<string[]> {
+    const federation = await this.ensureFederation();
+    return federation.listRemotes();
+  }
+
+  /**
+   * Check if a remote exists.
+   */
+  async hasRemote(name: string): Promise<boolean> {
+    const federation = await this.ensureFederation();
+    return federation.hasRemote(name);
+  }
+
+  /**
+   * Get the status of a remote.
+   */
+  async getRemoteState(name: string): Promise<RemoteState> {
+    const federation = await this.ensureFederation();
+    return federation.getRemoteState(name);
+  }
+
+  /**
+   * Refresh a remote (fetch latest from git).
+   */
+  async refreshRemote(name: string): Promise<RemoteState> {
+    const federation = await this.ensureFederation();
+    return federation.refreshRemote(name);
+  }
+
+  /**
+   * Browse skills in a remote repository.
+   *
+   * This lists skills available in the remote without importing them.
+   *
+   * @example
+   * ```typescript
+   * const teamSkills = await bank.browse('team');
+   * for (const skill of teamSkills) {
+   *   console.log(`${skill.id}: ${skill.name}`);
+   * }
+   * ```
+   */
+  async browse(remote: string, filter?: SkillFilter): Promise<Skill[]> {
+    const federation = await this.ensureFederation();
+    return federation.browse(remote, filter);
+  }
+
+  /**
+   * Get a specific skill from a remote.
+   */
+  async browseSkill(remote: string, skillId: string): Promise<Skill | null> {
+    const federation = await this.ensureFederation();
+    return federation.browseSkill(remote, skillId);
+  }
+
+  /**
+   * Import a skill from a remote repository.
+   *
+   * Import modes:
+   * - **link** (default): Track upstream for updates. ID becomes `@remote/skillId`.
+   *   Use `checkUpstream()` and `pullUpstream()` to sync.
+   * - **fork**: Independent copy with no upstream tracking.
+   *   Origin recorded in `derivedFrom`.
+   *
+   * @example
+   * ```typescript
+   * // Import with link (track updates)
+   * await bank.import('team', 'auth-pattern');
+   * // Now available as '@team/auth-pattern'
+   *
+   * // Import as fork (independent copy)
+   * await bank.import('team', 'rate-limiter', {
+   *   mode: 'fork',
+   *   as: 'my-rate-limiter',
+   * });
+   * ```
+   */
+  async import(
+    remote: string,
+    skillId: string,
+    options?: ImportOptions
+  ): Promise<ImportResult> {
+    const federation = await this.ensureFederation();
+    return federation.import(remote, skillId, options);
+  }
+
+  /**
+   * Share a local skill to a remote repository.
+   *
+   * Requires a remote with 'read-write' access.
+   *
+   * @example
+   * ```typescript
+   * await bank.share('my-pattern', 'team', {
+   *   message: 'Add useful pattern for error handling',
+   * });
+   * ```
+   */
+  async share(
+    localId: string,
+    remote: string,
+    options?: ShareOptions
+  ): Promise<ShareResult> {
+    const federation = await this.ensureFederation();
+    return federation.share(localId, remote, options);
+  }
+
+  /**
+   * Check for upstream updates to linked skills.
+   *
+   * Returns a list of linked skills that have newer versions available
+   * in their upstream repositories.
+   *
+   * @example
+   * ```typescript
+   * const updates = await bank.checkUpstream();
+   * for (const update of updates) {
+   *   console.log(`${update.localId}: ${update.localVersion} → ${update.remoteVersion}`);
+   * }
+   * ```
+   */
+  async checkUpstream(): Promise<UpstreamUpdate[]> {
+    const federation = await this.ensureFederation();
+    return federation.checkUpstream();
+  }
+
+  /**
+   * Pull upstream changes for a linked skill.
+   *
+   * @example
+   * ```typescript
+   * // Merge upstream changes
+   * await bank.pullUpstream('@team/auth-pattern');
+   *
+   * // Overwrite local with upstream
+   * await bank.pullUpstream('@team/auth-pattern', { strategy: 'overwrite' });
+   * ```
+   */
+  async pullUpstream(
+    localId: string,
+    options?: PullUpstreamOptions
+  ): Promise<PullUpstreamResult> {
+    const federation = await this.ensureFederation();
+    return federation.pullUpstream(localId, options);
+  }
+
+  /**
+   * Unlink a skill from its upstream (convert link to fork).
+   *
+   * After unlinking, the skill becomes independent and will no longer
+   * receive upstream updates. The original source is recorded in `derivedFrom`.
+   *
+   * @example
+   * ```typescript
+   * // Stop tracking upstream changes
+   * await bank.unlink('@team/auth-pattern');
+   * // Skill is now a fork, free to modify without upstream sync
+   * ```
+   */
+  async unlink(localId: string): Promise<void> {
+    const federation = await this.ensureFederation();
+    return federation.unlink(localId);
   }
 }
 

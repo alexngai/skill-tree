@@ -43,6 +43,10 @@ interface SkillTreeMetadata {
     derivedFrom?: string[];
     forks?: SkillFork[];
   };
+  /** Upstream tracking for linked skills from federation */
+  upstream?: Skill['upstream'];
+  /** Namespace information */
+  namespace?: Skill['namespace'];
 }
 
 /**
@@ -389,6 +393,15 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
 
     const date = dateStr ? new Date(dateStr) : new Date();
 
+    // Reconstruct upstream dates if present
+    let upstream = metadata?.upstream;
+    if (upstream?.syncedAt) {
+      upstream = {
+        ...upstream,
+        syncedAt: new Date(upstream.syncedAt),
+      };
+    }
+
     return {
       id,
       name,
@@ -413,6 +426,8 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
         feedbackScores: [],
       },
       source: metadata?.source,
+      upstream,
+      namespace: metadata?.namespace,
     };
   }
 
@@ -619,6 +634,8 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
         parentVersion: skill.parentVersion,
         derivedFrom: skill.derivedFrom,
       },
+      upstream: skill.upstream,
+      namespace: skill.namespace,
     };
   }
 
