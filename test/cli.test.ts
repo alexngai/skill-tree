@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 /**
  * Tests for CLI commands
  */
@@ -538,10 +539,14 @@ async function runTests() {
   // Summary
   // ==========================================================================
   console.log(`\n${passed} passed, ${failed} failed\n`);
-  process.exit(failed > 0 ? 1 : 0);
+  return failed > 0 ? 1 : 0;
 }
 
-runTests().catch((error) => {
-  console.error('Test runner error:', error);
-  process.exit(1);
+describe('Cli', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const result = await runTests();
+    if (typeof result === 'number') {
+      expect(result).toBe(0);
+    }
+  });
 });

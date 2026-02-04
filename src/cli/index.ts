@@ -22,6 +22,7 @@ import { exportCommand } from './commands/export.js';
 import { importCommand } from './commands/import.js';
 import { indexerCommand } from './commands/indexer/index.js';
 import { configCommand } from './commands/config.js';
+import { syncCommand } from './commands/sync.js';
 
 const program = new Command();
 
@@ -54,6 +55,7 @@ program.addCommand(exportCommand);
 program.addCommand(importCommand);
 program.addCommand(indexerCommand);
 program.addCommand(configCommand);
+program.addCommand(syncCommand);
 
 // Parse and execute
 program.parse();

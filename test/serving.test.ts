@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest';
 /**
  * Tests for the serving layer
  */
@@ -2407,10 +2408,14 @@ async function runTests() {
   console.log('\n========================================');
   console.log(`${passed} passed, ${failed} failed`);
   console.log('========================================');
-
-  if (failed > 0) {
-    process.exit(1);
-  }
+  return failed > 0 ? 1 : 0;
 }
 
-runTests().catch(console.error);
+describe('Serving', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const result = await runTests();
+    if (typeof result === 'number') {
+      expect(result).toBe(0);
+    }
+  });
+});
