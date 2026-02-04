@@ -61,6 +61,13 @@ import type {
   AntiPattern,
 } from './learning/types.js';
 import { NaiveLearningProvider } from './learning/providers/naive.js';
+import { HookRegistry } from './hooks/registry.js';
+import type {
+  HookEvent,
+  HookContext,
+  SkillCrudHookContext,
+  ExtractionHookContext,
+} from './hooks/types.js';
 
 /**
  * Configuration for SkillBank
@@ -96,6 +103,8 @@ export interface SkillBankConfig {
     /** Default visibility for new skills */
     defaultVisibility?: SkillVisibility;
   };
+  /** Hook registry for event-driven extensibility */
+  hookRegistry?: HookRegistry;
 }
 
 /**
@@ -179,7 +188,12 @@ export class SkillBank {
   /** Base path for filesystem storage (needed for federation) */
   private basePath?: string;
 
+  /** Hook registry for event-driven extensibility */
+  private hookRegistry: HookRegistry;
+
   constructor(config: SkillBankConfig = {}) {
+    // Initialize hook registry (use provided or create new)
+    this.hookRegistry = config.hookRegistry ?? new HookRegistry();
     // Initialize storage
     if (config.storage?.type === 'filesystem') {
       this.basePath = config.storage.basePath;
@@ -1421,15 +1435,117 @@ export class SkillBank {
   }
 
   /**
-   * Emit an event to all handlers
+   * Emit an event to all handlers and execute corresponding hooks
    */
   private emit(event: SkillTreeEvent): void {
+    // Execute legacy event handlers (synchronous)
     for (const handler of this.eventHandlers) {
       try {
         handler(event);
       } catch (error) {
         console.error('Event handler error:', error);
       }
+    }
+
+    // Execute hooks asynchronously (fire-and-forget for backward compatibility)
+    // Map SkillTreeEvent types to HookEvent types
+    const hookEvent = this.mapEventToHook(event);
+    if (hookEvent) {
+      const context = this.buildHookContext(event, hookEvent);
+      // Execute async but don't block - errors logged by HookRegistry
+      this.hookRegistry.execute(hookEvent, context).catch((err) => {
+        console.error('Hook execution error:', err);
+      });
+    }
+  }
+
+  /**
+   * Map SkillTreeEvent type to HookEvent type
+   */
+  private mapEventToHook(event: SkillTreeEvent): HookEvent | null {
+    const mapping: Record<SkillTreeEvent['type'], HookEvent | null> = {
+      'skill:created': 'skill:created',
+      'skill:updated': 'skill:updated',
+      'skill:deprecated': 'skill:deprecated',
+      'skill:deleted': 'skill:deleted',
+      'extraction:started': 'extraction:before',
+      'extraction:completed': 'extraction:after',
+      'extraction:failed': 'extraction:error',
+    };
+    return mapping[event.type] ?? null;
+  }
+
+  /**
+   * Build hook context from SkillTreeEvent
+   */
+  private buildHookContext(
+    event: SkillTreeEvent,
+    hookEvent: HookEvent
+  ): Omit<HookContext, 'invocationId' | 'timestamp'> {
+    switch (event.type) {
+      case 'skill:created':
+        return {
+          event: hookEvent as 'skill:created',
+          skill: event.skill,
+        } as Omit<SkillCrudHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'skill:updated':
+        return {
+          event: hookEvent as 'skill:updated',
+          skill: event.skill,
+          previousVersion: event.previousVersion,
+        } as Omit<SkillCrudHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'skill:deprecated':
+        // Need to fetch skill for context - use a placeholder
+        return {
+          event: hookEvent as 'skill:deprecated',
+          skill: { id: event.skillId } as Skill,
+        } as Omit<SkillCrudHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'skill:deleted':
+        return {
+          event: hookEvent as 'skill:deleted',
+          skill: { id: event.skillId } as Skill,
+        } as Omit<SkillCrudHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'extraction:started':
+        return {
+          event: hookEvent as 'extraction:before',
+          trajectory: {
+            sessionId: event.sessionId,
+            startedAt: new Date(),
+            turns: [],
+            metadata: { agentType: 'unknown' },
+          },
+        } as Omit<ExtractionHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'extraction:completed':
+        return {
+          event: hookEvent as 'extraction:after',
+          trajectory: {
+            sessionId: event.result.sourceTrajectory.sessionId,
+            startedAt: new Date(),
+            turns: [],
+            metadata: { agentType: 'unknown' },
+          },
+          result: event.result,
+        } as Omit<ExtractionHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'extraction:failed':
+        return {
+          event: hookEvent as 'extraction:error',
+          trajectory: {
+            sessionId: 'unknown',
+            startedAt: new Date(),
+            turns: [],
+            metadata: { agentType: 'unknown' },
+          },
+          error: new Error(event.error),
+        } as Omit<ExtractionHookContext, 'invocationId' | 'timestamp'>;
+
+      default:
+        return { event: hookEvent } as Omit<HookContext, 'invocationId' | 'timestamp'>;
     }
   }
 
@@ -1439,6 +1555,14 @@ export class SkillBank {
    */
   getStorage(): StorageAdapter {
     return this.storage;
+  }
+
+  /**
+   * Get the hook registry for registering custom hooks
+   * Use this to add hooks that respond to skill bank events
+   */
+  getHookRegistry(): HookRegistry {
+    return this.hookRegistry;
   }
 
   // ==========================================================================

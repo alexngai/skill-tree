@@ -110,16 +110,21 @@ configCommand
     const editor = process.env.EDITOR || process.env.VISUAL || 'nano';
 
     // Import child_process dynamically to avoid issues
-    import('child_process').then(({ spawn }) => {
-      const child = spawn(editor, [configPath], {
-        stdio: 'inherit',
-        shell: true,
-      });
+    import('child_process')
+      .then(({ spawn }) => {
+        const child = spawn(editor, [configPath], {
+          stdio: 'inherit',
+          shell: true,
+        });
 
-      child.on('exit', (code) => {
-        process.exit(code || 0);
+        child.on('exit', (code) => {
+          process.exit(code || 0);
+        });
+      })
+      .catch((error) => {
+        console.error('Failed to open editor:', error.message);
+        process.exit(1);
       });
-    });
   });
 
 /**

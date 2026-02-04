@@ -10,6 +10,9 @@ import type {
   SkillLineage,
   SkillScope,
   SkillVisibility,
+  LearningCandidateRecord,
+  CandidateFilter,
+  AntiPatternRecord,
 } from '../types.js';
 
 /**
@@ -193,6 +196,8 @@ export abstract class BaseStorageAdapter implements StorageAdapter {
 export class MemoryStorageAdapter extends BaseStorageAdapter {
   private skills = new Map<string, Map<string, Skill>>(); // skillId -> version -> skill
   private lineages = new Map<string, SkillLineage>();
+  private candidates = new Map<string, LearningCandidateRecord>();
+  private antiPatterns = new Map<string, AntiPatternRecord[]>(); // skillId -> patterns
 
   async initialize(): Promise<void> {
     this.initialized = true;
@@ -357,5 +362,95 @@ export class MemoryStorageAdapter extends BaseStorageAdapter {
   clear(): void {
     this.skills.clear();
     this.lineages.clear();
+    this.candidates.clear();
+    this.antiPatterns.clear();
+  }
+
+  // ==========================================================================
+  // Learning Candidate Operations
+  // ==========================================================================
+
+  async saveCandidate(candidate: LearningCandidateRecord): Promise<void> {
+    this.ensureInitialized();
+    this.candidates.set(candidate.id, { ...candidate });
+  }
+
+  async getCandidate(id: string): Promise<LearningCandidateRecord | null> {
+    this.ensureInitialized();
+    return this.candidates.get(id) || null;
+  }
+
+  async listCandidates(filter?: CandidateFilter): Promise<LearningCandidateRecord[]> {
+    this.ensureInitialized();
+    let results = Array.from(this.candidates.values());
+
+    if (filter) {
+      if (filter.kind && filter.kind.length > 0) {
+        results = results.filter((c) => filter.kind!.includes(c.kind));
+      }
+      if (filter.status && filter.status.length > 0) {
+        results = results.filter((c) => filter.status!.includes(c.status));
+      }
+      if (filter.minConfidence !== undefined) {
+        results = results.filter((c) => c.confidence >= filter.minConfidence!);
+      }
+      if (filter.createdAfter) {
+        results = results.filter((c) => c.createdAt >= filter.createdAfter!);
+      }
+      if (filter.createdBefore) {
+        results = results.filter((c) => c.createdAt <= filter.createdBefore!);
+      }
+    }
+
+    return results;
+  }
+
+  async updateCandidateStatus(
+    id: string,
+    status: 'pending' | 'promoted' | 'rejected',
+    details?: { promotedToSkillId?: string; rejectionReason?: string }
+  ): Promise<boolean> {
+    this.ensureInitialized();
+    const candidate = this.candidates.get(id);
+    if (!candidate) return false;
+
+    candidate.status = status;
+    candidate.updatedAt = new Date();
+    if (details?.promotedToSkillId) {
+      candidate.promotedToSkillId = details.promotedToSkillId;
+    }
+    if (details?.rejectionReason) {
+      candidate.rejectionReason = details.rejectionReason;
+    }
+
+    return true;
+  }
+
+  async deleteCandidate(id: string): Promise<boolean> {
+    this.ensureInitialized();
+    return this.candidates.delete(id);
+  }
+
+  // ==========================================================================
+  // Anti-Pattern Operations
+  // ==========================================================================
+
+  async saveAntiPatterns(skillId: string, patterns: AntiPatternRecord[]): Promise<void> {
+    this.ensureInitialized();
+    this.antiPatterns.set(skillId, [...patterns]);
+  }
+
+  async getAntiPatterns(skillId: string): Promise<AntiPatternRecord[]> {
+    this.ensureInitialized();
+    return this.antiPatterns.get(skillId) || [];
+  }
+
+  async listAntiPatterns(): Promise<Array<{ skillId: string; patterns: AntiPatternRecord[] }>> {
+    this.ensureInitialized();
+    const results: Array<{ skillId: string; patterns: AntiPatternRecord[] }> = [];
+    for (const [skillId, patterns] of this.antiPatterns) {
+      results.push({ skillId, patterns });
+    }
+    return results;
   }
 }

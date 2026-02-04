@@ -19,6 +19,11 @@ import type { Trajectory } from '../types.js';
 export type LearningKind = 'skill' | 'strategy' | 'pattern' | 'error-fix';
 
 /**
+ * Status of a learning candidate in its lifecycle
+ */
+export type CandidateStatus = 'pending' | 'promoted' | 'rejected';
+
+/**
  * A candidate piece of knowledge extracted from trajectories.
  * skill-tree owns this interface; providers convert their output to it.
  */
@@ -52,6 +57,23 @@ export interface LearningCandidate {
 
   /** Optional reasoning explaining why this was extracted */
   reasoning?: string;
+
+  // Persistence fields (added for storage)
+
+  /** When the candidate was created */
+  createdAt?: Date;
+
+  /** When the candidate was last updated */
+  updatedAt?: Date;
+
+  /** Current status in the lifecycle */
+  status?: CandidateStatus;
+
+  /** If promoted, the ID of the skill it became */
+  promotedToSkillId?: string;
+
+  /** If rejected, the reason */
+  rejectionReason?: string;
 }
 
 /**
