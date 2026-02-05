@@ -51,3 +51,17 @@ export {
   documentationProfile,
   devopsProfile,
 } from './profiles/index.js';
+
+// Interfaces for clean coupling with SkillBank
+export type {
+  SkillStorageView,
+  ServingEventBridge,
+  SkillBankToServingEvent,
+  ServingToSkillBankEvent,
+  ServingLayerFactory,
+} from './interfaces.js';
+
+export {
+  createStorageView,
+  createServingEventBridge,
+} from './interfaces.js';

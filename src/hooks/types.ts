@@ -29,11 +29,24 @@ export type HookEvent =
   | 'session:start'
   | 'session:end'
   | 'session:message'
-  // Skill lifecycle
+  // Skill runtime lifecycle (usage/matching)
   | 'skill:activated'
   | 'skill:matched'
   | 'skill:applied'
-  | 'skill:feedback';
+  | 'skill:feedback'
+  // Skill CRUD lifecycle (creation/modification)
+  | 'skill:created'
+  | 'skill:updated'
+  | 'skill:deprecated'
+  | 'skill:deleted'
+  // Validation lifecycle
+  | 'validation:before'
+  | 'validation:after'
+  | 'validation:failed'
+  // Composition lifecycle
+  | 'composition:suggested'
+  | 'composition:approved'
+  | 'composition:created';
 
 /**
  * Priority levels for hook execution
@@ -108,9 +121,9 @@ export interface SessionHookContext extends BaseHookContext {
 }
 
 /**
- * Context for skill activation hooks
+ * Context for skill runtime hooks (activation/matching/usage)
  */
-export interface SkillHookContext extends BaseHookContext {
+export interface SkillRuntimeHookContext extends BaseHookContext {
   event: 'skill:activated' | 'skill:matched' | 'skill:applied' | 'skill:feedback';
   skill: Skill;
   /** Match score (on skill:matched) */
@@ -128,6 +141,58 @@ export interface SkillHookContext extends BaseHookContext {
 }
 
 /**
+ * Context for skill CRUD hooks (create/update/deprecate/delete)
+ */
+export interface SkillCrudHookContext extends BaseHookContext {
+  event: 'skill:created' | 'skill:updated' | 'skill:deprecated' | 'skill:deleted';
+  skill: Skill;
+  /** Previous version (on skill:updated) */
+  previousVersion?: string;
+  /** Deprecation reason (on skill:deprecated) */
+  deprecationReason?: string;
+}
+
+/**
+ * Context for validation hooks
+ */
+export interface ValidationHookContext extends BaseHookContext {
+  event: 'validation:before' | 'validation:after' | 'validation:failed';
+  skill: Skill;
+  /** Validation result (on validation:after or validation:failed) */
+  result?: {
+    passed: boolean;
+    testsPassed: number;
+    testsFailed: number;
+    errors: string[];
+  };
+}
+
+/**
+ * Composition suggestion
+ */
+export interface CompositionSuggestion {
+  skillIds: string[];
+  mode: 'sequential' | 'conditional' | 'parallel';
+  reason: string;
+  confidence: number;
+}
+
+/**
+ * Context for composition hooks
+ */
+export interface CompositionHookContext extends BaseHookContext {
+  event: 'composition:suggested' | 'composition:approved' | 'composition:created';
+  /** The skill that triggered the suggestion (on composition:suggested) */
+  triggerSkill?: Skill;
+  /** Suggested compositions (on composition:suggested) */
+  suggestions?: CompositionSuggestion[];
+  /** The approved suggestion (on composition:approved) */
+  approvedSuggestion?: CompositionSuggestion;
+  /** The created compound skill (on composition:created) */
+  compoundSkill?: Skill;
+}
+
+/**
  * Union of all hook contexts
  */
 export type HookContext =
@@ -135,7 +200,16 @@ export type HookContext =
   | QualityHookContext
   | StorageHookContext
   | SessionHookContext
-  | SkillHookContext;
+  | SkillRuntimeHookContext
+  | SkillCrudHookContext
+  | ValidationHookContext
+  | CompositionHookContext;
+
+/**
+ * Legacy alias for backward compatibility
+ * @deprecated Use SkillRuntimeHookContext instead
+ */
+export type SkillHookContext = SkillRuntimeHookContext;
 
 // =============================================================================
 // Hook Handler Types
@@ -241,6 +315,24 @@ export interface ActivationState {
   sessionActivations: number;
   /** Current session ID */
   currentSessionId?: string;
+  /** Current agent ID */
+  currentAgentId?: string;
+  /** Agent metadata */
+  agentMetadata?: Record<string, unknown>;
   /** Pending extractions */
   pendingExtractions: Trajectory[];
+}
+
+/**
+ * Configuration for starting a session
+ */
+export interface SessionConfig {
+  /** Optional session ID (auto-generated if not provided) */
+  sessionId?: string;
+  /** Agent ID that owns this session */
+  agentId: string;
+  /** Human-readable agent name */
+  agentName?: string;
+  /** Additional agent metadata */
+  agentMetadata?: Record<string, unknown>;
 }

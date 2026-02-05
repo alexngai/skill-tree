@@ -18,6 +18,7 @@ export {
   createSkillBank,
   type SkillBankConfig,
   type SkillBankStats,
+  type SkillQuery,
 } from "./skill-bank.js";
 
 // Types
@@ -113,8 +114,12 @@ export {
   MemoryStorageAdapter,
   FilesystemStorageAdapter,
   SQLiteStorageAdapter,
+  migrateStorage,
   type FilesystemStorageConfig,
   type SQLiteStorageConfig,
+  type MigrationOptions,
+  type MigrationResult,
+  type MigrationProgressItem,
 } from "./storage/index.js";
 
 // Versioning
@@ -137,6 +142,7 @@ export {
   LineageTracker,
   type NewVersionOptions,
   type ForkOptions,
+  type RollbackOptions,
   type LineageTree,
   type VersionDiff,
   type SkillDiffChanges,

@@ -117,7 +117,7 @@ export class ManualExtractor extends BaseExtractor {
     const description =
       options?.description || this.generateDescription(problem, triggerConditions);
 
-    return {
+    const partialSkill: Partial<Skill> = {
       id,
       name,
       version: '1.0.0',
@@ -136,6 +136,11 @@ export class ManualExtractor extends BaseExtractor {
       metrics: this.createInitialMetrics(),
       source: this.createSource(trajectory, 'extracted'),
     };
+
+    // Populate serving metadata for context budgeting and auto-expansion
+    partialSkill.serving = this.computeServingMetadata(partialSkill);
+
+    return partialSkill;
   }
 
   /**

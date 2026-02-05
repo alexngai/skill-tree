@@ -2,7 +2,7 @@
  * Skill extraction module
  */
 
-export { BaseExtractor, type ExtractOptions } from './base.js';
+export { BaseExtractor, type ExtractOptions, computeServingMetadata } from './base.js';
 export { ManualExtractor } from './manual.js';
 export { AutomaticExtractor } from './automatic.js';
 export {

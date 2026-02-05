@@ -10,10 +10,27 @@
 
 import * as path from 'path';
 import * as fs from 'fs';
-import type { Skill, SkillRelationship, SkillTaxonomy } from '../types.js';
+import type { Skill, SkillRelationship, SkillTaxonomy, StorageAdapter } from '../types.js';
 import type { SkillBank } from '../skill-bank.js';
 import { loadConfig, SkillTreeConfig } from '../config/index.js';
 import { convertIndexerSkill, type IndexerSkill } from '../import/converter.js';
+
+/**
+ * Extended storage interface for indexer-specific operations (e.g., SQLite)
+ */
+interface IndexerStorage extends StorageAdapter {
+  addRelationship(
+    sourceId: string, targetId: string, type: string,
+    confidence: number, reasoning?: string
+  ): Promise<void>;
+  getTaxonomyTree(rootPath?: string[]): Promise<unknown[]>;
+  getRelationships?(skillId: string): Promise<unknown[]>;
+}
+
+function hasIndexerSupport(storage: StorageAdapter): storage is IndexerStorage {
+  const s = storage as unknown as Record<string, unknown>;
+  return typeof s.addRelationship === 'function' && typeof s.getTaxonomyTree === 'function';
+}
 
 /**
  * Skill source for scraping
@@ -381,8 +398,8 @@ export class IndexerService {
     // If we have SkillBank integration, use SQLite storage directly
     if (this.skillBank) {
       try {
-        const storage = (this.skillBank as any).storage;
-        if (storage && typeof storage.addRelationship === 'function') {
+        const storage = this.skillBank.getStorage();
+        if (hasIndexerSupport(storage)) {
           const skills = await this.skillBank.listSkills();
           const targetSkills = options?.skillId
             ? skills.filter(s => s.id === options.skillId)
@@ -536,8 +553,8 @@ export class IndexerService {
 
     // If we have SkillBank integration with SQLite storage
     if (this.skillBank) {
-      const storage = (this.skillBank as any).storage;
-      if (storage && typeof storage.getTaxonomyTree === 'function') {
+      const storage = this.skillBank.getStorage();
+      if (hasIndexerSupport(storage)) {
         const nodes = await storage.getTaxonomyTree(rootPath);
         // SQLite storage already returns tree structure with children
         // Convert it to a single root node
@@ -712,16 +729,24 @@ export class IndexerService {
     // If we have SkillBank integration
     if (this.skillBank) {
       const skills = await this.skillBank.listSkills();
-      const storage = (this.skillBank as any).storage;
+      const storage = this.skillBank.getStorage();
 
       let taxonomyNodes = 0;
       let relationships = 0;
       let sources = 0;
 
       if (storage) {
-        if (typeof storage.getTaxonomyTree === 'function') {
+        if (hasIndexerSupport(storage)) {
           const tree = await storage.getTaxonomyTree();
           taxonomyNodes = this.countTaxonomyNodes(tree);
+
+          // Count relationships
+          if (storage.getRelationships) {
+            for (const skill of skills) {
+              const rels = await storage.getRelationships(skill.id);
+              relationships += (rels as unknown[]).length;
+            }
+          }
         }
 
         // Count unique sources
@@ -735,14 +760,6 @@ export class IndexerService {
           }
         }
         sources = sourceSet.size;
-
-        // Count relationships
-        if (typeof storage.getRelationships === 'function') {
-          for (const skill of skills) {
-            const rels = await storage.getRelationships(skill.id);
-            relationships += rels.length;
-          }
-        }
       }
 
       const indexed = skills.filter(s =>

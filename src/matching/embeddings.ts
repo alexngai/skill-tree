@@ -119,6 +119,9 @@ export class OpenAIEmbedding implements EmbeddingProvider {
 
   async embed(text: string): Promise<number[]> {
     const embeddings = await this.embedBatch([text]);
+    if (embeddings.length === 0) {
+      throw new Error('OpenAI API returned no embeddings');
+    }
     return embeddings[0];
   }
 
@@ -171,6 +174,9 @@ export class VoyageEmbedding implements EmbeddingProvider {
 
   async embed(text: string): Promise<number[]> {
     const embeddings = await this.embedBatch([text]);
+    if (embeddings.length === 0) {
+      throw new Error('Voyage API returned no embeddings');
+    }
     return embeddings[0];
   }
 

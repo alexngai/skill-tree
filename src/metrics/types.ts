@@ -20,6 +20,8 @@ export interface UsageEvent {
   executionTimeMs?: number;
   /** Session ID where skill was used */
   sessionId?: string;
+  /** Agent ID that used the skill */
+  agentId?: string;
   /** Additional context */
   context?: Record<string, unknown>;
 }
@@ -40,6 +42,8 @@ export interface FeedbackEvent {
   comment?: string;
   /** Who provided the feedback */
   source?: 'user' | 'automated' | 'system';
+  /** Agent ID that provided the feedback */
+  agentId?: string;
 }
 
 /**
@@ -166,8 +170,34 @@ export interface MetricsStorage {
   getAllUsageEvents(since?: Date): Promise<UsageEvent[]>;
   /** Get all feedback events */
   getAllFeedbackEvents(since?: Date): Promise<FeedbackEvent[]>;
+  /** Get usage events by agent */
+  getUsageEventsByAgent?(agentId: string, since?: Date): Promise<UsageEvent[]>;
+  /** Get feedback events by agent */
+  getFeedbackEventsByAgent?(agentId: string, since?: Date): Promise<FeedbackEvent[]>;
   /** Clear old events (for maintenance) */
   clearOldEvents(before: Date): Promise<number>;
+}
+
+/**
+ * Agent-level metrics snapshot
+ */
+export interface AgentMetricsSnapshot {
+  /** Agent ID */
+  agentId: string;
+  /** Total skills used by this agent */
+  skillsUsed: number;
+  /** Total usage events */
+  totalUsage: number;
+  /** Overall success rate */
+  successRate: number;
+  /** Average feedback score given */
+  avgFeedbackGiven: number;
+  /** Number of feedback responses given */
+  feedbackCount: number;
+  /** Most frequently used skills */
+  topSkills: Array<{ skillId: string; usageCount: number }>;
+  /** When metrics were calculated */
+  calculatedAt: Date;
 }
 
 /**

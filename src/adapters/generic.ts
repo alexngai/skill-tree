@@ -290,8 +290,7 @@ export class GenericAdapter extends BaseSessionAdapter {
         try {
           const value = extractor(msg);
           if (value !== undefined) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (turn as any)[key] = value;
+            turn[key] = value;
           }
         } catch {
           // Skip failed extractors

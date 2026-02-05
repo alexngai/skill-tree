@@ -297,7 +297,7 @@ Respond with a JSON object containing a "candidates" array.`;
     const turns = trajectory.turns.slice(candidate.turnRange[0], candidate.turnRange[1] + 1);
     const example = this.buildExample(turns);
 
-    return {
+    const partialSkill: Partial<Skill> = {
       id,
       name: candidate.name,
       version: '1.0.0',
@@ -319,6 +319,11 @@ Respond with a JSON object containing a "candidates" array.`;
         importedAt: new Date(),
       },
     };
+
+    // Populate serving metadata for context budgeting and auto-expansion
+    partialSkill.serving = this.computeServingMetadata(partialSkill);
+
+    return partialSkill;
   }
 
   /**

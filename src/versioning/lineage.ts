@@ -10,6 +10,7 @@ import type {
   SkillFork,
   StorageAdapter,
 } from '../types.js';
+import { hasForkSupport } from '../types.js';
 import {
   bumpVersion,
   compareVersions,
@@ -29,6 +30,16 @@ export interface NewVersionOptions {
   changelog?: string;
   /** Changes for auto-inferring bump type */
   changes?: VersionChanges;
+}
+
+/**
+ * Options for rolling back a skill
+ */
+export interface RollbackOptions {
+  /** Why the rollback is being performed */
+  reason?: string;
+  /** Custom changelog entry (auto-generated if not provided) */
+  changelog?: string;
 }
 
 /**
@@ -121,7 +132,24 @@ export class LineageTracker {
     await this.storage.saveSkill(forkedSkill);
 
     // Record the fork in the source skill's lineage
-    // (This would need storage adapter support for updating lineage)
+    const fork: SkillFork = {
+      forkedSkillId: options.newId,
+      fromVersion: sourceSkill.version,
+      reason: options.reason,
+      forkedAt: new Date(),
+    };
+
+    if (hasForkSupport(this.storage)) {
+      await this.storage.recordFork(skillId, fork);
+    }
+
+    // Always persist fork reference on the source skill itself
+    // This ensures fork tracking works regardless of storage backend
+    const existingForks = sourceSkill.forks || [];
+    if (!existingForks.includes(options.newId)) {
+      sourceSkill.forks = [...existingForks, options.newId];
+      await this.storage.saveSkill(sourceSkill);
+    }
 
     return forkedSkill;
   }
@@ -234,9 +262,15 @@ export class LineageTracker {
   }
 
   /**
-   * Rollback a skill to a previous version
+   * Rollback a skill to a previous version.
+   * Creates a new version (patch bump) with the content of the target version.
+   * The rollback is recorded in the skill's notes for auditability.
    */
-  async rollback(skillId: string, toVersion: string): Promise<Skill> {
+  async rollback(
+    skillId: string,
+    toVersion: string,
+    options?: RollbackOptions
+  ): Promise<Skill> {
     const targetSkill = await this.storage.getSkill(skillId, toVersion);
     if (!targetSkill) {
       throw new Error(`Version not found: ${skillId}@${toVersion}`);
@@ -249,10 +283,24 @@ export class LineageTracker {
 
     // Create new version that's a copy of the old version
     const newVersion = bumpVersion(currentSkill.version, 'patch');
+
+    // Build rollback changelog entry
+    const rollbackReason = options?.reason || 'No reason specified';
+    const changelogEntry =
+      options?.changelog ||
+      `Rollback from ${currentSkill.version} to ${toVersion}: ${rollbackReason}`;
+
+    // Append rollback note to existing notes for auditability
+    const rollbackNote = `[rollback] ${currentSkill.version} → ${toVersion} (${rollbackReason})`;
+    const notes = targetSkill.notes
+      ? `${targetSkill.notes}\n${rollbackNote}`
+      : rollbackNote;
+
     const rolledBackSkill: Skill = {
       ...targetSkill,
       version: newVersion,
       parentVersion: currentSkill.version,
+      notes,
       updatedAt: new Date(),
     };
 

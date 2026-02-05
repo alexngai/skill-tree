@@ -55,11 +55,13 @@ export class NaiveLearningProvider implements LearningProvider {
 
   private manualExtractor: ManualExtractor;
   private automaticExtractor: AutomaticExtractor;
-  private config: Required<NaiveProviderConfig>;
+  private config: Omit<Required<NaiveProviderConfig>, 'llmProvider'> & {
+    llmProvider: LLMProvider | null;
+  };
 
   constructor(config?: NaiveProviderConfig) {
     this.config = {
-      llmProvider: config?.llmProvider ?? null as unknown as LLMProvider,
+      llmProvider: config?.llmProvider ?? null,
       minConfidence: config?.minConfidence ?? 0.6,
       runQualityGates: config?.runQualityGates ?? true,
       creditStrategy: config?.creditStrategy ?? 'simple',

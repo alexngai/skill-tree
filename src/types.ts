@@ -47,6 +47,8 @@ export interface Skill {
   parentVersion?: string;
   /** Skills this was composed from */
   derivedFrom?: string[];
+  /** Skills forked from this one (source → child tracking) */
+  forks?: string[];
   /** Performance metrics */
   metrics: SkillMetrics;
 
@@ -71,6 +73,10 @@ export interface Skill {
   // Serving layer metadata
   /** Serving-specific configuration for loadout/expansion behavior */
   serving?: SkillServingMetadata;
+
+  // Validation
+  /** Last validation result (stored as summary for space efficiency) */
+  lastValidation?: SkillValidationSummary;
 }
 
 /**
@@ -135,6 +141,26 @@ export interface SkillMetrics {
   feedbackScores: number[];
   /** Average execution time in ms */
   avgExecutionTime?: number;
+  /** Average confidence from matching */
+  averageConfidence?: number;
+}
+
+/**
+ * Compact validation result stored in skill
+ */
+export interface SkillValidationSummary {
+  /** Validation status */
+  status: 'passed' | 'failed' | 'partial' | 'skipped' | 'error';
+  /** Pass rate (0-1) */
+  passRate: number;
+  /** Number of tests passed */
+  passedCount: number;
+  /** Number of tests failed */
+  failedCount: number;
+  /** When validation was run */
+  validatedAt: Date;
+  /** Recommended action */
+  recommendedAction?: 'none' | 'review' | 'update' | 'deprecate' | 'delete';
 }
 
 export interface SkillSource {
@@ -146,6 +172,10 @@ export interface SkillSource {
   sessionId?: string;
   /** Timestamp of import/extraction */
   importedAt: Date;
+  /** Agent that created/extracted this skill */
+  agentId?: string;
+  /** Human-readable agent name */
+  agentName?: string;
 }
 
 /**
@@ -336,6 +366,8 @@ export interface Turn {
   toolResults?: ToolResult[];
   /** Timestamp of this turn */
   timestamp?: Date;
+  /** Extension data from custom extractors */
+  [key: string]: unknown;
 }
 
 export interface ToolCall {
@@ -483,6 +515,125 @@ export interface StorageAdapter {
 
   // Search
   searchSkills(query: string): Promise<Skill[]>;
+
+  // Learning candidate operations (optional - for extended storage)
+  /** Save a learning candidate */
+  saveCandidate?(candidate: LearningCandidateRecord): Promise<void>;
+  /** Get a candidate by ID */
+  getCandidate?(id: string): Promise<LearningCandidateRecord | null>;
+  /** List candidates with optional filtering */
+  listCandidates?(filter?: CandidateFilter): Promise<LearningCandidateRecord[]>;
+  /** Update candidate status */
+  updateCandidateStatus?(
+    id: string,
+    status: 'pending' | 'promoted' | 'rejected',
+    details?: { promotedToSkillId?: string; rejectionReason?: string }
+  ): Promise<boolean>;
+  /** Delete a candidate */
+  deleteCandidate?(id: string): Promise<boolean>;
+
+  // Anti-pattern operations (optional - for extended storage)
+  /** Save anti-patterns for a skill */
+  saveAntiPatterns?(skillId: string, patterns: AntiPatternRecord[]): Promise<void>;
+  /** Get anti-patterns for a skill */
+  getAntiPatterns?(skillId: string): Promise<AntiPatternRecord[]>;
+  /** List all anti-patterns */
+  listAntiPatterns?(): Promise<Array<{ skillId: string; patterns: AntiPatternRecord[] }>>;
+
+  // Taxonomy operations (optional - for indexed skills)
+  /** Place a skill in the taxonomy tree */
+  placeInTaxonomy?(skillId: string, taxonomy: SkillTaxonomy): Promise<void>;
+
+  // Sync operations (optional - for synchronized storage)
+  /** Get sync states for all remotes */
+  getSyncStates?(): Promise<Array<{ remote: string; syncedAt: Date; commitHash?: string }>>;
+  /** Save sync state for a remote */
+  saveSyncState?(state: { remote: string; syncedAt: Date; commitHash?: string }): Promise<void>;
+
+  // Fork tracking (optional - for lineage-aware storage)
+  /** Record a fork relationship on the source skill's lineage */
+  recordFork?(sourceSkillId: string, fork: SkillFork): Promise<void>;
+}
+
+/**
+ * Type guard for storage adapters with taxonomy support
+ */
+export function hasTaxonomySupport(
+  storage: StorageAdapter
+): storage is StorageAdapter & { placeInTaxonomy: NonNullable<StorageAdapter['placeInTaxonomy']> } {
+  return typeof (storage as StorageAdapter).placeInTaxonomy === 'function';
+}
+
+/**
+ * Type guard for storage adapters with sync support
+ */
+export function hasSyncSupport(
+  storage: StorageAdapter
+): storage is StorageAdapter & {
+  getSyncStates: NonNullable<StorageAdapter['getSyncStates']>;
+  saveSyncState: NonNullable<StorageAdapter['saveSyncState']>;
+} {
+  return (
+    typeof (storage as StorageAdapter).getSyncStates === 'function' &&
+    typeof (storage as StorageAdapter).saveSyncState === 'function'
+  );
+}
+
+/**
+ * Type guard for storage adapters with fork tracking support
+ */
+export function hasForkSupport(
+  storage: StorageAdapter
+): storage is StorageAdapter & { recordFork: NonNullable<StorageAdapter['recordFork']> } {
+  return typeof (storage as StorageAdapter).recordFork === 'function';
+}
+
+/**
+ * Learning candidate record for storage
+ */
+export interface LearningCandidateRecord {
+  id: string;
+  kind: 'skill' | 'strategy' | 'pattern' | 'error-fix';
+  name: string;
+  content: unknown; // LearningContent from learning/types.ts
+  confidence: number;
+  source: {
+    trajectoryId: string;
+    provider: string;
+    extractedAt: Date;
+    turnRange?: [number, number];
+  };
+  tags?: string[];
+  reasoning?: string;
+  createdAt: Date;
+  updatedAt: Date;
+  status: 'pending' | 'promoted' | 'rejected';
+  promotedToSkillId?: string;
+  rejectionReason?: string;
+}
+
+/**
+ * Filter for listing candidates
+ */
+export interface CandidateFilter {
+  kind?: ('skill' | 'strategy' | 'pattern' | 'error-fix')[];
+  status?: ('pending' | 'promoted' | 'rejected')[];
+  minConfidence?: number;
+  createdAfter?: Date;
+  createdBefore?: Date;
+}
+
+/**
+ * Anti-pattern record for storage
+ */
+export interface AntiPatternRecord {
+  id: string;
+  pattern: string;
+  description: string;
+  context?: string;
+  severity: 'warning' | 'error';
+  learnedAt: Date;
+  occurrences: number;
 }
 
 export interface SkillFilter {

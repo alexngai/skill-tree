@@ -12,6 +12,7 @@ import type {
   UsageTrend,
   SkillRanking,
   UsageReport,
+  AgentMetricsSnapshot,
 } from './types.js';
 import { DEFAULT_METRICS_CONFIG } from './types.js';
 import { MemoryMetricsStorage } from './storage.js';
@@ -70,6 +71,7 @@ export class MetricsTracker {
     options?: {
       executionTimeMs?: number;
       sessionId?: string;
+      agentId?: string;
       context?: Record<string, unknown>;
     }
   ): Promise<void> {
@@ -80,6 +82,7 @@ export class MetricsTracker {
       success,
       executionTimeMs: options?.executionTimeMs,
       sessionId: options?.sessionId,
+      agentId: options?.agentId,
       context: options?.context,
     };
 
@@ -101,6 +104,7 @@ export class MetricsTracker {
     options?: {
       comment?: string;
       source?: 'user' | 'automated' | 'system';
+      agentId?: string;
     }
   ): Promise<void> {
     // Clamp score to valid range
@@ -113,6 +117,7 @@ export class MetricsTracker {
       score: clampedScore,
       comment: options?.comment,
       source: options?.source || 'user',
+      agentId: options?.agentId,
     };
 
     await this.metricsStorage.saveFeedbackEvent(event);
@@ -503,6 +508,112 @@ export class MetricsTracker {
   async cleanup(daysToKeep: number = 365): Promise<number> {
     const cutoff = new Date(Date.now() - daysToKeep * 24 * 60 * 60 * 1000);
     return this.metricsStorage.clearOldEvents(cutoff);
+  }
+
+  /**
+   * Get metrics snapshot for a specific agent
+   */
+  async getAgentMetrics(agentId: string): Promise<AgentMetricsSnapshot> {
+    const now = new Date();
+
+    // Get all events and filter by agent
+    const allUsage = await this.metricsStorage.getAllUsageEvents();
+    const agentUsage = allUsage.filter((e) => e.agentId === agentId);
+
+    const allFeedback = await this.metricsStorage.getAllFeedbackEvents();
+    const agentFeedback = allFeedback.filter((e) => e.agentId === agentId);
+
+    // Calculate metrics
+    const totalUsage = agentUsage.length;
+    const successfulUsage = agentUsage.filter((e) => e.success).length;
+    const successRate = totalUsage > 0 ? successfulUsage / totalUsage : 0;
+
+    const feedbackScores = agentFeedback.map((f) => f.score);
+    const avgFeedbackGiven = feedbackScores.length > 0
+      ? feedbackScores.reduce((a, b) => a + b, 0) / feedbackScores.length
+      : 0;
+
+    // Calculate unique skills used
+    const skillIds = new Set(agentUsage.map((e) => e.skillId));
+
+    // Calculate top skills
+    const skillUsageCounts = new Map<string, number>();
+    for (const event of agentUsage) {
+      skillUsageCounts.set(event.skillId, (skillUsageCounts.get(event.skillId) || 0) + 1);
+    }
+    const topSkills = Array.from(skillUsageCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([skillId, usageCount]) => ({ skillId, usageCount }));
+
+    return {
+      agentId,
+      skillsUsed: skillIds.size,
+      totalUsage,
+      successRate,
+      avgFeedbackGiven,
+      feedbackCount: agentFeedback.length,
+      topSkills,
+      calculatedAt: now,
+    };
+  }
+
+  /**
+   * Get all agents that have usage data
+   */
+  async listActiveAgents(since?: Date): Promise<string[]> {
+    const allUsage = await this.metricsStorage.getAllUsageEvents(since);
+    const agentIds = new Set<string>();
+    for (const event of allUsage) {
+      if (event.agentId) {
+        agentIds.add(event.agentId);
+      }
+    }
+    return Array.from(agentIds);
+  }
+
+  /**
+   * Get agent rankings by various criteria
+   */
+  async getAgentRankings(
+    criterion: 'usage' | 'success_rate' | 'skill_diversity',
+    limit: number = 10
+  ): Promise<Array<{ agentId: string; rank: number; score: number }>> {
+    const agents = await this.listActiveAgents();
+    const metricsPromises = agents.map((id) => this.getAgentMetrics(id));
+    const allMetrics = await Promise.all(metricsPromises);
+
+    // Sort by criterion
+    const sorted = [...allMetrics].sort((a, b) => {
+      switch (criterion) {
+        case 'usage':
+          return b.totalUsage - a.totalUsage;
+        case 'success_rate':
+          return b.successRate - a.successRate;
+        case 'skill_diversity':
+          return b.skillsUsed - a.skillsUsed;
+        default:
+          return 0;
+      }
+    });
+
+    return sorted.slice(0, limit).map((m, i) => {
+      let score: number;
+      switch (criterion) {
+        case 'usage':
+          score = m.totalUsage;
+          break;
+        case 'success_rate':
+          score = m.successRate * 100;
+          break;
+        case 'skill_diversity':
+          score = m.skillsUsed;
+          break;
+        default:
+          score = 0;
+      }
+      return { agentId: m.agentId, rank: i + 1, score };
+    });
   }
 
   // Private helper methods

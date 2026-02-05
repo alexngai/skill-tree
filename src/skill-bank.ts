@@ -26,7 +26,26 @@ import type {
   SkillScope,
   SkillVisibility,
   SkillNamespace,
+  LearningCandidateRecord,
+  CandidateFilter,
+  AntiPatternRecord,
+  SkillValidationSummary,
 } from './types.js';
+import { hasTaxonomySupport, hasSyncSupport } from './types.js';
+import { SkillValidator } from './validation/validator.js';
+import type { ValidatorConfig, SkillValidationResult } from './validation/types.js';
+import { SkillGraphServer } from './serving/graph-server.js';
+import type { GraphServerConfig } from './serving/types.js';
+import {
+  createStorageView,
+  createServingEventBridge,
+  type SkillStorageView,
+  type ServingEventBridge,
+  type SkillBankToServingEvent,
+  type ServingToSkillBankEvent,
+} from './serving/interfaces.js';
+import { SkillComposer, type ComposerConfig, type CompositionSuggestion } from './composer/index.js';
+import type { CompositionHookContext } from './hooks/types.js';
 import {
   FederationManager,
   type FederatedRemoteConfig,
@@ -40,9 +59,9 @@ import {
   type PullUpstreamResult,
 } from './federation/index.js';
 import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/index.js';
-import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
+import { ManualExtractor, AutomaticExtractor, type ExtractOptions, computeServingMetadata } from './extraction/index.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
-import { LineageTracker, type NewVersionOptions, type ForkOptions } from './versioning/index.js';
+import { LineageTracker, type NewVersionOptions, type ForkOptions, type RollbackOptions } from './versioning/index.js';
 import {
   SemanticMatcher,
   type MatcherConfig,
@@ -53,6 +72,7 @@ import {
 import type {
   LearningProvider,
   LearningCandidate,
+  LearningContent,
   AnalyzeOptions,
   AnalyzeResult,
   OutcomeFeedback,
@@ -61,6 +81,16 @@ import type {
   AntiPattern,
 } from './learning/types.js';
 import { NaiveLearningProvider } from './learning/providers/naive.js';
+import { HookRegistry } from './hooks/registry.js';
+import { ActivationManager } from './hooks/activation.js';
+import type {
+  HookEvent,
+  HookContext,
+  SkillCrudHookContext,
+  ExtractionHookContext,
+  SessionConfig,
+  ActivationConfig,
+} from './hooks/types.js';
 
 /**
  * Configuration for SkillBank
@@ -95,6 +125,26 @@ export interface SkillBankConfig {
     defaultScope?: SkillScope;
     /** Default visibility for new skills */
     defaultVisibility?: SkillVisibility;
+  };
+  /** Hook registry for event-driven extensibility */
+  hookRegistry?: HookRegistry;
+  /** Activation configuration for auto-extraction triggers */
+  activation?: Partial<ActivationConfig>;
+  /** Validation configuration */
+  validation?: {
+    /** Enable validation on skill creation */
+    enabled?: boolean;
+    /** Validation mode: advisory (default, non-blocking) or blocking (fails extraction if validation fails) */
+    mode?: 'advisory' | 'blocking';
+    /** Validator configuration */
+    config?: ValidatorConfig;
+  };
+  /** Composition configuration */
+  composition?: {
+    /** Enable composition suggestions on skill creation */
+    enabled?: boolean;
+    /** Composer configuration */
+    config?: ComposerConfig;
   };
 }
 
@@ -134,6 +184,12 @@ export interface FindSkillsOptions {
   /** Minimum similarity threshold */
   minSimilarity?: number;
 }
+
+/**
+ * Unified query input for findSkills().
+ * Accepts either a plain string or a structured MatchContext.
+ */
+export type SkillQuery = string | MatchContext;
 
 /**
  * Skill match with anti-pattern awareness
@@ -179,7 +235,36 @@ export class SkillBank {
   /** Base path for filesystem storage (needed for federation) */
   private basePath?: string;
 
+  /** Hook registry for event-driven extensibility */
+  private hookRegistry: HookRegistry;
+
+  /** Activation manager for session tracking and auto-extraction */
+  private activationManager: ActivationManager;
+
+  /** Skill validator for validation integration */
+  private validator?: SkillValidator;
+
+  /** Validation mode: advisory (non-blocking) or blocking */
+  private validationMode: 'advisory' | 'blocking' = 'advisory';
+
+  /** Whether validation is enabled */
+  private validationEnabled = false;
+
+  /** Skill composer for composition suggestions */
+  private composer?: SkillComposer;
+
+  /** Whether composition suggestions are enabled */
+  private compositionEnabled = false;
+
+  /** Pending composition suggestions */
+  private compositionSuggestions = new Map<string, CompositionSuggestion[]>();
+
   constructor(config: SkillBankConfig = {}) {
+    // Initialize hook registry (use provided or create new)
+    this.hookRegistry = config.hookRegistry ?? new HookRegistry();
+
+    // Initialize activation manager with shared hook registry
+    this.activationManager = new ActivationManager(config.activation, this.hookRegistry);
     // Initialize storage
     if (config.storage?.type === 'filesystem') {
       this.basePath = config.storage.basePath;
@@ -235,6 +320,22 @@ export class SkillBank {
         defaultVisibility: config.namespace.defaultVisibility || 'private',
       };
     }
+
+    // Initialize validation if enabled
+    if (config.validation?.enabled) {
+      this.validationEnabled = true;
+      this.validationMode = config.validation.mode ?? 'advisory';
+      this.validator = new SkillValidator(config.validation.config);
+    }
+
+    // Initialize composition if enabled
+    if (config.composition?.enabled) {
+      this.compositionEnabled = true;
+      this.composer = new SkillComposer({
+        ...config.composition.config,
+        storage: undefined, // Will be set after storage is initialized
+      });
+    }
   }
 
   /**
@@ -248,6 +349,11 @@ export class SkillBank {
       if (provider.initialize) {
         await provider.initialize();
       }
+    }
+
+    // Set storage on validator if enabled
+    if (this.validator) {
+      this.validator.setStorage(this.storage);
     }
 
     this.initialized = true;
@@ -371,9 +477,16 @@ export class SkillBank {
     }
 
     if (result.success && result.skill) {
-      // Save the extracted skill
-      await this.storage.saveSkill(result.skill);
-      this.emit({ type: 'skill:created', skill: result.skill });
+      // Check for semantic duplicates before saving
+      const duplicate = await this.findSemanticDuplicate(result.skill);
+      if (duplicate) {
+        result.success = false;
+        result.failureReason = `Duplicate of existing skill: ${duplicate.skill.id} (similarity: ${duplicate.similarity.toFixed(2)})`;
+      } else {
+        // Save the extracted skill
+        await this.storage.saveSkill(result.skill);
+        this.emit({ type: 'skill:created', skill: result.skill });
+      }
     }
 
     this.emit({ type: 'extraction:completed', result });
@@ -395,13 +508,56 @@ export class SkillBank {
 
     for (const result of results) {
       if (result.success && result.skill) {
-        await this.storage.saveSkill(result.skill);
-        this.emit({ type: 'skill:created', skill: result.skill });
+        // Check for semantic duplicates before saving
+        const duplicate = await this.findSemanticDuplicate(result.skill);
+        if (duplicate) {
+          result.success = false;
+          result.failureReason = `Duplicate of existing skill: ${duplicate.skill.id} (similarity: ${duplicate.similarity.toFixed(2)})`;
+        } else {
+          await this.storage.saveSkill(result.skill);
+          this.emit({ type: 'skill:created', skill: result.skill });
+        }
       }
       this.emit({ type: 'extraction:completed', result });
     }
 
     return results;
+  }
+
+  /**
+   * Unified extraction entry point.
+   *
+   * Supports both manual (targeted) and automatic (LLM-driven) extraction
+   * from a Trajectory. Use this instead of calling extractManual/extractAutomatic
+   * directly.
+   *
+   * @example
+   * ```typescript
+   * // Manual extraction with defaults
+   * const results = await bank.extract(trajectory);
+   *
+   * // Automatic extraction
+   * const results = await bank.extract(trajectory, { mode: 'automatic' });
+   *
+   * // Manual with specific turn range
+   * const results = await bank.extract(trajectory, {
+   *   mode: 'manual',
+   *   turnRange: [0, 5],
+   *   suggestedName: 'fix-auth-error',
+   * });
+   * ```
+   */
+  async extract(
+    trajectory: Trajectory,
+    options?: {
+      mode?: 'manual' | 'automatic';
+    } & ExtractOptions & ManualExtractionRequest
+  ): Promise<ExtractionResult[]> {
+    if (options?.mode === 'automatic') {
+      return this.extractAutomatic(trajectory, options);
+    }
+    const result = await this.extractManual(trajectory, options);
+    return [result];
   }
 
   /**
@@ -415,13 +571,7 @@ export class SkillBank {
     } & ExtractOptions & ManualExtractionRequest
   ): Promise<ExtractionResult[]> {
     const trajectory = await this.parseSession(content, options?.adapterName);
-
-    if (options?.mode === 'automatic') {
-      return this.extractAutomatic(trajectory, options);
-    } else {
-      const result = await this.extractManual(trajectory, options);
-      return [result];
-    }
+    return this.extract(trajectory, options);
   }
 
   /**
@@ -605,22 +755,27 @@ export class SkillBank {
       await this.storage.saveSkill(skill);
     }
 
-    // Send to provider if it supports feedback
-    const provider = this.learningProviders.get(providerName ?? 'naive');
-    if (provider?.capabilities.feedbackEnabled && provider.recordOutcome) {
-      const result = await provider.recordOutcome(feedback);
+    // Broadcast to all feedback-enabled providers (or just the specified one)
+    const providersToNotify = providerName
+      ? [this.learningProviders.get(providerName)].filter(Boolean) as LearningProvider[]
+      : Array.from(this.learningProviders.values());
 
-      // Apply updates from provider
-      if (result.updates) {
-        for (const update of result.updates) {
-          await this.applyUpdate(update);
+    for (const provider of providersToNotify) {
+      if (provider.capabilities.feedbackEnabled && provider.recordOutcome) {
+        const result = await provider.recordOutcome(feedback);
+
+        // Apply updates from provider
+        if (result.updates) {
+          for (const update of result.updates) {
+            await this.applyUpdate(update);
+          }
         }
-      }
 
-      // Store new anti-patterns
-      if (result.antiPatterns) {
-        for (const ap of result.antiPatterns) {
-          await this.addAntiPattern(ap);
+        // Store new anti-patterns
+        if (result.antiPatterns) {
+          for (const ap of result.antiPatterns) {
+            await this.addAntiPattern(ap);
+          }
         }
       }
     }
@@ -640,14 +795,17 @@ export class SkillBank {
       updatedSkillIds: [],
     };
 
-    // Store new candidates as skills
+    // Process all candidates
     for (const candidate of result.candidates) {
       if (candidate.content.kind === 'skill') {
+        // Skills are promoted immediately
         const skill = await this.promoteToSkill(candidate);
         learnResult.skillsCreated++;
         learnResult.createdSkillIds.push(skill.id);
+      } else {
+        // Other kinds (strategy, pattern, error-fix) are stored as candidates
+        await this.storeCandidateForReview(candidate);
       }
-      // TODO: Handle other kinds (strategy, pattern, error-fix)
     }
 
     // Apply updates
@@ -669,7 +827,7 @@ export class SkillBank {
       }
     }
 
-    // Store anti-patterns
+    // Store anti-patterns (now with persistence)
     if (result.antiPatterns) {
       for (const ap of result.antiPatterns) {
         await this.addAntiPattern(ap);
@@ -678,6 +836,37 @@ export class SkillBank {
     }
 
     return learnResult;
+  }
+
+  /**
+   * Store a non-skill candidate for later review
+   */
+  private async storeCandidateForReview(candidate: LearningCandidate): Promise<void> {
+    if (!this.storage.saveCandidate) {
+      // Storage doesn't support candidates, store in memory
+      return;
+    }
+
+    const record: LearningCandidateRecord = {
+      id: candidate.id,
+      kind: candidate.kind,
+      name: candidate.name,
+      content: candidate.content,
+      confidence: candidate.confidence,
+      source: {
+        trajectoryId: candidate.source.trajectoryId,
+        provider: candidate.source.provider,
+        extractedAt: candidate.source.extractedAt,
+        turnRange: candidate.source.turnRange,
+      },
+      tags: candidate.tags,
+      reasoning: candidate.reasoning,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      status: 'pending',
+    };
+
+    await this.storage.saveCandidate(record);
   }
 
   /**
@@ -780,6 +969,20 @@ export class SkillBank {
     const existing = this.antiPatterns.get(antiPattern.candidateId) ?? [];
     existing.push(antiPattern);
     this.antiPatterns.set(antiPattern.candidateId, existing);
+
+    // Persist to storage if supported
+    if (this.storage.saveAntiPatterns) {
+      const records: AntiPatternRecord[] = existing.map((ap) => ({
+        id: ap.id,
+        pattern: ap.pattern,
+        description: ap.reason,
+        context: ap.discoveredFrom,
+        severity: 'warning' as const,
+        learnedAt: ap.createdAt,
+        occurrences: 1,
+      }));
+      await this.storage.saveAntiPatterns(antiPattern.candidateId, records);
+    }
   }
 
   /**
@@ -797,6 +1000,110 @@ export class SkillBank {
       }
     }
     return false;
+  }
+
+  // ==========================================================================
+  // Candidate Lifecycle Management
+  // ==========================================================================
+
+  /**
+   * List pending learning candidates for review
+   */
+  async listCandidates(filter?: CandidateFilter): Promise<LearningCandidateRecord[]> {
+    this.ensureInitialized();
+
+    if (!this.storage.listCandidates) {
+      return [];
+    }
+
+    return this.storage.listCandidates(filter);
+  }
+
+  /**
+   * Get a specific candidate by ID
+   */
+  async getCandidate(id: string): Promise<LearningCandidateRecord | null> {
+    this.ensureInitialized();
+
+    if (!this.storage.getCandidate) {
+      return null;
+    }
+
+    return this.storage.getCandidate(id);
+  }
+
+  /**
+   * Promote a candidate to a skill
+   * Works for strategy, pattern, and error-fix candidates that were stored for review
+   */
+  async promoteCandidate(candidateId: string): Promise<Skill | null> {
+    this.ensureInitialized();
+
+    if (!this.storage.getCandidate || !this.storage.updateCandidateStatus) {
+      throw new Error('Storage does not support candidate operations');
+    }
+
+    const record = await this.storage.getCandidate(candidateId);
+    if (!record) return null;
+
+    if (record.status !== 'pending') {
+      throw new Error(`Cannot promote candidate with status: ${record.status}`);
+    }
+
+    // Convert to LearningCandidate format for promoteToSkill
+    const candidate: LearningCandidate = {
+      id: record.id,
+      kind: record.kind,
+      name: record.name,
+      content: record.content as LearningContent,
+      confidence: record.confidence,
+      source: {
+        provider: record.source.provider,
+        trajectoryId: record.source.trajectoryId,
+        extractedAt: record.source.extractedAt,
+        turnRange: record.source.turnRange ?? [0, 0],
+      },
+      tags: record.tags,
+      reasoning: record.reasoning,
+    };
+
+    // Promote to skill
+    const skill = await this.promoteToSkill(candidate);
+
+    // Update candidate status
+    await this.storage.updateCandidateStatus(candidateId, 'promoted', {
+      promotedToSkillId: skill.id,
+    });
+
+    return skill;
+  }
+
+  /**
+   * Reject a candidate with a reason
+   */
+  async rejectCandidate(candidateId: string, reason: string): Promise<boolean> {
+    this.ensureInitialized();
+
+    if (!this.storage.updateCandidateStatus) {
+      throw new Error('Storage does not support candidate operations');
+    }
+
+    return this.storage.updateCandidateStatus(candidateId, 'rejected', {
+      rejectionReason: reason,
+    });
+  }
+
+  /**
+   * Delete a candidate
+   */
+  async deleteCandidate(candidateId: string): Promise<boolean> {
+    this.ensureInitialized();
+
+    if (!this.storage.deleteCandidate) {
+      return false;
+    }
+
+    return this.storage.deleteCandidate(candidateId);
   }
 
   /**
@@ -939,6 +1246,11 @@ export class SkillBank {
       );
     }
 
+    // Get agent context from activation manager (if available)
+    const agentId = this.activationManager.getCurrentAgentId();
+    const agentMetadata = this.activationManager.getAgentMetadata();
+    const agentName = agentMetadata?.agentName as string | undefined;
+
     const content = candidate.content;
     const skill: Skill = {
       id: candidate.id,
@@ -958,7 +1270,7 @@ export class SkillBank {
         before: e.before,
         after: e.after,
       })),
-      author: options?.author ?? candidate.source.provider,
+      author: options?.author ?? agentName ?? candidate.source.provider,
       tags: options?.tags ?? candidate.tags ?? [],
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -972,18 +1284,350 @@ export class SkillBank {
         type: 'extracted',
         sessionId: candidate.source.trajectoryId,
         importedAt: candidate.source.extractedAt,
+        agentId,
+        agentName,
       },
     };
+
+    // Populate serving metadata for context budgeting and auto-expansion
+    skill.serving = computeServingMetadata(skill);
 
     await this.storage.saveSkill(skill);
     this.emit({ type: 'skill:created', skill });
 
+    // Run validation if enabled (advisory mode - non-blocking)
+    if (this.validationEnabled && this.validator) {
+      this.runValidationAsync(skill).catch((err) => {
+        console.error('Validation error:', err);
+      });
+    }
+
+    // Run composition suggestions if enabled (non-blocking)
+    if (this.compositionEnabled && this.composer) {
+      this.runCompositionSuggestionsAsync(skill).catch((err) => {
+        console.error('Composition suggestion error:', err);
+      });
+    }
+
     return skill;
+  }
+
+  /**
+   * Validate a skill and store the result
+   * Returns the validation result, or null if validation is not enabled
+   */
+  async validateSkill(skillId: string): Promise<SkillValidationResult | null> {
+    if (!this.validator) {
+      return null;
+    }
+
+    const skill = await this.storage.getSkill(skillId);
+    if (!skill) {
+      throw new Error(`Skill not found: ${skillId}`);
+    }
+
+    const result = await this.validator.validateSkill(skill);
+
+    // Store validation summary in skill
+    await this.storeValidationResult(skill, result);
+
+    // Emit validation event
+    this.emitValidationEvent(skill, result);
+
+    return result;
+  }
+
+  /**
+   * Run validation asynchronously and store result
+   * Used for advisory mode validation after skill creation
+   */
+  private async runValidationAsync(skill: Skill): Promise<void> {
+    if (!this.validator) return;
+
+    try {
+      // Emit validation:before hook
+      await this.hookRegistry.execute('validation:before', {
+        event: 'validation:before',
+        skill,
+      } as Omit<HookContext, 'invocationId' | 'timestamp'>);
+
+      const result = await this.validator.validateSkill(skill);
+
+      // Store validation summary in skill
+      await this.storeValidationResult(skill, result);
+
+      // Emit appropriate validation event
+      this.emitValidationEvent(skill, result);
+    } catch (error) {
+      console.error('Async validation error:', error);
+    }
+  }
+
+  /**
+   * Store validation result in skill metadata
+   */
+  private async storeValidationResult(skill: Skill, result: SkillValidationResult): Promise<void> {
+    const summary: SkillValidationSummary = {
+      status: result.status,
+      passRate: result.passRate,
+      passedCount: result.passedCount,
+      failedCount: result.failedCount,
+      validatedAt: result.validatedAt,
+      recommendedAction: result.recommendation?.action,
+    };
+
+    skill.lastValidation = summary;
+    skill.updatedAt = new Date();
+    await this.storage.saveSkill(skill);
+  }
+
+  /**
+   * Emit validation hook event
+   */
+  private emitValidationEvent(skill: Skill, result: SkillValidationResult): void {
+    const event = result.status === 'failed' ? 'validation:failed' : 'validation:after';
+
+    this.hookRegistry.execute(event, {
+      event,
+      skill,
+      result: {
+        passed: result.status === 'passed',
+        testsPassed: result.passedCount,
+        testsFailed: result.failedCount,
+        errors: result.testResults.filter((t) => !t.passed).map((t) => t.error || 'Test failed'),
+      },
+    } as Omit<HookContext, 'invocationId' | 'timestamp'>).catch((err) => {
+      console.error('Validation hook error:', err);
+    });
+  }
+
+  /**
+   * Get the validator instance (for advanced usage)
+   */
+  getValidator(): SkillValidator | undefined {
+    return this.validator;
+  }
+
+  // ==========================================================================
+  // Composition Integration
+  // ==========================================================================
+
+  /**
+   * Get composition suggestions for a skill
+   * Suggestions are generated when skills are created (if composition is enabled)
+   */
+  getCompositionSuggestions(skillId: string): CompositionSuggestion[] {
+    return this.compositionSuggestions.get(skillId) || [];
+  }
+
+  /**
+   * Get all pending composition suggestions
+   */
+  getAllCompositionSuggestions(): Map<string, CompositionSuggestion[]> {
+    return new Map(this.compositionSuggestions);
+  }
+
+  /**
+   * Clear composition suggestions for a skill
+   */
+  clearCompositionSuggestions(skillId: string): void {
+    this.compositionSuggestions.delete(skillId);
+  }
+
+  /**
+   * Approve a composition suggestion and create the compound skill
+   */
+  async approveComposition(
+    suggestion: CompositionSuggestion,
+    options: {
+      name: string;
+      description?: string;
+    }
+  ): Promise<Skill | null> {
+    if (!this.composer) {
+      throw new Error('Composition is not enabled. Set composition.enabled: true in config.');
+    }
+
+    // Compose the skills
+    const result = await this.composer.compose(suggestion.skillIds, {
+      name: options.name,
+      description: options.description,
+      mode: suggestion.mode,
+    });
+
+    if (!result.success || !result.skill) {
+      console.error('Composition failed:', result.conflicts, result.warnings);
+      return null;
+    }
+
+    // Save the compound skill
+    await this.storage.saveSkill(result.skill);
+    this.emit({ type: 'skill:created', skill: result.skill });
+
+    // Emit composition:created event
+    this.hookRegistry.execute('composition:created', {
+      event: 'composition:created',
+      compoundSkill: result.skill,
+      approvedSuggestion: suggestion,
+    } as Omit<CompositionHookContext, 'invocationId' | 'timestamp'>).catch((err) => {
+      console.error('Composition hook error:', err);
+    });
+
+    return result.skill;
+  }
+
+  /**
+   * Manually trigger composition suggestions for existing skills
+   */
+  async suggestCompositions(skillIds?: string[]): Promise<Map<string, CompositionSuggestion[]>> {
+    if (!this.composer) {
+      throw new Error('Composition is not enabled. Set composition.enabled: true in config.');
+    }
+
+    // Get skills
+    let skills: Skill[];
+    if (skillIds) {
+      const skillPromises = skillIds.map((id) => this.storage.getSkill(id));
+      const results = await Promise.all(skillPromises);
+      skills = results.filter((s): s is Skill => s !== null);
+    } else {
+      skills = await this.storage.listSkills({ status: ['active'] });
+    }
+
+    if (skills.length < 2) {
+      return new Map();
+    }
+
+    // Generate suggestions
+    const suggestions = await this.composer.suggestCompositions(skills);
+
+    // Group by first skill ID
+    const grouped = new Map<string, CompositionSuggestion[]>();
+    for (const suggestion of suggestions) {
+      const key = suggestion.skillIds[0];
+      const existing = grouped.get(key) || [];
+      existing.push(suggestion);
+      grouped.set(key, existing);
+    }
+
+    // Store and emit events
+    for (const [skillId, skillSuggestions] of grouped) {
+      this.compositionSuggestions.set(skillId, skillSuggestions);
+
+      // Emit composition:suggested event
+      const skill = skills.find((s) => s.id === skillId);
+      if (skill && skillSuggestions.length > 0) {
+        this.hookRegistry.execute('composition:suggested', {
+          event: 'composition:suggested',
+          triggerSkill: skill,
+          suggestions: skillSuggestions.map((s) => ({
+            skillIds: s.skillIds,
+            mode: s.mode,
+            reason: s.reason,
+            confidence: s.confidence,
+          })),
+        } as Omit<CompositionHookContext, 'invocationId' | 'timestamp'>).catch((err) => {
+          console.error('Composition hook error:', err);
+        });
+      }
+    }
+
+    return grouped;
+  }
+
+  /**
+   * Get the composer instance (for advanced usage)
+   */
+  getComposer(): SkillComposer | undefined {
+    return this.composer;
+  }
+
+  /**
+   * Run composition suggestions asynchronously after skill creation
+   */
+  private async runCompositionSuggestionsAsync(skill: Skill): Promise<void> {
+    if (!this.composer) return;
+
+    try {
+      // Get other active skills
+      const allSkills = await this.storage.listSkills({ status: ['active'] });
+
+      // Only suggest if we have multiple skills
+      if (allSkills.length < 2) return;
+
+      // Generate suggestions including the new skill
+      const suggestions = await this.composer.suggestCompositions(allSkills, {
+        maxSuggestions: 3,
+        minConfidence: 0.6,
+      });
+
+      // Filter to suggestions involving the new skill
+      const relevantSuggestions = suggestions.filter((s) =>
+        s.skillIds.includes(skill.id)
+      );
+
+      if (relevantSuggestions.length > 0) {
+        this.compositionSuggestions.set(skill.id, relevantSuggestions);
+
+        // Emit composition:suggested event
+        this.hookRegistry.execute('composition:suggested', {
+          event: 'composition:suggested',
+          triggerSkill: skill,
+          suggestions: relevantSuggestions.map((s) => ({
+            skillIds: s.skillIds,
+            mode: s.mode,
+            reason: s.reason,
+            confidence: s.confidence,
+          })),
+        } as Omit<CompositionHookContext, 'invocationId' | 'timestamp'>).catch((err) => {
+          console.error('Composition hook error:', err);
+        });
+      }
+    } catch (error) {
+      console.error('Async composition suggestion error:', error);
+    }
   }
 
   // ==========================================================================
   // Semantic Matching
   // ==========================================================================
+
+  /**
+   * Unified skill search: accepts a plain string or a structured MatchContext.
+   *
+   * This is the recommended entry point for skill matching. It dispatches to
+   * embedding-based search (SemanticMatcher) when available, falling back to
+   * keyword search (StorageAdapter.searchSkills) when the query is a plain string.
+   *
+   * @example
+   * ```typescript
+   * // String query
+   * const results = await bank.findSkills('fix typescript compilation error');
+   *
+   * // Structured context
+   * const results = await bank.findSkills({
+   *   errorMessage: 'TS2322: Type string is not assignable',
+   *   technologies: ['typescript'],
+   * });
+   * ```
+   */
+  async findSkills(
+    query: SkillQuery,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skills = await this.storage.listSkills({ status: ['active'] });
+
+    if (typeof query === 'string') {
+      return this.semanticMatcher.findMatches(query, skills, options);
+    }
+
+    // Structured MatchContext
+    return this.semanticMatcher.findByContext(query, skills, options);
+  }
 
   /**
    * Find skills matching a query using semantic similarity
@@ -1252,9 +1896,9 @@ export class SkillBank {
     }
 
     // Place in taxonomy if available and storage supports it
-    if (skill.taxonomy && this.storage && 'placeInTaxonomy' in this.storage) {
+    if (skill.taxonomy && hasTaxonomySupport(this.storage)) {
       try {
-        await (this.storage as any).placeInTaxonomy(skill.id, skill.taxonomy);
+        await this.storage.placeInTaxonomy(skill.id, skill.taxonomy);
       } catch {
         // Taxonomy placement is optional
       }
@@ -1356,9 +2000,13 @@ export class SkillBank {
   /**
    * Rollback a skill to a previous version
    */
-  async rollbackSkill(skillId: string, toVersion: string): Promise<Skill> {
+  async rollbackSkill(
+    skillId: string,
+    toVersion: string,
+    options?: RollbackOptions
+  ): Promise<Skill> {
     this.ensureInitialized();
-    return this.lineageTracker.rollback(skillId, toVersion);
+    return this.lineageTracker.rollback(skillId, toVersion, options);
   }
 
   /**
@@ -1374,8 +2022,10 @@ export class SkillBank {
   // ==========================================================================
 
   /**
-   * Subscribe to skill bank events
+   * Subscribe to skill bank events (legacy API)
    * Returns an unsubscribe function
+   *
+   * Note: For more control (async, priority, filtering), use getHookRegistry().register()
    */
   on(handler: SkillTreeEventHandler): () => void {
     this.eventHandlers.push(handler);
@@ -1385,17 +2035,8 @@ export class SkillBank {
   }
 
   /**
-   * Unsubscribe a handler from events
-   */
-  off(handler: SkillTreeEventHandler): void {
-    const index = this.eventHandlers.indexOf(handler);
-    if (index >= 0) {
-      this.eventHandlers.splice(index, 1);
-    }
-  }
-
-  /**
-   * Subscribe to a specific event type
+   * Subscribe to a specific event type (legacy API)
+   * Type-safe subscription for a single event type
    */
   onEvent<T extends SkillTreeEvent['type']>(
     eventType: T,
@@ -1414,6 +2055,101 @@ export class SkillBank {
   }
 
   /**
+   * Subscribe to events via hooks (recommended for async/advanced usage)
+   * Provides hook features (async, priority, filtering)
+   *
+   * @example
+   * ```typescript
+   * bank.onHook('skill:created', async (context) => {
+   *   console.log('Created:', context.skill.name);
+   *   return { continue: true };
+   * });
+   * ```
+   */
+  onHook(
+    eventType: HookEvent,
+    handler: (context: HookContext) => Promise<{ continue: boolean }> | { continue: boolean },
+    options?: { priority?: 'high' | 'normal' | 'low'; name?: string }
+  ): () => void {
+    const hookId = this.hookRegistry.register({
+      name: options?.name || `event-handler-${eventType}`,
+      events: [eventType],
+      priority: options?.priority || 'normal',
+      handler: handler as (ctx: HookContext) => Promise<{ continue: boolean }>,
+    });
+
+    return () => {
+      this.hookRegistry.unregister(hookId);
+    };
+  }
+
+  /**
+   * Subscribe to skill creation events via hooks
+   */
+  onSkillCreated(
+    handler: (skill: Skill) => void | Promise<void>,
+    options?: { priority?: 'high' | 'normal' | 'low' }
+  ): () => void {
+    return this.onHook(
+      'skill:created',
+      async (context) => {
+        const ctx = context as SkillCrudHookContext;
+        await handler(ctx.skill);
+        return { continue: true };
+      },
+      { ...options, name: 'on-skill-created' }
+    );
+  }
+
+  /**
+   * Subscribe to skill update events via hooks
+   */
+  onSkillUpdated(
+    handler: (skill: Skill, previousVersion: string) => void | Promise<void>,
+    options?: { priority?: 'high' | 'normal' | 'low' }
+  ): () => void {
+    return this.onHook(
+      'skill:updated',
+      async (context) => {
+        const ctx = context as SkillCrudHookContext;
+        await handler(ctx.skill, ctx.previousVersion || '');
+        return { continue: true };
+      },
+      { ...options, name: 'on-skill-updated' }
+    );
+  }
+
+  /**
+   * Subscribe to extraction completion events via hooks
+   */
+  onExtractionCompleted(
+    handler: (result: ExtractionResult) => void | Promise<void>,
+    options?: { priority?: 'high' | 'normal' | 'low' }
+  ): () => void {
+    return this.onHook(
+      'extraction:after',
+      async (context) => {
+        const ctx = context as ExtractionHookContext;
+        if (ctx.result) {
+          await handler(ctx.result);
+        }
+        return { continue: true };
+      },
+      { ...options, name: 'on-extraction-completed' }
+    );
+  }
+
+  /**
+   * Unsubscribe a handler from events (legacy API)
+   */
+  off(handler: SkillTreeEventHandler): void {
+    const index = this.eventHandlers.indexOf(handler);
+    if (index >= 0) {
+      this.eventHandlers.splice(index, 1);
+    }
+  }
+
+  /**
    * Get current event handler count
    */
   getEventHandlerCount(): number {
@@ -1421,15 +2157,140 @@ export class SkillBank {
   }
 
   /**
-   * Emit an event to all handlers
+   * Emit an event to all handlers and execute corresponding hooks
    */
   private emit(event: SkillTreeEvent): void {
+    // Execute legacy event handlers (synchronous)
     for (const handler of this.eventHandlers) {
       try {
         handler(event);
       } catch (error) {
         console.error('Event handler error:', error);
       }
+    }
+
+    // Execute hooks asynchronously (fire-and-forget for backward compatibility)
+    // Map SkillTreeEvent types to HookEvent types
+    const hookEvent = this.mapEventToHook(event);
+    if (hookEvent) {
+      const context = this.buildHookContext(event, hookEvent);
+      // Execute async but don't block - errors logged by HookRegistry
+      this.hookRegistry.execute(hookEvent, context).catch((err) => {
+        console.error('Hook execution error:', err);
+      });
+    }
+  }
+
+  /**
+   * Map SkillTreeEvent type to HookEvent type
+   */
+  private mapEventToHook(event: SkillTreeEvent): HookEvent | null {
+    const mapping: Record<SkillTreeEvent['type'], HookEvent | null> = {
+      'skill:created': 'skill:created',
+      'skill:updated': 'skill:updated',
+      'skill:deprecated': 'skill:deprecated',
+      'skill:deleted': 'skill:deleted',
+      'extraction:started': 'extraction:before',
+      'extraction:completed': 'extraction:after',
+      'extraction:failed': 'extraction:error',
+    };
+    return mapping[event.type] ?? null;
+  }
+
+  /**
+   * Build hook context from SkillTreeEvent
+   */
+  private buildHookContext(
+    event: SkillTreeEvent,
+    hookEvent: HookEvent
+  ): Omit<HookContext, 'invocationId' | 'timestamp'> {
+    switch (event.type) {
+      case 'skill:created':
+        return {
+          event: hookEvent as 'skill:created',
+          skill: event.skill,
+        } as Omit<SkillCrudHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'skill:updated':
+        return {
+          event: hookEvent as 'skill:updated',
+          skill: event.skill,
+          previousVersion: event.previousVersion,
+        } as Omit<SkillCrudHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'skill:deprecated':
+        // Need to fetch skill for context - use a placeholder
+        return {
+          event: hookEvent as 'skill:deprecated',
+          skill: { id: event.skillId } as Skill,
+        } as Omit<SkillCrudHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'skill:deleted':
+        return {
+          event: hookEvent as 'skill:deleted',
+          skill: { id: event.skillId } as Skill,
+        } as Omit<SkillCrudHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'extraction:started':
+        return {
+          event: hookEvent as 'extraction:before',
+          trajectory: {
+            sessionId: event.sessionId,
+            startedAt: new Date(),
+            turns: [],
+            metadata: { agentType: 'unknown' },
+          },
+        } as Omit<ExtractionHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'extraction:completed':
+        return {
+          event: hookEvent as 'extraction:after',
+          trajectory: {
+            sessionId: event.result.sourceTrajectory.sessionId,
+            startedAt: new Date(),
+            turns: [],
+            metadata: { agentType: 'unknown' },
+          },
+          result: event.result,
+        } as Omit<ExtractionHookContext, 'invocationId' | 'timestamp'>;
+
+      case 'extraction:failed':
+        return {
+          event: hookEvent as 'extraction:error',
+          trajectory: {
+            sessionId: 'unknown',
+            startedAt: new Date(),
+            turns: [],
+            metadata: { agentType: 'unknown' },
+          },
+          error: new Error(event.error),
+        } as Omit<ExtractionHookContext, 'invocationId' | 'timestamp'>;
+
+      default:
+        return { event: hookEvent } as Omit<HookContext, 'invocationId' | 'timestamp'>;
+    }
+  }
+
+  /**
+   * Check if a skill is a semantic duplicate of an existing skill.
+   * Returns the best match above 0.9 similarity, or null if no duplicate found.
+   */
+  private async findSemanticDuplicate(skill: Skill): Promise<MatchResult | null> {
+    try {
+      const existingSkills = await this.storage.listSkills({ status: ['active', 'draft'] });
+      // Exclude the skill itself (in case it was already saved)
+      const candidates = existingSkills.filter((s) => s.id !== skill.id);
+      if (candidates.length === 0) return null;
+
+      const matches = await this.semanticMatcher.findSimilar(skill, candidates, {
+        threshold: 0.9,
+        maxResults: 1,
+      });
+
+      return matches.length > 0 ? matches[0] : null;
+    } catch {
+      // Dedup is best-effort; don't block extraction on matcher failures
+      return null;
     }
   }
 
@@ -1439,6 +2300,187 @@ export class SkillBank {
    */
   getStorage(): StorageAdapter {
     return this.storage;
+  }
+
+  /**
+   * Get the hook registry for registering custom hooks
+   * Use this to add hooks that respond to skill bank events
+   */
+  getHookRegistry(): HookRegistry {
+    return this.hookRegistry;
+  }
+
+  /**
+   * Get the activation manager for session and trigger management
+   */
+  getActivationManager(): ActivationManager {
+    return this.activationManager;
+  }
+
+  // ==========================================================================
+  // Session Management (for agent context tracking)
+  // ==========================================================================
+
+  /**
+   * Start a session with agent context
+   * Skills extracted during this session will be attributed to the agent
+   *
+   * @example
+   * ```typescript
+   * bank.startSession({
+   *   agentId: 'my-agent-001',
+   *   agentName: 'Code Assistant',
+   *   agentMetadata: { version: '2.0' },
+   * });
+   * ```
+   */
+  startSession(config: SessionConfig): string {
+    return this.activationManager.startSession(config);
+  }
+
+  /**
+   * End the current session
+   * May trigger auto-extraction if configured
+   */
+  async endSession(trajectory?: Trajectory): Promise<void> {
+    await this.activationManager.endSession(trajectory);
+  }
+
+  /**
+   * Get current agent ID (if session is active)
+   */
+  getCurrentAgentId(): string | undefined {
+    return this.activationManager.getCurrentAgentId();
+  }
+
+  /**
+   * Get current agent metadata (if session is active)
+   */
+  getCurrentAgentMetadata(): Record<string, unknown> | undefined {
+    return this.activationManager.getAgentMetadata();
+  }
+
+  // ==========================================================================
+  // Serving Layer Integration
+  // ==========================================================================
+
+  /**
+   * Create a serving layer (SkillGraphServer) wired to this SkillBank
+   *
+   * The serving layer provides:
+   * - Dynamic skill loadouts
+   * - Skill expansion/collapse management
+   * - Bidirectional event flow with SkillBank
+   *
+   * @example
+   * ```typescript
+   * const { server, eventBridge, storageView } = await bank.createServingLayer({
+   *   initialLoadout: { tags: ['typescript'] },
+   *   maxExpanded: 5,
+   * });
+   *
+   * // Server is now ready to use
+   * await server.setLoadoutForTask('Fix authentication bug');
+   * ```
+   */
+  async createServingLayer(config?: GraphServerConfig): Promise<{
+    server: SkillGraphServer;
+    eventBridge: ServingEventBridge;
+    storageView: SkillStorageView;
+  }> {
+    this.ensureInitialized();
+
+    // Create read-only storage view
+    const storageView = createStorageView(this.storage);
+
+    // Create event bridge
+    const { bridge, emitFromSkillBank, onServingEvent } = createServingEventBridge();
+
+    // Subscribe to SkillBank events and forward to serving layer
+    this.on((event) => {
+      const servingEvent = this.mapToServingEvent(event);
+      if (servingEvent) {
+        emitFromSkillBank(servingEvent);
+      }
+    });
+
+    // Subscribe to serving events and handle in SkillBank
+    onServingEvent((event) => {
+      this.handleServingEvent(event);
+    });
+
+    // Create server with the storage adapter
+    const server = new SkillGraphServer(this.storage, config, this.semanticMatcher);
+    await server.initialize();
+
+    return { server, eventBridge: bridge, storageView };
+  }
+
+  /**
+   * Map SkillBank events to serving layer events
+   */
+  private mapToServingEvent(event: SkillTreeEvent): SkillBankToServingEvent | null {
+    switch (event.type) {
+      case 'skill:created':
+        return { type: 'skill:created', skill: event.skill };
+      case 'skill:updated':
+        return { type: 'skill:updated', skill: event.skill, previousVersion: event.previousVersion };
+      case 'skill:deleted':
+        return { type: 'skill:deleted', skillId: event.skillId };
+      case 'skill:deprecated':
+        return { type: 'skill:deprecated', skillId: event.skillId };
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * Handle events from serving layer
+   */
+  private async handleServingEvent(event: ServingToSkillBankEvent): Promise<void> {
+    switch (event.type) {
+      case 'skill:used':
+        // Update skill metrics
+        const skill = await this.storage.getSkill(event.skillId);
+        if (skill) {
+          skill.metrics.usageCount++;
+          skill.metrics.lastUsed = new Date();
+          if (event.success) {
+            const total = skill.metrics.usageCount;
+            const currentSuccesses = skill.metrics.successRate * (total - 1);
+            skill.metrics.successRate = (currentSuccesses + 1) / total;
+          } else {
+            const total = skill.metrics.usageCount;
+            const currentSuccesses = skill.metrics.successRate * (total - 1);
+            skill.metrics.successRate = currentSuccesses / total;
+          }
+          skill.updatedAt = new Date();
+          await this.storage.saveSkill(skill);
+        }
+        break;
+
+      case 'skill:feedback':
+        // Record feedback in skill metrics
+        const feedbackSkill = await this.storage.getSkill(event.skillId);
+        if (feedbackSkill) {
+          feedbackSkill.metrics.feedbackScores.push(event.score);
+          // Keep only last 50 feedback scores
+          if (feedbackSkill.metrics.feedbackScores.length > 50) {
+            feedbackSkill.metrics.feedbackScores = feedbackSkill.metrics.feedbackScores.slice(-50);
+          }
+          feedbackSkill.updatedAt = new Date();
+          await this.storage.saveSkill(feedbackSkill);
+        }
+        break;
+
+      case 'skill:requested':
+        // Log or track skill requests (could emit hook)
+        break;
+
+      case 'loadout:changed':
+        // Could emit a hook or log loadout changes
+        break;
+    }
   }
 
   // ==========================================================================

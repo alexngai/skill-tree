@@ -6,6 +6,7 @@ export {
   type UsageEvent,
   type FeedbackEvent,
   type SkillMetricsSnapshot,
+  type AgentMetricsSnapshot,
   type UsageTrend,
   type SkillRanking,
   type UsageReport,

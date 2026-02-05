@@ -9,6 +9,7 @@ import type {
   ActivationState,
   ActivationTrigger,
   SessionHookContext,
+  SessionConfig,
 } from './types.js';
 import { DEFAULT_ACTIVATION_CONFIG } from './types.js';
 import { HookRegistry } from './registry.js';
@@ -88,19 +89,50 @@ export class ActivationManager {
 
   /**
    * Start a new session
+   * @param config Session configuration with agent ID, or just a session ID for backward compatibility
    */
-  startSession(sessionId?: string): string {
-    const id = sessionId || randomUUID();
+  startSession(config?: string | SessionConfig): string {
+    // Handle backward compatibility - string is just sessionId
+    const sessionConfig: SessionConfig =
+      typeof config === 'string'
+        ? { sessionId: config, agentId: 'unknown' }
+        : config ?? { agentId: 'unknown' };
+
+    const id = sessionConfig.sessionId || randomUUID();
     this.state.currentSessionId = id;
+    this.state.currentAgentId = sessionConfig.agentId;
+    this.state.agentMetadata = {
+      ...sessionConfig.agentMetadata,
+      agentName: sessionConfig.agentName,
+    };
     this.state.sessionActivations = 0;
     this.state.pendingExtractions = [];
 
     this.hookRegistry.execute('session:start', {
       event: 'session:start',
       sessionId: id,
-    } as SessionHookContext);
+      metadata: {
+        agentId: sessionConfig.agentId,
+        agentName: sessionConfig.agentName,
+        ...sessionConfig.agentMetadata,
+      },
+    } as Omit<SessionHookContext, 'invocationId' | 'timestamp'>);
 
     return id;
+  }
+
+  /**
+   * Get current agent ID
+   */
+  getCurrentAgentId(): string | undefined {
+    return this.state.currentAgentId;
+  }
+
+  /**
+   * Get current agent metadata
+   */
+  getAgentMetadata(): Record<string, unknown> | undefined {
+    return this.state.agentMetadata;
   }
 
   /**

@@ -22,6 +22,9 @@ import type {
   SkillVersion,
   SkillLineage,
   SkillFork,
+  LearningCandidateRecord,
+  CandidateFilter,
+  AntiPatternRecord,
 } from '../types.js';
 import { BaseStorageAdapter } from './base.js';
 import {
@@ -692,6 +695,14 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
     }
   }
 
+  /**
+   * Save metadata for a skill directory
+   */
+  private async saveMetadata(skillDir: string, metadata: SkillTreeMetadata): Promise<void> {
+    const metadataPath = path.join(skillDir, '.skilltree.json');
+    await fs.writeFile(metadataPath, JSON.stringify(metadata, null, 2), 'utf-8');
+  }
+
   // ==========================================================================
   // Utilities
   // ==========================================================================
@@ -727,5 +738,218 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
       hash = hash & hash;
     }
     return Math.abs(hash).toString(16);
+  }
+
+  // ==========================================================================
+  // Learning Candidate Operations
+  // ==========================================================================
+
+  private get candidatesDir(): string {
+    return path.join(this.skilltreeDir, 'candidates');
+  }
+
+  private get antiPatternsDir(): string {
+    return path.join(this.skilltreeDir, 'anti-patterns');
+  }
+
+  async saveCandidate(candidate: LearningCandidateRecord): Promise<void> {
+    this.ensureInitialized();
+
+    await fs.mkdir(this.candidatesDir, { recursive: true });
+    const candidatePath = path.join(this.candidatesDir, `${candidate.id}.json`);
+    await fs.writeFile(candidatePath, JSON.stringify(candidate, null, 2), 'utf-8');
+  }
+
+  async getCandidate(id: string): Promise<LearningCandidateRecord | null> {
+    this.ensureInitialized();
+
+    const candidatePath = path.join(this.candidatesDir, `${id}.json`);
+    try {
+      const content = await fs.readFile(candidatePath, 'utf-8');
+      const candidate = JSON.parse(content) as LearningCandidateRecord;
+      // Restore Date objects
+      candidate.createdAt = new Date(candidate.createdAt);
+      candidate.updatedAt = new Date(candidate.updatedAt);
+      candidate.source.extractedAt = new Date(candidate.source.extractedAt);
+      return candidate;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async listCandidates(filter?: CandidateFilter): Promise<LearningCandidateRecord[]> {
+    this.ensureInitialized();
+
+    try {
+      const files = await fs.readdir(this.candidatesDir);
+      const candidates: LearningCandidateRecord[] = [];
+
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue;
+
+        const id = file.replace('.json', '');
+        const candidate = await this.getCandidate(id);
+        if (candidate) {
+          candidates.push(candidate);
+        }
+      }
+
+      // Apply filters
+      let results = candidates;
+      if (filter) {
+        if (filter.kind && filter.kind.length > 0) {
+          results = results.filter((c) => filter.kind!.includes(c.kind));
+        }
+        if (filter.status && filter.status.length > 0) {
+          results = results.filter((c) => filter.status!.includes(c.status));
+        }
+        if (filter.minConfidence !== undefined) {
+          results = results.filter((c) => c.confidence >= filter.minConfidence!);
+        }
+        if (filter.createdAfter) {
+          results = results.filter((c) => c.createdAt >= filter.createdAfter!);
+        }
+        if (filter.createdBefore) {
+          results = results.filter((c) => c.createdAt <= filter.createdBefore!);
+        }
+      }
+
+      return results;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  async updateCandidateStatus(
+    id: string,
+    status: 'pending' | 'promoted' | 'rejected',
+    details?: { promotedToSkillId?: string; rejectionReason?: string }
+  ): Promise<boolean> {
+    this.ensureInitialized();
+
+    const candidate = await this.getCandidate(id);
+    if (!candidate) return false;
+
+    candidate.status = status;
+    candidate.updatedAt = new Date();
+    if (details?.promotedToSkillId) {
+      candidate.promotedToSkillId = details.promotedToSkillId;
+    }
+    if (details?.rejectionReason) {
+      candidate.rejectionReason = details.rejectionReason;
+    }
+
+    await this.saveCandidate(candidate);
+    return true;
+  }
+
+  async deleteCandidate(id: string): Promise<boolean> {
+    this.ensureInitialized();
+
+    const candidatePath = path.join(this.candidatesDir, `${id}.json`);
+    try {
+      await fs.unlink(candidatePath);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  // ==========================================================================
+  // Anti-Pattern Operations
+  // ==========================================================================
+
+  async saveAntiPatterns(skillId: string, patterns: AntiPatternRecord[]): Promise<void> {
+    this.ensureInitialized();
+
+    await fs.mkdir(this.antiPatternsDir, { recursive: true });
+    const patternPath = path.join(this.antiPatternsDir, `${skillId}.json`);
+    await fs.writeFile(patternPath, JSON.stringify(patterns, null, 2), 'utf-8');
+  }
+
+  async getAntiPatterns(skillId: string): Promise<AntiPatternRecord[]> {
+    this.ensureInitialized();
+
+    const patternPath = path.join(this.antiPatternsDir, `${skillId}.json`);
+    try {
+      const content = await fs.readFile(patternPath, 'utf-8');
+      const patterns = JSON.parse(content) as AntiPatternRecord[];
+      // Restore Date objects
+      for (const pattern of patterns) {
+        pattern.learnedAt = new Date(pattern.learnedAt);
+      }
+      return patterns;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  async listAntiPatterns(): Promise<Array<{ skillId: string; patterns: AntiPatternRecord[] }>> {
+    this.ensureInitialized();
+
+    try {
+      const files = await fs.readdir(this.antiPatternsDir);
+      const results: Array<{ skillId: string; patterns: AntiPatternRecord[] }> = [];
+
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue;
+
+        const skillId = file.replace('.json', '');
+        const patterns = await this.getAntiPatterns(skillId);
+        if (patterns.length > 0) {
+          results.push({ skillId, patterns });
+        }
+      }
+
+      return results;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  // ==========================================================================
+  // Fork Tracking
+  // ==========================================================================
+
+  async recordFork(sourceSkillId: string, fork: SkillFork): Promise<void> {
+    this.ensureInitialized();
+
+    const discovered = await discoverSkills(this.config.basePath);
+    const location = discovered.find(d => d.id === sourceSkillId);
+    if (!location) return;
+
+    const metadata = await this.loadMetadata(location.directory);
+    if (!metadata) return;
+
+    if (!metadata.lineage) {
+      metadata.lineage = { rootId: sourceSkillId };
+    }
+    if (!metadata.lineage.forks) {
+      metadata.lineage.forks = [];
+    }
+
+    // Avoid duplicates
+    const exists = metadata.lineage.forks.some(
+      (f) => f.forkedSkillId === fork.forkedSkillId
+    );
+    if (!exists) {
+      metadata.lineage.forks.push(fork);
+      await this.saveMetadata(location.directory, metadata);
+    }
   }
 }
