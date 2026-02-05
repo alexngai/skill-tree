@@ -47,6 +47,8 @@ export interface Skill {
   parentVersion?: string;
   /** Skills this was composed from */
   derivedFrom?: string[];
+  /** Skills forked from this one (source → child tracking) */
+  forks?: string[];
   /** Performance metrics */
   metrics: SkillMetrics;
 

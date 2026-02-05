@@ -133,6 +133,14 @@ export class LineageTracker {
       await this.storage.recordFork(skillId, fork);
     }
 
+    // Always persist fork reference on the source skill itself
+    // This ensures fork tracking works regardless of storage backend
+    const existingForks = sourceSkill.forks || [];
+    if (!existingForks.includes(options.newId)) {
+      sourceSkill.forks = [...existingForks, options.newId];
+      await this.storage.saveSkill(sourceSkill);
+    }
+
     return forkedSkill;
   }
 
