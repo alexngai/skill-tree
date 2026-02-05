@@ -71,6 +71,10 @@ export interface Skill {
   // Serving layer metadata
   /** Serving-specific configuration for loadout/expansion behavior */
   serving?: SkillServingMetadata;
+
+  // Validation
+  /** Last validation result (stored as summary for space efficiency) */
+  lastValidation?: SkillValidationSummary;
 }
 
 /**
@@ -135,6 +139,26 @@ export interface SkillMetrics {
   feedbackScores: number[];
   /** Average execution time in ms */
   avgExecutionTime?: number;
+  /** Average confidence from matching */
+  averageConfidence?: number;
+}
+
+/**
+ * Compact validation result stored in skill
+ */
+export interface SkillValidationSummary {
+  /** Validation status */
+  status: 'passed' | 'failed' | 'partial' | 'skipped' | 'error';
+  /** Pass rate (0-1) */
+  passRate: number;
+  /** Number of tests passed */
+  passedCount: number;
+  /** Number of tests failed */
+  failedCount: number;
+  /** When validation was run */
+  validatedAt: Date;
+  /** Recommended action */
+  recommendedAction?: 'none' | 'review' | 'update' | 'deprecate' | 'delete';
 }
 
 export interface SkillSource {
@@ -146,6 +170,10 @@ export interface SkillSource {
   sessionId?: string;
   /** Timestamp of import/extraction */
   importedAt: Date;
+  /** Agent that created/extracted this skill */
+  agentId?: string;
+  /** Human-readable agent name */
+  agentName?: string;
 }
 
 /**
@@ -507,6 +535,40 @@ export interface StorageAdapter {
   getAntiPatterns?(skillId: string): Promise<AntiPatternRecord[]>;
   /** List all anti-patterns */
   listAntiPatterns?(): Promise<Array<{ skillId: string; patterns: AntiPatternRecord[] }>>;
+
+  // Taxonomy operations (optional - for indexed skills)
+  /** Place a skill in the taxonomy tree */
+  placeInTaxonomy?(skillId: string, taxonomy: SkillTaxonomy): Promise<void>;
+
+  // Sync operations (optional - for synchronized storage)
+  /** Get sync states for all remotes */
+  getSyncStates?(): Promise<Array<{ remote: string; syncedAt: Date; commitHash?: string }>>;
+  /** Save sync state for a remote */
+  saveSyncState?(state: { remote: string; syncedAt: Date; commitHash?: string }): Promise<void>;
+}
+
+/**
+ * Type guard for storage adapters with taxonomy support
+ */
+export function hasTaxonomySupport(
+  storage: StorageAdapter
+): storage is StorageAdapter & { placeInTaxonomy: NonNullable<StorageAdapter['placeInTaxonomy']> } {
+  return typeof (storage as StorageAdapter).placeInTaxonomy === 'function';
+}
+
+/**
+ * Type guard for storage adapters with sync support
+ */
+export function hasSyncSupport(
+  storage: StorageAdapter
+): storage is StorageAdapter & {
+  getSyncStates: NonNullable<StorageAdapter['getSyncStates']>;
+  saveSyncState: NonNullable<StorageAdapter['saveSyncState']>;
+} {
+  return (
+    typeof (storage as StorageAdapter).getSyncStates === 'function' &&
+    typeof (storage as StorageAdapter).saveSyncState === 'function'
+  );
 }
 
 /**
