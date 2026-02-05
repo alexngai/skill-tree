@@ -695,6 +695,14 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
     }
   }
 
+  /**
+   * Save metadata for a skill directory
+   */
+  private async saveMetadata(skillDir: string, metadata: SkillTreeMetadata): Promise<void> {
+    const metadataPath = path.join(skillDir, '.skilltree.json');
+    await fs.writeFile(metadataPath, JSON.stringify(metadata, null, 2), 'utf-8');
+  }
+
   // ==========================================================================
   // Utilities
   // ==========================================================================
@@ -911,6 +919,37 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
         return [];
       }
       throw error;
+    }
+  }
+
+  // ==========================================================================
+  // Fork Tracking
+  // ==========================================================================
+
+  async recordFork(sourceSkillId: string, fork: SkillFork): Promise<void> {
+    this.ensureInitialized();
+
+    const discovered = await discoverSkills(this.config.basePath);
+    const location = discovered.find(d => d.id === sourceSkillId);
+    if (!location) return;
+
+    const metadata = await this.loadMetadata(location.directory);
+    if (!metadata) return;
+
+    if (!metadata.lineage) {
+      metadata.lineage = { rootId: sourceSkillId };
+    }
+    if (!metadata.lineage.forks) {
+      metadata.lineage.forks = [];
+    }
+
+    // Avoid duplicates
+    const exists = metadata.lineage.forks.some(
+      (f) => f.forkedSkillId === fork.forkedSkillId
+    );
+    if (!exists) {
+      metadata.lineage.forks.push(fork);
+      await this.saveMetadata(location.directory, metadata);
     }
   }
 }

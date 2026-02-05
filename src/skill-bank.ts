@@ -59,7 +59,7 @@ import {
   type PullUpstreamResult,
 } from './federation/index.js';
 import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/index.js';
-import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
+import { ManualExtractor, AutomaticExtractor, type ExtractOptions, computeServingMetadata } from './extraction/index.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
 import { LineageTracker, type NewVersionOptions, type ForkOptions } from './versioning/index.js';
 import {
@@ -1233,6 +1233,9 @@ export class SkillBank {
         agentName,
       },
     };
+
+    // Populate serving metadata for context budgeting and auto-expansion
+    skill.serving = computeServingMetadata(skill);
 
     await this.storage.saveSkill(skill);
     this.emit({ type: 'skill:created', skill });

@@ -10,6 +10,7 @@ import type {
   SkillFork,
   StorageAdapter,
 } from '../types.js';
+import { hasForkSupport } from '../types.js';
 import {
   bumpVersion,
   compareVersions,
@@ -121,7 +122,16 @@ export class LineageTracker {
     await this.storage.saveSkill(forkedSkill);
 
     // Record the fork in the source skill's lineage
-    // (This would need storage adapter support for updating lineage)
+    const fork: SkillFork = {
+      forkedSkillId: options.newId,
+      fromVersion: sourceSkill.version,
+      reason: options.reason,
+      forkedAt: new Date(),
+    };
+
+    if (hasForkSupport(this.storage)) {
+      await this.storage.recordFork(skillId, fork);
+    }
 
     return forkedSkill;
   }

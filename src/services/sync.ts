@@ -6,7 +6,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Skill, ExternalSource } from '../types.js';
+import { type Skill, type ExternalSource, hasSyncSupport } from '../types.js';
 import type { SkillBank } from '../skill-bank.js';
 import { loadConfig, SkillTreeConfig } from '../config/index.js';
 
@@ -108,15 +108,25 @@ export class SyncService {
    */
   async initialize(): Promise<void> {
     // Try to load sync states from storage
+    // Note: Storage may have extended sync state support beyond the base interface
     const storage = this.skillBank.getStorage();
-    if (storage && 'getSyncStates' in storage) {
+    if (storage?.getSyncStates) {
       try {
-        const states = await (storage as any).getSyncStates();
+        const states = await storage.getSyncStates();
         for (const state of states) {
-          this.syncStates.set(state.skillId, {
-            ...state,
-            lastSynced: new Date(state.lastSynced),
-          });
+          const record = state as Record<string, unknown>;
+          if (record.skillId && record.lastSynced) {
+            const skillId = record.skillId as string;
+            this.syncStates.set(skillId, {
+              skillId,
+              sourceUrl: (record.sourceUrl as string) || '',
+              sourceEtag: record.sourceEtag as string | undefined,
+              lastSynced: new Date(record.lastSynced as string | number | Date),
+              localVersion: (record.localVersion as string) || '0.0.0',
+              remoteVersion: record.remoteVersion as string | undefined,
+              status: (record.status as SkillSyncState['status']) || 'synced',
+            });
+          }
         }
       } catch {
         // Sync states not available in storage
@@ -139,9 +149,13 @@ export class SyncService {
 
     // Persist to storage if available
     const storage = this.skillBank.getStorage();
-    if (storage && 'saveSyncState' in storage) {
+    if (storage?.saveSyncState) {
       try {
-        await (storage as any).saveSyncState(state);
+        await storage.saveSyncState({
+          remote: state.sourceUrl,
+          syncedAt: state.lastSynced,
+          commitHash: state.sourceEtag,
+        });
       } catch {
         // Sync state persistence not available
       }

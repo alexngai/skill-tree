@@ -8,7 +8,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Skill, SkillScope, SkillNamespace, SkillVisibility } from '../types.js';
+import type { Skill, SkillScope, SkillNamespace, SkillVisibility, SkillStatus } from '../types.js';
 import { GitSyncAdapter, GitSyncAdapterOptions } from './git-sync-adapter.js';
 import { ConflictStore } from './conflict-store.js';
 import type {
@@ -63,6 +63,11 @@ interface TierState {
  *
  * Each tier can have its own git repository or local storage.
  */
+const VALID_STATUSES: Set<string> = new Set(['draft', 'active', 'deprecated', 'experimental']);
+function isValidStatus(value: unknown): value is SkillStatus {
+  return typeof value === 'string' && VALID_STATUSES.has(value);
+}
+
 export class HierarchicalSyncAdapter {
   private basePath: string;
   private config: HierarchicalSyncConfig;
@@ -912,7 +917,7 @@ export class HierarchicalSyncAdapter {
       tags: metadata.tags ? metadata.tags.split(',').map((t: string) => t.trim()) : [],
       createdAt: metadata.created ? new Date(metadata.created) : new Date(),
       updatedAt: metadata.updated ? new Date(metadata.updated) : new Date(),
-      status: (metadata.status as any) || 'active',
+      status: isValidStatus(metadata.status) ? metadata.status : 'active',
       metrics: {
         usageCount: 0,
         successRate: 0,

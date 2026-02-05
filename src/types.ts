@@ -364,6 +364,8 @@ export interface Turn {
   toolResults?: ToolResult[];
   /** Timestamp of this turn */
   timestamp?: Date;
+  /** Extension data from custom extractors */
+  [key: string]: unknown;
 }
 
 export interface ToolCall {
@@ -545,6 +547,10 @@ export interface StorageAdapter {
   getSyncStates?(): Promise<Array<{ remote: string; syncedAt: Date; commitHash?: string }>>;
   /** Save sync state for a remote */
   saveSyncState?(state: { remote: string; syncedAt: Date; commitHash?: string }): Promise<void>;
+
+  // Fork tracking (optional - for lineage-aware storage)
+  /** Record a fork relationship on the source skill's lineage */
+  recordFork?(sourceSkillId: string, fork: SkillFork): Promise<void>;
 }
 
 /**
@@ -569,6 +575,15 @@ export function hasSyncSupport(
     typeof (storage as StorageAdapter).getSyncStates === 'function' &&
     typeof (storage as StorageAdapter).saveSyncState === 'function'
   );
+}
+
+/**
+ * Type guard for storage adapters with fork tracking support
+ */
+export function hasForkSupport(
+  storage: StorageAdapter
+): storage is StorageAdapter & { recordFork: NonNullable<StorageAdapter['recordFork']> } {
+  return typeof (storage as StorageAdapter).recordFork === 'function';
 }
 
 /**

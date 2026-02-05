@@ -8,6 +8,7 @@ import type {
   SkillFilter,
   SkillVersion,
   SkillLineage,
+  SkillFork,
   SkillScope,
   SkillVisibility,
   LearningCandidateRecord,
@@ -452,5 +453,23 @@ export class MemoryStorageAdapter extends BaseStorageAdapter {
       results.push({ skillId, patterns });
     }
     return results;
+  }
+
+  // ==========================================================================
+  // Fork Tracking
+  // ==========================================================================
+
+  async recordFork(sourceSkillId: string, fork: SkillFork): Promise<void> {
+    this.ensureInitialized();
+    const lineage = this.lineages.get(sourceSkillId);
+    if (lineage) {
+      // Avoid duplicates
+      const exists = lineage.forks.some(
+        (f) => f.forkedSkillId === fork.forkedSkillId
+      );
+      if (!exists) {
+        lineage.forks.push(fork);
+      }
+    }
   }
 }

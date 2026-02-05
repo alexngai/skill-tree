@@ -7,7 +7,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Skill } from '../types.js';
+import type { Skill, SkillStatus } from '../types.js';
 import type { MergeConflict } from '../versioning/merge.js';
 import { ConflictStore } from './conflict-store.js';
 import type {
@@ -45,6 +45,11 @@ export interface GitSyncAdapterOptions {
 /**
  * Git-based sync adapter for multi-agent skill synchronization
  */
+const VALID_STATUSES: Set<string> = new Set(['draft', 'active', 'deprecated', 'experimental']);
+function isValidStatus(value: unknown): value is SkillStatus {
+  return typeof value === 'string' && VALID_STATUSES.has(value);
+}
+
 export class GitSyncAdapter {
   private repoPath: string;
   private config: SyncConfig;
@@ -488,14 +493,13 @@ export class GitSyncAdapter {
 
     // Apply field overrides if provided
     if (resolution.fieldOverrides) {
+      const overrides: Partial<Skill> = {};
       for (const [field, source] of Object.entries(resolution.fieldOverrides)) {
         const typedField = field as keyof Skill;
-        if (source === 'local') {
-          (resolvedSkill as any)[typedField] = conflict.localVersion[typedField];
-        } else {
-          (resolvedSkill as any)[typedField] = conflict.remoteVersion[typedField];
-        }
+        const sourceSkill = source === 'local' ? conflict.localVersion : conflict.remoteVersion;
+        Object.assign(overrides, { [typedField]: sourceSkill[typedField] });
       }
+      Object.assign(resolvedSkill, overrides);
     }
 
     // Write resolved skill back to filesystem
@@ -685,7 +689,7 @@ export class GitSyncAdapter {
         remote
       );
 
-      (merged as any)[field] = resolvedValue;
+      Object.assign(merged, { [field]: resolvedValue });
     }
 
     if (canAutoMerge) {
@@ -815,7 +819,7 @@ export class GitSyncAdapter {
       tags: metadata.tags ? metadata.tags.split(',').map((t: string) => t.trim()) : [],
       createdAt: metadata.created ? new Date(metadata.created) : new Date(),
       updatedAt: metadata.updated ? new Date(metadata.updated) : new Date(),
-      status: (metadata.status as any) || 'active',
+      status: isValidStatus(metadata.status) ? metadata.status : 'active',
       metrics: {
         usageCount: 0,
         successRate: 0,
