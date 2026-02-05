@@ -21,6 +21,7 @@ export {
   LineageTracker,
   type NewVersionOptions,
   type ForkOptions,
+  type RollbackOptions,
   type LineageTree,
   type VersionDiff,
   type SkillDiffChanges,

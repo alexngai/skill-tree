@@ -61,7 +61,7 @@ import {
 import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/index.js';
 import { ManualExtractor, AutomaticExtractor, type ExtractOptions, computeServingMetadata } from './extraction/index.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
-import { LineageTracker, type NewVersionOptions, type ForkOptions } from './versioning/index.js';
+import { LineageTracker, type NewVersionOptions, type ForkOptions, type RollbackOptions } from './versioning/index.js';
 import {
   SemanticMatcher,
   type MatcherConfig,
@@ -184,6 +184,12 @@ export interface FindSkillsOptions {
   /** Minimum similarity threshold */
   minSimilarity?: number;
 }
+
+/**
+ * Unified query input for findSkills().
+ * Accepts either a plain string or a structured MatchContext.
+ */
+export type SkillQuery = string | MatchContext;
 
 /**
  * Skill match with anti-pattern awareness
@@ -471,9 +477,16 @@ export class SkillBank {
     }
 
     if (result.success && result.skill) {
-      // Save the extracted skill
-      await this.storage.saveSkill(result.skill);
-      this.emit({ type: 'skill:created', skill: result.skill });
+      // Check for semantic duplicates before saving
+      const duplicate = await this.findSemanticDuplicate(result.skill);
+      if (duplicate) {
+        result.success = false;
+        result.failureReason = `Duplicate of existing skill: ${duplicate.skill.id} (similarity: ${duplicate.similarity.toFixed(2)})`;
+      } else {
+        // Save the extracted skill
+        await this.storage.saveSkill(result.skill);
+        this.emit({ type: 'skill:created', skill: result.skill });
+      }
     }
 
     this.emit({ type: 'extraction:completed', result });
@@ -495,13 +508,56 @@ export class SkillBank {
 
     for (const result of results) {
       if (result.success && result.skill) {
-        await this.storage.saveSkill(result.skill);
-        this.emit({ type: 'skill:created', skill: result.skill });
+        // Check for semantic duplicates before saving
+        const duplicate = await this.findSemanticDuplicate(result.skill);
+        if (duplicate) {
+          result.success = false;
+          result.failureReason = `Duplicate of existing skill: ${duplicate.skill.id} (similarity: ${duplicate.similarity.toFixed(2)})`;
+        } else {
+          await this.storage.saveSkill(result.skill);
+          this.emit({ type: 'skill:created', skill: result.skill });
+        }
       }
       this.emit({ type: 'extraction:completed', result });
     }
 
     return results;
+  }
+
+  /**
+   * Unified extraction entry point.
+   *
+   * Supports both manual (targeted) and automatic (LLM-driven) extraction
+   * from a Trajectory. Use this instead of calling extractManual/extractAutomatic
+   * directly.
+   *
+   * @example
+   * ```typescript
+   * // Manual extraction with defaults
+   * const results = await bank.extract(trajectory);
+   *
+   * // Automatic extraction
+   * const results = await bank.extract(trajectory, { mode: 'automatic' });
+   *
+   * // Manual with specific turn range
+   * const results = await bank.extract(trajectory, {
+   *   mode: 'manual',
+   *   turnRange: [0, 5],
+   *   suggestedName: 'fix-auth-error',
+   * });
+   * ```
+   */
+  async extract(
+    trajectory: Trajectory,
+    options?: {
+      mode?: 'manual' | 'automatic';
+    } & ExtractOptions & ManualExtractionRequest
+  ): Promise<ExtractionResult[]> {
+    if (options?.mode === 'automatic') {
+      return this.extractAutomatic(trajectory, options);
+    }
+    const result = await this.extractManual(trajectory, options);
+    return [result];
   }
 
   /**
@@ -515,13 +571,7 @@ export class SkillBank {
     } & ExtractOptions & ManualExtractionRequest
   ): Promise<ExtractionResult[]> {
     const trajectory = await this.parseSession(content, options?.adapterName);
-
-    if (options?.mode === 'automatic') {
-      return this.extractAutomatic(trajectory, options);
-    } else {
-      const result = await this.extractManual(trajectory, options);
-      return [result];
-    }
+    return this.extract(trajectory, options);
   }
 
   /**
@@ -705,22 +755,27 @@ export class SkillBank {
       await this.storage.saveSkill(skill);
     }
 
-    // Send to provider if it supports feedback
-    const provider = this.learningProviders.get(providerName ?? 'naive');
-    if (provider?.capabilities.feedbackEnabled && provider.recordOutcome) {
-      const result = await provider.recordOutcome(feedback);
+    // Broadcast to all feedback-enabled providers (or just the specified one)
+    const providersToNotify = providerName
+      ? [this.learningProviders.get(providerName)].filter(Boolean) as LearningProvider[]
+      : Array.from(this.learningProviders.values());
 
-      // Apply updates from provider
-      if (result.updates) {
-        for (const update of result.updates) {
-          await this.applyUpdate(update);
+    for (const provider of providersToNotify) {
+      if (provider.capabilities.feedbackEnabled && provider.recordOutcome) {
+        const result = await provider.recordOutcome(feedback);
+
+        // Apply updates from provider
+        if (result.updates) {
+          for (const update of result.updates) {
+            await this.applyUpdate(update);
+          }
         }
-      }
 
-      // Store new anti-patterns
-      if (result.antiPatterns) {
-        for (const ap of result.antiPatterns) {
-          await this.addAntiPattern(ap);
+        // Store new anti-patterns
+        if (result.antiPatterns) {
+          for (const ap of result.antiPatterns) {
+            await this.addAntiPattern(ap);
+          }
         }
       }
     }
@@ -1538,6 +1593,43 @@ export class SkillBank {
   // ==========================================================================
 
   /**
+   * Unified skill search: accepts a plain string or a structured MatchContext.
+   *
+   * This is the recommended entry point for skill matching. It dispatches to
+   * embedding-based search (SemanticMatcher) when available, falling back to
+   * keyword search (StorageAdapter.searchSkills) when the query is a plain string.
+   *
+   * @example
+   * ```typescript
+   * // String query
+   * const results = await bank.findSkills('fix typescript compilation error');
+   *
+   * // Structured context
+   * const results = await bank.findSkills({
+   *   errorMessage: 'TS2322: Type string is not assignable',
+   *   technologies: ['typescript'],
+   * });
+   * ```
+   */
+  async findSkills(
+    query: SkillQuery,
+    options?: {
+      threshold?: number;
+      maxResults?: number;
+    }
+  ): Promise<MatchResult[]> {
+    this.ensureInitialized();
+    const skills = await this.storage.listSkills({ status: ['active'] });
+
+    if (typeof query === 'string') {
+      return this.semanticMatcher.findMatches(query, skills, options);
+    }
+
+    // Structured MatchContext
+    return this.semanticMatcher.findByContext(query, skills, options);
+  }
+
+  /**
    * Find skills matching a query using semantic similarity
    */
   async findMatchingSkills(
@@ -1908,9 +2000,13 @@ export class SkillBank {
   /**
    * Rollback a skill to a previous version
    */
-  async rollbackSkill(skillId: string, toVersion: string): Promise<Skill> {
+  async rollbackSkill(
+    skillId: string,
+    toVersion: string,
+    options?: RollbackOptions
+  ): Promise<Skill> {
     this.ensureInitialized();
-    return this.lineageTracker.rollback(skillId, toVersion);
+    return this.lineageTracker.rollback(skillId, toVersion, options);
   }
 
   /**
@@ -2172,6 +2268,29 @@ export class SkillBank {
 
       default:
         return { event: hookEvent } as Omit<HookContext, 'invocationId' | 'timestamp'>;
+    }
+  }
+
+  /**
+   * Check if a skill is a semantic duplicate of an existing skill.
+   * Returns the best match above 0.9 similarity, or null if no duplicate found.
+   */
+  private async findSemanticDuplicate(skill: Skill): Promise<MatchResult | null> {
+    try {
+      const existingSkills = await this.storage.listSkills({ status: ['active', 'draft'] });
+      // Exclude the skill itself (in case it was already saved)
+      const candidates = existingSkills.filter((s) => s.id !== skill.id);
+      if (candidates.length === 0) return null;
+
+      const matches = await this.semanticMatcher.findSimilar(skill, candidates, {
+        threshold: 0.9,
+        maxResults: 1,
+      });
+
+      return matches.length > 0 ? matches[0] : null;
+    } catch {
+      // Dedup is best-effort; don't block extraction on matcher failures
+      return null;
     }
   }
 

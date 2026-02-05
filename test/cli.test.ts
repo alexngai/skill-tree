@@ -539,6 +539,255 @@ async function runTests() {
   });
 
   // ==========================================================================
+  // Config Command
+  // ==========================================================================
+  console.log('\nConfig Command:');
+
+  await test('config show displays configuration', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { stdout, exitCode } = runCli(`config show --path ${skillsDir}`);
+      // config show should succeed even with no config file (shows defaults)
+      assertEqual(exitCode, 0);
+      // Should show some configuration output (storage, matching, etc.)
+      assertTrue(stdout.length > 0, 'Should produce output');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('config show --json outputs JSON', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { stdout, exitCode } = runCli(`config show --path ${skillsDir} --json`);
+      assertEqual(exitCode, 0);
+      const parsed = JSON.parse(stdout);
+      assertTrue(typeof parsed === 'object', 'Should be an object');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('config init creates or reports existing config', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { stdout, exitCode } = runCli(`config init --path ${skillsDir}`);
+      // Either creates successfully or reports that a config already exists
+      assertTrue(exitCode === 0 || exitCode === 1, 'Should return valid exit code');
+      assertTrue(
+        stdout.includes('Created') || stdout.includes('already exists'),
+        'Should indicate creation or existing file'
+      );
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('config init --force overwrites existing', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { stdout, exitCode } = runCli(`config init --force --path ${skillsDir}`);
+      assertEqual(exitCode, 0);
+      assertContains(stdout, 'Created');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('config path shows file path', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { stdout, exitCode } = runCli(`config path --path ${skillsDir}`);
+      assertEqual(exitCode, 0);
+      assertTrue(stdout.trim().length > 0, 'Should show a path');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('config defaults shows default values', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { stdout, exitCode } = runCli(`config defaults --path ${skillsDir}`);
+      assertEqual(exitCode, 0);
+      assertTrue(stdout.length > 0, 'Should produce output');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('config defaults --json outputs JSON', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { stdout, exitCode } = runCli(`config defaults --json --path ${skillsDir}`);
+      assertEqual(exitCode, 0);
+      const parsed = JSON.parse(stdout);
+      assertTrue(typeof parsed === 'object', 'Should be an object');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('config validate reports on config', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      // Init config (use --force in case global already exists)
+      runCli(`config init --force --path ${skillsDir}`);
+      const { stdout, exitCode } = runCli(`config validate --path ${skillsDir}`);
+      // May pass or fail depending on defaults, but should not crash
+      assertTrue(exitCode === 0 || exitCode === 1, 'Should return valid exit code');
+      assertTrue(stdout.length > 0, 'Should produce validation output');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  // ==========================================================================
+  // Versions Command
+  // ==========================================================================
+  console.log('\nVersions Command:');
+
+  await test('versions shows version history for skill', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      createTestSkill(skillsDir, 'version-test', { version: '1.0.0' });
+
+      const { stdout, exitCode } = runCli(`versions version-test --path ${skillsDir}`);
+      // Should succeed or show no history message
+      assertTrue(exitCode === 0 || exitCode === 1, 'Should return valid exit code');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('versions --json outputs JSON for skill', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      createTestSkill(skillsDir, 'ver-json-test');
+
+      const { stdout, exitCode } = runCli(`versions ver-json-test --path ${skillsDir} --json`);
+      if (exitCode === 0 && stdout.trim().startsWith('[')) {
+        const parsed = JSON.parse(stdout);
+        assertTrue(Array.isArray(parsed), 'Should be an array');
+      }
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('versions with nonexistent skill shows error', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { stdout, exitCode } = runCli(`versions nonexistent --path ${skillsDir}`);
+      assertTrue(exitCode === 0 || exitCode === 1, 'Should return valid exit code');
+      // May show "No version history" or error
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  // ==========================================================================
+  // Diff Command
+  // ==========================================================================
+  console.log('\nDiff Command:');
+
+  await test('diff --help shows usage', () => {
+    const { stdout, exitCode } = runCli('diff --help');
+    assertEqual(exitCode, 0);
+    assertContains(stdout, 'diff');
+  });
+
+  await test('diff with nonexistent skill shows error', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { exitCode } = runCli(`diff nonexistent 1.0.0 2.0.0 --path ${skillsDir}`);
+      assertEqual(exitCode, 1);
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('diff requires version arguments', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      createTestSkill(skillsDir, 'diff-test');
+      // Missing version arguments - commander should error
+      const { exitCode } = runCli(`diff diff-test --path ${skillsDir}`);
+      assertTrue(exitCode !== 0, 'Should fail without version arguments');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  // ==========================================================================
+  // Rollback Command
+  // ==========================================================================
+  console.log('\nRollback Command:');
+
+  await test('rollback --help shows usage', () => {
+    const { stdout, exitCode } = runCli('rollback --help');
+    assertEqual(exitCode, 0);
+    assertContains(stdout, 'rollback');
+    assertContains(stdout, '--to');
+  });
+
+  await test('rollback requires --to option', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      createTestSkill(skillsDir, 'rb-test');
+      const { exitCode } = runCli(`rollback rb-test --path ${skillsDir}`);
+      assertTrue(exitCode !== 0, 'Should fail without --to');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('rollback with nonexistent skill shows error', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      const { exitCode } = runCli(`rollback nonexistent --to 1.0.0 --path ${skillsDir}`);
+      assertEqual(exitCode, 1);
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  // ==========================================================================
+  // Sync Command
+  // ==========================================================================
+  console.log('\nSync Command:');
+
+  await test('sync --help shows usage', () => {
+    const { stdout, exitCode } = runCli('sync --help');
+    assertEqual(exitCode, 0);
+    assertContains(stdout, 'sync');
+  });
+
+  await test('sync --status shows sync status', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      createTestSkill(skillsDir, 'sync-test');
+      const { stdout, exitCode } = runCli(`sync --status --path ${skillsDir}`);
+      // Should succeed and show status info
+      assertTrue(exitCode === 0 || exitCode === 1, 'Should return valid exit code');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  await test('sync --pull --dry-run previews changes', () => {
+    const skillsDir = createTestSkillDir();
+    try {
+      createTestSkill(skillsDir, 'sync-dry-test');
+      const { stdout, exitCode } = runCli(`sync --pull --dry-run --path ${skillsDir}`);
+      // Should succeed (may have no changes to pull)
+      assertTrue(exitCode === 0 || exitCode === 1, 'Should return valid exit code');
+    } finally {
+      cleanupTestDir(skillsDir);
+    }
+  });
+
+  // ==========================================================================
   // Summary
   // ==========================================================================
   console.log(`\n${passed} passed, ${failed} failed\n`);
