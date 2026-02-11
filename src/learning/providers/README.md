@@ -40,14 +40,6 @@ An advanced provider that adapts [cognitive-core](../../references/cognitive-cor
 
 The `CognitiveCoreProvider` uses dependency injection to integrate with cognitive-core's learning pipeline. This design allows skill-tree to remain decoupled while leveraging cognitive-core's advanced extraction capabilities.
 
-### Installation
-
-cognitive-core is not bundled with skill-tree. You must install it separately:
-
-```bash
-npm install @atlas/core
-```
-
 ### Usage
 
 ```typescript
@@ -58,7 +50,7 @@ import {
   createTrajectory,
   createTask,
   createStep,
-} from '@atlas/core';
+} from 'cognitive-core';
 
 // Create the provider with cognitive-core factory
 const provider = createCognitiveCoreProvider({

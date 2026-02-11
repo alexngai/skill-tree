@@ -2896,3 +2896,142 @@ describe('Learning', () => {
     }
   });
 });
+
+// =============================================================================
+// Default Cognitive-Core Factory Integration Tests
+// =============================================================================
+
+describe('createDefaultCognitiveCoreFactory', () => {
+  it('creates a factory with all required methods', async () => {
+    const { createDefaultCognitiveCoreFactory } = await import('../src/learning/providers/cognitive-core.js');
+    const factory = await createDefaultCognitiveCoreFactory();
+
+    expect(factory).toBeDefined();
+    expect(typeof factory.createMemorySystem).toBe('function');
+    expect(typeof factory.createLearningPipeline).toBe('function');
+    expect(typeof factory.createTrajectory).toBe('function');
+    expect(typeof factory.createTask).toBe('function');
+    expect(typeof factory.createStep).toBe('function');
+  });
+
+  it('creates valid tasks via the real cognitive-core', async () => {
+    const { createDefaultCognitiveCoreFactory } = await import('../src/learning/providers/cognitive-core.js');
+    const factory = await createDefaultCognitiveCoreFactory();
+
+    const task = factory.createTask({
+      id: 'test-task-1',
+      domain: 'code',
+      description: 'Fix a TypeScript error',
+      context: { file: 'src/index.ts' },
+    });
+
+    expect(task).toBeDefined();
+    expect(task.id).toBe('test-task-1');
+    expect(task.domain).toBe('code');
+    expect(task.description).toBe('Fix a TypeScript error');
+  });
+
+  it('creates valid steps via the real cognitive-core', async () => {
+    const { createDefaultCognitiveCoreFactory } = await import('../src/learning/providers/cognitive-core.js');
+    const factory = await createDefaultCognitiveCoreFactory();
+
+    const step = factory.createStep({
+      thought: 'Need to read the file first',
+      action: 'read src/index.ts',
+      observation: 'Found missing import',
+    });
+
+    expect(step).toBeDefined();
+    expect(step.action).toBe('read src/index.ts');
+    expect(step.observation).toBe('Found missing import');
+  });
+
+  it('creates valid trajectories via the real cognitive-core', async () => {
+    const { createDefaultCognitiveCoreFactory } = await import('../src/learning/providers/cognitive-core.js');
+    const factory = await createDefaultCognitiveCoreFactory();
+
+    const task = factory.createTask({
+      id: 'traj-test-task',
+      domain: 'code',
+      description: 'Fix import error',
+    });
+
+    const steps = [
+      factory.createStep({ action: 'read file', observation: 'found error' }),
+      factory.createStep({ action: 'edit file', observation: 'fixed import' }),
+    ];
+
+    const trajectory = factory.createTrajectory({
+      id: 'traj-test-1',
+      task,
+      steps,
+      outcome: { success: true, solution: 'Added missing import' } as CCOutcome,
+      agentId: 'test-agent',
+    });
+
+    expect(trajectory).toBeDefined();
+    expect(trajectory.id).toBe('traj-test-1');
+    expect(trajectory.agentId).toBe('test-agent');
+  });
+
+  it('creates a memory system and learning pipeline via the real cognitive-core', async () => {
+    const { createDefaultCognitiveCoreFactory } = await import('../src/learning/providers/cognitive-core.js');
+    const fs = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const factory = await createDefaultCognitiveCoreFactory();
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'skill-tree-factory-test-'));
+
+    try {
+      const memory = factory.createMemorySystem(tmpDir);
+      expect(memory).toBeDefined();
+      expect(typeof memory.init).toBe('function');
+      expect(typeof memory.close).toBe('function');
+
+      await memory.init();
+
+      const pipeline = factory.createLearningPipeline(memory, {
+        minTrajectories: 3,
+      });
+      expect(pipeline).toBeDefined();
+      expect(typeof pipeline.processTrajectory).toBe('function');
+      expect(typeof pipeline.runBatchLearning).toBe('function');
+      expect(typeof pipeline.shouldRunBatch).toBe('function');
+
+      await memory.close();
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+
+  it('works end-to-end with CognitiveCoreProvider', async () => {
+    const { createDefaultCognitiveCoreFactory } = await import('../src/learning/providers/cognitive-core.js');
+    const fs = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+
+    const factory = await createDefaultCognitiveCoreFactory();
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'skill-tree-factory-e2e-'));
+
+    try {
+      const provider = createCognitiveCoreProvider({
+        storagePath: tmpDir,
+        factory,
+        minTrajectories: 2,
+      });
+
+      expect(provider).toBeDefined();
+
+      // Feed trajectories through the provider
+      const trajectory = createSampleTrajectory();
+      const result = await provider.analyze(trajectory);
+
+      // Should get a valid result (even if no candidates yet, since minTrajectories=2)
+      expect(result).toBeDefined();
+      expect(Array.isArray(result.candidates)).toBe(true);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+});

@@ -57,6 +57,7 @@ export { NaiveLearningProvider, createNaiveProvider } from './providers/index.js
 export {
   CognitiveCoreProvider,
   createCognitiveCoreProvider,
+  createDefaultCognitiveCoreFactory,
   // Cognitive-core interface types for dependency injection
   type CognitiveCoreFactory,
   type CognitiveCoreProviderOptions,

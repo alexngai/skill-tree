@@ -904,3 +904,68 @@ export function createCognitiveCoreProvider(
 ): CognitiveCoreProvider {
   return new CognitiveCoreProvider(options);
 }
+
+/**
+ * Create the default CognitiveCoreFactory using real cognitive-core imports.
+ *
+ * This eliminates the need for consumers to wire up the factory manually.
+ * The DI interface is still available for custom implementations.
+ *
+ * Uses dynamic `import()` since cognitive-core is ESM-only.
+ *
+ * @example
+ * ```typescript
+ * const factory = await createDefaultCognitiveCoreFactory();
+ * const provider = createCognitiveCoreProvider({
+ *   storagePath: './.memory',
+ *   factory,
+ * });
+ * ```
+ */
+export async function createDefaultCognitiveCoreFactory(): Promise<CognitiveCoreFactory> {
+  const cc = await import('cognitive-core');
+
+  return {
+    createMemorySystem(storagePath: string): CCMemorySystem {
+      return cc.createMemorySystem(storagePath) as unknown as CCMemorySystem;
+    },
+    createLearningPipeline(
+      memory: CCMemorySystem,
+      config: {
+        creditStrategy?: 'simple' | 'contribution';
+        minTrajectories?: number;
+        deduplicationThreshold?: number;
+      }
+    ): CCLearningPipeline {
+      return cc.createLearningPipeline(
+        memory as unknown as Parameters<typeof cc.createLearningPipeline>[0],
+        config as unknown as Parameters<typeof cc.createLearningPipeline>[1]
+      ) as unknown as CCLearningPipeline;
+    },
+    createTrajectory(params: {
+      id: string;
+      task: CCTask;
+      steps: CCStep[];
+      outcome: CCOutcome;
+      agentId: string;
+      metadata?: Record<string, unknown>;
+    }): CCTrajectory {
+      return cc.createTrajectory(params as Parameters<typeof cc.createTrajectory>[0]) as unknown as CCTrajectory;
+    },
+    createTask(params: {
+      id: string;
+      domain: string;
+      description: string;
+      context?: Record<string, unknown>;
+    }): CCTask {
+      return cc.createTask(params) as unknown as CCTask;
+    },
+    createStep(params: {
+      thought?: string;
+      action: string;
+      observation: string;
+    }): CCStep {
+      return cc.createStep(params) as unknown as CCStep;
+    },
+  };
+}

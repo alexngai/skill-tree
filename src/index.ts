@@ -312,6 +312,7 @@ export {
   // Cognitive Core Provider
   CognitiveCoreProvider,
   createCognitiveCoreProvider,
+  createDefaultCognitiveCoreFactory,
 
   // Types
   type LearningKind,
