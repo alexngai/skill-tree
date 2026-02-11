@@ -23,6 +23,7 @@ import { importCommand } from './commands/import.js';
 import { indexerCommand } from './commands/indexer/index.js';
 import { configCommand } from './commands/config.js';
 import { syncCommand } from './commands/sync.js';
+import { mcpCommand } from './commands/mcp.js';
 
 const program = new Command();
 
@@ -56,6 +57,7 @@ program.addCommand(importCommand);
 program.addCommand(indexerCommand);
 program.addCommand(configCommand);
 program.addCommand(syncCommand);
+program.addCommand(mcpCommand);
 
 // Parse and execute
 program.parse();
