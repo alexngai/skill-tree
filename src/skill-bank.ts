@@ -6,8 +6,6 @@
  * - Extracting skills (manual or automatic)
  * - Storing and retrieving skills
  * - Version management and lineage tracking
- * - Learning provider integration
- * - Anti-pattern management
  */
 
 import type {
@@ -26,9 +24,6 @@ import type {
   SkillScope,
   SkillVisibility,
   SkillNamespace,
-  LearningCandidateRecord,
-  CandidateFilter,
-  AntiPatternRecord,
   SkillValidationSummary,
 } from './types.js';
 import { hasTaxonomySupport, hasSyncSupport } from './types.js';
@@ -59,7 +54,7 @@ import {
   type PullUpstreamResult,
 } from './federation/index.js';
 import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/index.js';
-import { ManualExtractor, AutomaticExtractor, type ExtractOptions, computeServingMetadata } from './extraction/index.js';
+import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
 import { LineageTracker, type NewVersionOptions, type ForkOptions, type RollbackOptions } from './versioning/index.js';
 import {
@@ -69,18 +64,6 @@ import {
   type MatchContext,
   type EmbeddingProvider,
 } from './matching/index.js';
-import type {
-  LearningProvider,
-  LearningCandidate,
-  LearningContent,
-  AnalyzeOptions,
-  AnalyzeResult,
-  OutcomeFeedback,
-  CandidateUpdate,
-  CandidateDemotion,
-  AntiPattern,
-} from './learning/types.js';
-import { NaiveLearningProvider } from './learning/providers/naive.js';
 import { HookRegistry } from './hooks/registry.js';
 import { ActivationManager } from './hooks/activation.js';
 import type {
@@ -149,57 +132,10 @@ export interface SkillBankConfig {
 }
 
 /**
- * Result of learning from trajectories
- */
-export interface LearnResult {
-  /** Number of skills created */
-  skillsCreated: number;
-  /** Number of skills updated */
-  skillsUpdated: number;
-  /** Number of skills demoted */
-  skillsDemoted: number;
-  /** Number of anti-patterns added */
-  antiPatternsAdded: number;
-  /** Provider state (if accumulating) */
-  providerState?: {
-    pendingCount: number;
-    readyForFlush: boolean;
-  };
-  /** IDs of created skills */
-  createdSkillIds: string[];
-  /** IDs of updated skills */
-  updatedSkillIds: string[];
-}
-
-/**
- * Options for finding skills
- */
-export interface FindSkillsOptions {
-  /** Current context to check against anti-patterns */
-  context?: string;
-  /** Exclude skills with matching anti-patterns */
-  excludeAntiPatternMatches?: boolean;
-  /** Maximum results */
-  maxResults?: number;
-  /** Minimum similarity threshold */
-  minSimilarity?: number;
-}
-
-/**
  * Unified query input for findSkills().
  * Accepts either a plain string or a structured MatchContext.
  */
 export type SkillQuery = string | MatchContext;
-
-/**
- * Skill match with anti-pattern awareness
- */
-export interface SkillMatchWithAntiPatterns extends MatchResult {
-  /** Anti-patterns that apply in current context */
-  relevantAntiPatterns?: AntiPattern[];
-  /** Warnings based on anti-patterns or low confidence */
-  warnings?: string[];
-}
 
 /**
  * Main SkillBank class
@@ -214,12 +150,6 @@ export class SkillBank {
   private eventHandlers: SkillTreeEventHandler[] = [];
   private initialized = false;
   private autoIndexOnInit = false;
-
-  /** Learning providers for meta-learning integration */
-  private learningProviders: Map<string, LearningProvider> = new Map();
-
-  /** Anti-patterns stored separately as metadata */
-  private antiPatterns: Map<string, AntiPattern[]> = new Map();
 
   /** Namespace configuration for multi-tier skill trees */
   private namespaceConfig?: {
@@ -304,13 +234,6 @@ export class SkillBank {
     });
     this.autoIndexOnInit = config.matching?.autoIndex ?? false;
 
-    // Initialize default learning provider
-    const naiveProvider = new NaiveLearningProvider({
-      llmProvider: config.llmProvider,
-      minConfidence: config.minExtractionConfidence,
-    });
-    this.learningProviders.set(naiveProvider.name, naiveProvider);
-
     // Initialize namespace configuration
     if (config.namespace) {
       this.namespaceConfig = {
@@ -344,13 +267,6 @@ export class SkillBank {
   async initialize(): Promise<void> {
     await this.storage.initialize();
 
-    // Initialize all learning providers
-    for (const provider of this.learningProviders.values()) {
-      if (provider.initialize) {
-        await provider.initialize();
-      }
-    }
-
     // Set storage on validator if enabled
     if (this.validator) {
       this.validator.setStorage(this.storage);
@@ -368,12 +284,7 @@ export class SkillBank {
    * Shutdown the skill bank cleanly
    */
   async shutdown(): Promise<void> {
-    // Shutdown all learning providers
-    for (const provider of this.learningProviders.values()) {
-      if (provider.shutdown) {
-        await provider.shutdown();
-      }
-    }
+    // Nothing to shutdown currently
   }
 
   /**
@@ -579,737 +490,6 @@ export class SkillBank {
    */
   setLLMProvider(provider: LLMProvider): void {
     this.automaticExtractor.setLLMProvider(provider);
-    // Also update the naive learning provider
-    const naiveProvider = this.learningProviders.get('naive');
-    if (naiveProvider && 'setLLMProvider' in naiveProvider) {
-      (naiveProvider as NaiveLearningProvider).setLLMProvider(provider);
-    }
-  }
-
-  // ==========================================================================
-  // Learning Providers (Meta-learning Integration)
-  // ==========================================================================
-
-  /**
-   * Register a learning provider.
-   * Learning providers analyze trajectories and produce learning candidates.
-   * Use this to integrate external learning engines like cognitive-core.
-   */
-  async registerLearningProvider(provider: LearningProvider): Promise<void> {
-    if (provider.initialize) {
-      await provider.initialize();
-    }
-    this.learningProviders.set(provider.name, provider);
-  }
-
-  /**
-   * Get a registered learning provider by name
-   */
-  getLearningProvider(name: string): LearningProvider | undefined {
-    return this.learningProviders.get(name);
-  }
-
-  /**
-   * List all registered learning providers
-   */
-  listLearningProviders(): LearningProvider[] {
-    return Array.from(this.learningProviders.values());
-  }
-
-  /**
-   * Learn from a trajectory using a learning provider.
-   * This is the primary integration point for meta-learning engines.
-   *
-   * For accumulating providers, this may not return immediate results.
-   * Use flushProviders() to force extraction from accumulated trajectories.
-   */
-  async learnFrom(
-    trajectory: Trajectory,
-    options?: AnalyzeOptions & { provider?: string }
-  ): Promise<LearnResult> {
-    this.ensureInitialized();
-
-    const providerName = options?.provider ?? 'naive';
-    const provider = this.learningProviders.get(providerName);
-
-    if (!provider) {
-      throw new Error(
-        `Learning provider not found: ${providerName}. Available: ${Array.from(this.learningProviders.keys()).join(', ')}`
-      );
-    }
-
-    const result = await provider.analyze(trajectory, options);
-    return this.processAnalyzeResult(result);
-  }
-
-  /**
-   * Learn from multiple trajectories.
-   * Providers that support batch analysis can find cross-trajectory patterns.
-   */
-  async learnFromBatch(
-    trajectories: Trajectory[],
-    options?: AnalyzeOptions & { provider?: string }
-  ): Promise<LearnResult> {
-    this.ensureInitialized();
-
-    const providerName = options?.provider ?? 'naive';
-    const provider = this.learningProviders.get(providerName);
-
-    if (!provider) {
-      throw new Error(`Learning provider not found: ${providerName}`);
-    }
-
-    let result: AnalyzeResult;
-
-    if (provider.analyzeBatch) {
-      result = await provider.analyzeBatch(trajectories, options);
-    } else {
-      // Fallback: analyze each trajectory individually and merge results
-      const candidates: LearningCandidate[] = [];
-      const updates: CandidateUpdate[] = [];
-      const demotions: CandidateDemotion[] = [];
-      const antiPatterns: AntiPattern[] = [];
-      let totalDuration = 0;
-
-      for (const trajectory of trajectories) {
-        const r = await provider.analyze(trajectory, options);
-        candidates.push(...r.candidates);
-        if (r.updates) updates.push(...r.updates);
-        if (r.demotions) demotions.push(...r.demotions);
-        if (r.antiPatterns) antiPatterns.push(...r.antiPatterns);
-        totalDuration += r.metadata.durationMs;
-      }
-
-      result = {
-        candidates,
-        updates: updates.length > 0 ? updates : undefined,
-        demotions: demotions.length > 0 ? demotions : undefined,
-        antiPatterns: antiPatterns.length > 0 ? antiPatterns : undefined,
-        metadata: {
-          trajectoriesAnalyzed: trajectories.length,
-          durationMs: totalDuration,
-        },
-      };
-    }
-
-    return this.processAnalyzeResult(result);
-  }
-
-  /**
-   * Force extraction from all accumulating providers.
-   */
-  async flushProviders(): Promise<LearnResult> {
-    this.ensureInitialized();
-
-    const mergedResult: LearnResult = {
-      skillsCreated: 0,
-      skillsUpdated: 0,
-      skillsDemoted: 0,
-      antiPatternsAdded: 0,
-      createdSkillIds: [],
-      updatedSkillIds: [],
-    };
-
-    for (const provider of this.learningProviders.values()) {
-      if (provider.capabilities.accumulating && provider.flush) {
-        const result = await provider.flush();
-        const processed = await this.processAnalyzeResult(result);
-
-        mergedResult.skillsCreated += processed.skillsCreated;
-        mergedResult.skillsUpdated += processed.skillsUpdated;
-        mergedResult.skillsDemoted += processed.skillsDemoted;
-        mergedResult.antiPatternsAdded += processed.antiPatternsAdded;
-        mergedResult.createdSkillIds.push(...processed.createdSkillIds);
-        mergedResult.updatedSkillIds.push(...processed.updatedSkillIds);
-      }
-    }
-
-    return mergedResult;
-  }
-
-  /**
-   * Record outcome when a skill is applied.
-   * Provider updates internal state and returns updates for SkillBank.
-   */
-  async recordOutcome(
-    feedback: OutcomeFeedback,
-    providerName?: string
-  ): Promise<void> {
-    this.ensureInitialized();
-
-    // Update local skill metrics
-    const skill = await this.storage.getSkill(feedback.candidateId);
-    if (skill) {
-      skill.metrics.usageCount++;
-      if (feedback.success) {
-        // Adjust success rate
-        const totalUses = skill.metrics.usageCount;
-        const currentSuccesses = skill.metrics.successRate * (totalUses - 1);
-        skill.metrics.successRate = (currentSuccesses + 1) / totalUses;
-      } else {
-        const totalUses = skill.metrics.usageCount;
-        const currentSuccesses = skill.metrics.successRate * (totalUses - 1);
-        skill.metrics.successRate = currentSuccesses / totalUses;
-      }
-      skill.metrics.lastUsed = new Date();
-      await this.storage.saveSkill(skill);
-    }
-
-    // Broadcast to all feedback-enabled providers (or just the specified one)
-    const providersToNotify = providerName
-      ? [this.learningProviders.get(providerName)].filter(Boolean) as LearningProvider[]
-      : Array.from(this.learningProviders.values());
-
-    for (const provider of providersToNotify) {
-      if (provider.capabilities.feedbackEnabled && provider.recordOutcome) {
-        const result = await provider.recordOutcome(feedback);
-
-        // Apply updates from provider
-        if (result.updates) {
-          for (const update of result.updates) {
-            await this.applyUpdate(update);
-          }
-        }
-
-        // Store new anti-patterns
-        if (result.antiPatterns) {
-          for (const ap of result.antiPatterns) {
-            await this.addAntiPattern(ap);
-          }
-        }
-      }
-    }
-  }
-
-  /**
-   * Process an AnalyzeResult: store candidates, apply updates, etc.
-   */
-  private async processAnalyzeResult(result: AnalyzeResult): Promise<LearnResult> {
-    const learnResult: LearnResult = {
-      skillsCreated: 0,
-      skillsUpdated: 0,
-      skillsDemoted: 0,
-      antiPatternsAdded: 0,
-      providerState: result.providerState,
-      createdSkillIds: [],
-      updatedSkillIds: [],
-    };
-
-    // Process all candidates
-    for (const candidate of result.candidates) {
-      if (candidate.content.kind === 'skill') {
-        // Skills are promoted immediately
-        const skill = await this.promoteToSkill(candidate);
-        learnResult.skillsCreated++;
-        learnResult.createdSkillIds.push(skill.id);
-      } else {
-        // Other kinds (strategy, pattern, error-fix) are stored as candidates
-        await this.storeCandidateForReview(candidate);
-      }
-    }
-
-    // Apply updates
-    if (result.updates) {
-      for (const update of result.updates) {
-        const updated = await this.applyUpdate(update);
-        if (updated) {
-          learnResult.skillsUpdated++;
-          learnResult.updatedSkillIds.push(update.candidateId);
-        }
-      }
-    }
-
-    // Apply demotions
-    if (result.demotions) {
-      for (const demotion of result.demotions) {
-        await this.applyDemotion(demotion);
-        learnResult.skillsDemoted++;
-      }
-    }
-
-    // Store anti-patterns (now with persistence)
-    if (result.antiPatterns) {
-      for (const ap of result.antiPatterns) {
-        await this.addAntiPattern(ap);
-        learnResult.antiPatternsAdded++;
-      }
-    }
-
-    return learnResult;
-  }
-
-  /**
-   * Store a non-skill candidate for later review
-   */
-  private async storeCandidateForReview(candidate: LearningCandidate): Promise<void> {
-    if (!this.storage.saveCandidate) {
-      // Storage doesn't support candidates, store in memory
-      return;
-    }
-
-    const record: LearningCandidateRecord = {
-      id: candidate.id,
-      kind: candidate.kind,
-      name: candidate.name,
-      content: candidate.content,
-      confidence: candidate.confidence,
-      source: {
-        trajectoryId: candidate.source.trajectoryId,
-        provider: candidate.source.provider,
-        extractedAt: candidate.source.extractedAt,
-        turnRange: candidate.source.turnRange,
-      },
-      tags: candidate.tags,
-      reasoning: candidate.reasoning,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      status: 'pending',
-    };
-
-    await this.storage.saveCandidate(record);
-  }
-
-  /**
-   * Apply an update to an existing skill
-   */
-  private async applyUpdate(update: CandidateUpdate): Promise<boolean> {
-    const skill = await this.storage.getSkill(update.candidateId);
-    if (!skill) return false;
-
-    let modified = false;
-
-    // Add new trigger
-    if (update.addTrigger) {
-      const exists = skill.triggerConditions.some(
-        (t) => t.type === update.addTrigger!.type && t.value === update.addTrigger!.value
-      );
-      if (!exists) {
-        skill.triggerConditions.push({
-          type: update.addTrigger.type,
-          value: update.addTrigger.value,
-          description: update.addTrigger.description,
-        });
-        modified = true;
-      }
-    }
-
-    // Add refinement to notes
-    if (update.refinement) {
-      const refinementNote = `[${update.refinement.source}] ${update.refinement.context}: ${update.refinement.addition}`;
-      skill.notes = skill.notes ? `${skill.notes}\n${refinementNote}` : refinementNote;
-      modified = true;
-    }
-
-    // Adjust confidence via success rate
-    if (update.confidenceAdjustment) {
-      skill.metrics.successRate = Math.max(
-        0,
-        Math.min(1, skill.metrics.successRate + update.confidenceAdjustment)
-      );
-      modified = true;
-    }
-
-    // Increment counters
-    if (update.incrementSuccess || update.incrementFailure) {
-      skill.metrics.usageCount++;
-      if (update.incrementSuccess) {
-        const total = skill.metrics.usageCount;
-        const currentSuccesses = skill.metrics.successRate * (total - 1);
-        skill.metrics.successRate = (currentSuccesses + 1) / total;
-      }
-      modified = true;
-    }
-
-    if (modified) {
-      skill.updatedAt = new Date();
-      await this.storage.saveSkill(skill);
-      this.emit({ type: 'skill:updated', skill, previousVersion: skill.version });
-    }
-
-    return modified;
-  }
-
-  /**
-   * Apply a demotion to an existing skill
-   */
-  private async applyDemotion(demotion: CandidateDemotion): Promise<void> {
-    const skill = await this.storage.getSkill(demotion.candidateId);
-    if (!skill) return;
-
-    skill.metrics.successRate = demotion.newConfidence;
-
-    if (demotion.deprecate) {
-      skill.status = 'deprecated';
-      this.emit({ type: 'skill:deprecated', skillId: skill.id });
-    }
-
-    skill.notes = skill.notes
-      ? `${skill.notes}\n[demotion] ${demotion.reason}`
-      : `[demotion] ${demotion.reason}`;
-
-    skill.updatedAt = new Date();
-    await this.storage.saveSkill(skill);
-  }
-
-  // ==========================================================================
-  // Anti-Pattern Management
-  // ==========================================================================
-
-  /**
-   * Get anti-patterns for a skill
-   */
-  async getAntiPatterns(skillId: string): Promise<AntiPattern[]> {
-    return this.antiPatterns.get(skillId) ?? [];
-  }
-
-  /**
-   * Add an anti-pattern
-   */
-  async addAntiPattern(antiPattern: AntiPattern): Promise<void> {
-    const existing = this.antiPatterns.get(antiPattern.candidateId) ?? [];
-    existing.push(antiPattern);
-    this.antiPatterns.set(antiPattern.candidateId, existing);
-
-    // Persist to storage if supported
-    if (this.storage.saveAntiPatterns) {
-      const records: AntiPatternRecord[] = existing.map((ap) => ({
-        id: ap.id,
-        pattern: ap.pattern,
-        description: ap.reason,
-        context: ap.discoveredFrom,
-        severity: 'warning' as const,
-        learnedAt: ap.createdAt,
-        occurrences: 1,
-      }));
-      await this.storage.saveAntiPatterns(antiPattern.candidateId, records);
-    }
-  }
-
-  /**
-   * Remove an anti-pattern by ID
-   */
-  async removeAntiPattern(antiPatternId: string): Promise<boolean> {
-    for (const [skillId, patterns] of this.antiPatterns.entries()) {
-      const index = patterns.findIndex((p) => p.id === antiPatternId);
-      if (index >= 0) {
-        patterns.splice(index, 1);
-        if (patterns.length === 0) {
-          this.antiPatterns.delete(skillId);
-        }
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // ==========================================================================
-  // Candidate Lifecycle Management
-  // ==========================================================================
-
-  /**
-   * List pending learning candidates for review
-   */
-  async listCandidates(filter?: CandidateFilter): Promise<LearningCandidateRecord[]> {
-    this.ensureInitialized();
-
-    if (!this.storage.listCandidates) {
-      return [];
-    }
-
-    return this.storage.listCandidates(filter);
-  }
-
-  /**
-   * Get a specific candidate by ID
-   */
-  async getCandidate(id: string): Promise<LearningCandidateRecord | null> {
-    this.ensureInitialized();
-
-    if (!this.storage.getCandidate) {
-      return null;
-    }
-
-    return this.storage.getCandidate(id);
-  }
-
-  /**
-   * Promote a candidate to a skill
-   * Works for strategy, pattern, and error-fix candidates that were stored for review
-   */
-  async promoteCandidate(candidateId: string): Promise<Skill | null> {
-    this.ensureInitialized();
-
-    if (!this.storage.getCandidate || !this.storage.updateCandidateStatus) {
-      throw new Error('Storage does not support candidate operations');
-    }
-
-    const record = await this.storage.getCandidate(candidateId);
-    if (!record) return null;
-
-    if (record.status !== 'pending') {
-      throw new Error(`Cannot promote candidate with status: ${record.status}`);
-    }
-
-    // Convert to LearningCandidate format for promoteToSkill
-    const candidate: LearningCandidate = {
-      id: record.id,
-      kind: record.kind,
-      name: record.name,
-      content: record.content as LearningContent,
-      confidence: record.confidence,
-      source: {
-        provider: record.source.provider,
-        trajectoryId: record.source.trajectoryId,
-        extractedAt: record.source.extractedAt,
-        turnRange: record.source.turnRange ?? [0, 0],
-      },
-      tags: record.tags,
-      reasoning: record.reasoning,
-    };
-
-    // Promote to skill
-    const skill = await this.promoteToSkill(candidate);
-
-    // Update candidate status
-    await this.storage.updateCandidateStatus(candidateId, 'promoted', {
-      promotedToSkillId: skill.id,
-    });
-
-    return skill;
-  }
-
-  /**
-   * Reject a candidate with a reason
-   */
-  async rejectCandidate(candidateId: string, reason: string): Promise<boolean> {
-    this.ensureInitialized();
-
-    if (!this.storage.updateCandidateStatus) {
-      throw new Error('Storage does not support candidate operations');
-    }
-
-    return this.storage.updateCandidateStatus(candidateId, 'rejected', {
-      rejectionReason: reason,
-    });
-  }
-
-  /**
-   * Delete a candidate
-   */
-  async deleteCandidate(candidateId: string): Promise<boolean> {
-    this.ensureInitialized();
-
-    if (!this.storage.deleteCandidate) {
-      return false;
-    }
-
-    return this.storage.deleteCandidate(candidateId);
-  }
-
-  /**
-   * Find skills with anti-pattern awareness
-   */
-  async findSkillsWithAntiPatterns(
-    query: string,
-    options?: FindSkillsOptions
-  ): Promise<SkillMatchWithAntiPatterns[]> {
-    this.ensureInitialized();
-
-    const skills = await this.storage.listSkills({ status: ['active'] });
-    const matches = await this.semanticMatcher.findMatches(query, skills, {
-      threshold: options?.minSimilarity,
-      maxResults: options?.maxResults,
-    });
-
-    const results: SkillMatchWithAntiPatterns[] = [];
-
-    for (const match of matches) {
-      const skillAntiPatterns = await this.getAntiPatterns(match.skill.id);
-      const warnings: string[] = [];
-
-      // Check for relevant anti-patterns
-      let relevantAntiPatterns: AntiPattern[] | undefined;
-      if (options?.context && skillAntiPatterns.length > 0) {
-        relevantAntiPatterns = skillAntiPatterns.filter((ap) =>
-          options.context!.toLowerCase().includes(ap.pattern.toLowerCase())
-        );
-
-        if (relevantAntiPatterns.length > 0) {
-          warnings.push(
-            `This skill has failed in similar contexts: ${relevantAntiPatterns.map((ap) => ap.reason).join('; ')}`
-          );
-        }
-      }
-
-      // Skip if excluding anti-pattern matches
-      if (
-        options?.excludeAntiPatternMatches &&
-        relevantAntiPatterns &&
-        relevantAntiPatterns.length > 0
-      ) {
-        continue;
-      }
-
-      // Add low confidence warning
-      if (match.skill.metrics.successRate < 0.5 && match.skill.metrics.usageCount > 2) {
-        warnings.push(`Low success rate: ${Math.round(match.skill.metrics.successRate * 100)}%`);
-      }
-
-      results.push({
-        ...match,
-        relevantAntiPatterns:
-          relevantAntiPatterns && relevantAntiPatterns.length > 0
-            ? relevantAntiPatterns
-            : undefined,
-        warnings: warnings.length > 0 ? warnings : undefined,
-      });
-    }
-
-    return results;
-  }
-
-  // ==========================================================================
-  // Legacy Learning Methods (backwards compatibility)
-  // ==========================================================================
-
-  /**
-   * Extract learning candidates from a trajectory using a learning provider.
-   * @deprecated Use learnFrom() instead
-   */
-  async extractLearnings(
-    trajectory: Trajectory,
-    options?: AnalyzeOptions & { provider?: string }
-  ): Promise<LearningCandidate[]> {
-    this.ensureInitialized();
-
-    const providerName = options?.provider ?? 'naive';
-    const provider = this.learningProviders.get(providerName);
-
-    if (!provider) {
-      throw new Error(
-        `Learning provider not found: ${providerName}. Available: ${Array.from(this.learningProviders.keys()).join(', ')}`
-      );
-    }
-
-    const result = await provider.analyze(trajectory, options);
-    return result.candidates;
-  }
-
-  /**
-   * Extract learning candidates from multiple trajectories.
-   * @deprecated Use learnFromBatch() instead
-   */
-  async extractLearningsBatch(
-    trajectories: Trajectory[],
-    options?: AnalyzeOptions & { provider?: string }
-  ): Promise<LearningCandidate[]> {
-    this.ensureInitialized();
-
-    const providerName = options?.provider ?? 'naive';
-    const provider = this.learningProviders.get(providerName);
-
-    if (!provider) {
-      throw new Error(`Learning provider not found: ${providerName}`);
-    }
-
-    if (provider.analyzeBatch) {
-      const result = await provider.analyzeBatch(trajectories, options);
-      return result.candidates;
-    }
-
-    // Fallback: analyze each trajectory individually
-    const allCandidates: LearningCandidate[] = [];
-    for (const trajectory of trajectories) {
-      const result = await provider.analyze(trajectory, options);
-      allCandidates.push(...result.candidates);
-    }
-    return allCandidates;
-  }
-
-  /**
-   * Promote a learning candidate to a versioned skill.
-   * This converts the raw learning into a curated, versioned skill.
-   */
-  async promoteToSkill(
-    candidate: LearningCandidate,
-    options?: {
-      author?: string;
-      tags?: string[];
-      status?: Skill['status'];
-    }
-  ): Promise<Skill> {
-    this.ensureInitialized();
-
-    if (candidate.content.kind !== 'skill') {
-      throw new Error(
-        `Cannot promote ${candidate.content.kind} to skill directly. Only 'skill' kind is supported.`
-      );
-    }
-
-    // Get agent context from activation manager (if available)
-    const agentId = this.activationManager.getCurrentAgentId();
-    const agentMetadata = this.activationManager.getAgentMetadata();
-    const agentName = agentMetadata?.agentName as string | undefined;
-
-    const content = candidate.content;
-    const skill: Skill = {
-      id: candidate.id,
-      name: candidate.name,
-      version: '1.0.0',
-      description: content.problem.substring(0, 150),
-      problem: content.problem,
-      triggerConditions: (content.triggers ?? []).map((t) => ({
-        type: t.type,
-        value: t.value,
-        description: t.description,
-      })),
-      solution: content.solution,
-      verification: content.verification,
-      examples: (content.examples ?? []).map((e) => ({
-        scenario: e.scenario,
-        before: e.before,
-        after: e.after,
-      })),
-      author: options?.author ?? agentName ?? candidate.source.provider,
-      tags: options?.tags ?? candidate.tags ?? [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      status: options?.status ?? 'draft',
-      metrics: {
-        usageCount: 0,
-        successRate: candidate.confidence,
-        feedbackScores: [],
-      },
-      source: {
-        type: 'extracted',
-        sessionId: candidate.source.trajectoryId,
-        importedAt: candidate.source.extractedAt,
-        agentId,
-        agentName,
-      },
-    };
-
-    // Populate serving metadata for context budgeting and auto-expansion
-    skill.serving = computeServingMetadata(skill);
-
-    await this.storage.saveSkill(skill);
-    this.emit({ type: 'skill:created', skill });
-
-    // Run validation if enabled (advisory mode - non-blocking)
-    if (this.validationEnabled && this.validator) {
-      this.runValidationAsync(skill).catch((err) => {
-        console.error('Validation error:', err);
-      });
-    }
-
-    // Run composition suggestions if enabled (non-blocking)
-    if (this.compositionEnabled && this.composer) {
-      this.runCompositionSuggestionsAsync(skill).catch((err) => {
-        console.error('Composition suggestion error:', err);
-      });
-    }
-
-    return skill;
   }
 
   /**
@@ -1916,8 +1096,6 @@ export class SkillBank {
     const deleted = await this.storage.deleteSkill(id, version);
     if (deleted) {
       this.emit({ type: 'skill:deleted', skillId: id });
-      // Also remove anti-patterns
-      this.antiPatterns.delete(id);
     }
     return deleted;
   }
@@ -2506,7 +1684,6 @@ export class SkillBank {
       byTag: {},
       avgSuccessRate: 0,
       totalUsage: 0,
-      totalAntiPatterns: 0,
     };
 
     // Initialize namespace stats if config is present
@@ -2532,12 +1709,6 @@ export class SkillBank {
       if (skill.metrics.successRate > 0) {
         successRateSum += skill.metrics.successRate;
         successRateCount++;
-      }
-
-      // Anti-patterns
-      const ap = this.antiPatterns.get(skill.id);
-      if (ap) {
-        stats.totalAntiPatterns += ap.length;
       }
 
       // Namespace stats
@@ -2815,7 +1986,6 @@ export interface SkillBankStats {
   byTag: Record<string, number>;
   avgSuccessRate: number;
   totalUsage: number;
-  totalAntiPatterns: number;
   /** Namespace breakdown (if namespace config is enabled) */
   byScope?: {
     personal: number;
