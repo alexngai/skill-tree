@@ -21,8 +21,7 @@ const testFiles = [
   "metrics.test.ts",
   "agents.test.ts",
   "validation.test.ts",
-  "learning.test.ts",
-  "import.test.ts",
+    "import.test.ts",
   "sqlite-indexer.test.ts",
   // New integration tests
   "config.test.ts",

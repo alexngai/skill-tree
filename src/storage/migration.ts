@@ -2,15 +2,13 @@
  * Storage migration utility
  *
  * Migrates skill data between storage backends (memory, filesystem, SQLite).
- * Copies skills, version history, lineage, candidates, and anti-patterns.
+ * Copies skills, version history, and lineage.
  */
 
 import type {
   StorageAdapter,
   Skill,
   SkillLineage,
-  LearningCandidateRecord,
-  AntiPatternRecord,
 } from '../types.js';
 
 /**
@@ -21,10 +19,6 @@ export interface MigrationOptions {
   skills?: boolean;
   /** Migrate version history and lineage */
   lineage?: boolean;
-  /** Migrate learning candidates (if supported by both backends) */
-  candidates?: boolean;
-  /** Migrate anti-patterns (if supported by both backends) */
-  antiPatterns?: boolean;
   /** Called for each item migrated */
   onProgress?: (item: MigrationProgressItem) => void;
   /** Whether to overwrite existing items in the target */
@@ -35,7 +29,7 @@ export interface MigrationOptions {
  * Progress item for migration callbacks
  */
 export interface MigrationProgressItem {
-  type: 'skill' | 'lineage' | 'candidate' | 'anti-pattern';
+  type: 'skill' | 'lineage';
   id: string;
   status: 'migrated' | 'skipped' | 'error';
   error?: string;
@@ -57,8 +51,6 @@ export interface MigrationResult {
   details: {
     skills: { migrated: number; skipped: number; errors: number };
     lineages: { migrated: number; skipped: number; errors: number };
-    candidates: { migrated: number; skipped: number; errors: number };
-    antiPatterns: { migrated: number; skipped: number; errors: number };
   };
 }
 
@@ -89,8 +81,6 @@ export async function migrateStorage(
   const opts: Required<MigrationOptions> = {
     skills: options.skills ?? true,
     lineage: options.lineage ?? true,
-    candidates: options.candidates ?? true,
-    antiPatterns: options.antiPatterns ?? true,
     onProgress: options.onProgress ?? (() => {}),
     overwrite: options.overwrite ?? false,
   };
@@ -103,8 +93,6 @@ export async function migrateStorage(
     details: {
       skills: { migrated: 0, skipped: 0, errors: 0 },
       lineages: { migrated: 0, skipped: 0, errors: 0 },
-      candidates: { migrated: 0, skipped: 0, errors: 0 },
-      antiPatterns: { migrated: 0, skipped: 0, errors: 0 },
     },
   };
 
@@ -116,16 +104,6 @@ export async function migrateStorage(
   // Migrate lineage
   if (opts.lineage) {
     await migrateLineages(source, target, opts, result);
-  }
-
-  // Migrate candidates
-  if (opts.candidates) {
-    await migrateCandidates(source, target, opts, result);
-  }
-
-  // Migrate anti-patterns
-  if (opts.antiPatterns) {
-    await migrateAntiPatterns(source, target, opts, result);
   }
 
   return result;
@@ -213,81 +191,3 @@ async function migrateLineages(
   }
 }
 
-async function migrateCandidates(
-  source: StorageAdapter,
-  target: StorageAdapter,
-  opts: Required<MigrationOptions>,
-  result: MigrationResult
-): Promise<void> {
-  // Only migrate if both adapters support candidates
-  if (!source.listCandidates || !target.saveCandidate) {
-    return;
-  }
-
-  const candidates = await source.listCandidates();
-
-  for (const candidate of candidates) {
-    result.totalProcessed++;
-    try {
-      if (!opts.overwrite && target.getCandidate) {
-        const existing = await target.getCandidate(candidate.id);
-        if (existing) {
-          result.skipped++;
-          result.details.candidates.skipped++;
-          opts.onProgress({ type: 'candidate', id: candidate.id, status: 'skipped' });
-          continue;
-        }
-      }
-
-      await target.saveCandidate(candidate);
-      result.migrated++;
-      result.details.candidates.migrated++;
-      opts.onProgress({ type: 'candidate', id: candidate.id, status: 'migrated' });
-    } catch (error) {
-      result.errors++;
-      result.details.candidates.errors++;
-      opts.onProgress({
-        type: 'candidate',
-        id: candidate.id,
-        status: 'error',
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-}
-
-async function migrateAntiPatterns(
-  source: StorageAdapter,
-  target: StorageAdapter,
-  opts: Required<MigrationOptions>,
-  result: MigrationResult
-): Promise<void> {
-  // Only migrate if both adapters support anti-patterns
-  if (!source.getAntiPatterns || !target.saveAntiPatterns) {
-    return;
-  }
-
-  const skills = await source.listSkills();
-
-  for (const skill of skills) {
-    try {
-      const patterns = await source.getAntiPatterns(skill.id);
-      if (!patterns || patterns.length === 0) continue;
-
-      result.totalProcessed++;
-      await target.saveAntiPatterns(skill.id, patterns);
-      result.migrated++;
-      result.details.antiPatterns.migrated++;
-      opts.onProgress({ type: 'anti-pattern', id: skill.id, status: 'migrated' });
-    } catch (error) {
-      result.errors++;
-      result.details.antiPatterns.errors++;
-      opts.onProgress({
-        type: 'anti-pattern',
-        id: skill.id,
-        status: 'error',
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-}

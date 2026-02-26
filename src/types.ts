@@ -516,30 +516,6 @@ export interface StorageAdapter {
   // Search
   searchSkills(query: string): Promise<Skill[]>;
 
-  // Learning candidate operations (optional - for extended storage)
-  /** Save a learning candidate */
-  saveCandidate?(candidate: LearningCandidateRecord): Promise<void>;
-  /** Get a candidate by ID */
-  getCandidate?(id: string): Promise<LearningCandidateRecord | null>;
-  /** List candidates with optional filtering */
-  listCandidates?(filter?: CandidateFilter): Promise<LearningCandidateRecord[]>;
-  /** Update candidate status */
-  updateCandidateStatus?(
-    id: string,
-    status: 'pending' | 'promoted' | 'rejected',
-    details?: { promotedToSkillId?: string; rejectionReason?: string }
-  ): Promise<boolean>;
-  /** Delete a candidate */
-  deleteCandidate?(id: string): Promise<boolean>;
-
-  // Anti-pattern operations (optional - for extended storage)
-  /** Save anti-patterns for a skill */
-  saveAntiPatterns?(skillId: string, patterns: AntiPatternRecord[]): Promise<void>;
-  /** Get anti-patterns for a skill */
-  getAntiPatterns?(skillId: string): Promise<AntiPatternRecord[]>;
-  /** List all anti-patterns */
-  listAntiPatterns?(): Promise<Array<{ skillId: string; patterns: AntiPatternRecord[] }>>;
-
   // Taxonomy operations (optional - for indexed skills)
   /** Place a skill in the taxonomy tree */
   placeInTaxonomy?(skillId: string, taxonomy: SkillTaxonomy): Promise<void>;
@@ -586,54 +562,6 @@ export function hasForkSupport(
   storage: StorageAdapter
 ): storage is StorageAdapter & { recordFork: NonNullable<StorageAdapter['recordFork']> } {
   return typeof (storage as StorageAdapter).recordFork === 'function';
-}
-
-/**
- * Learning candidate record for storage
- */
-export interface LearningCandidateRecord {
-  id: string;
-  kind: 'skill' | 'strategy' | 'pattern' | 'error-fix';
-  name: string;
-  content: unknown; // LearningContent from learning/types.ts
-  confidence: number;
-  source: {
-    trajectoryId: string;
-    provider: string;
-    extractedAt: Date;
-    turnRange?: [number, number];
-  };
-  tags?: string[];
-  reasoning?: string;
-  createdAt: Date;
-  updatedAt: Date;
-  status: 'pending' | 'promoted' | 'rejected';
-  promotedToSkillId?: string;
-  rejectionReason?: string;
-}
-
-/**
- * Filter for listing candidates
- */
-export interface CandidateFilter {
-  kind?: ('skill' | 'strategy' | 'pattern' | 'error-fix')[];
-  status?: ('pending' | 'promoted' | 'rejected')[];
-  minConfidence?: number;
-  createdAfter?: Date;
-  createdBefore?: Date;
-}
-
-/**
- * Anti-pattern record for storage
- */
-export interface AntiPatternRecord {
-  id: string;
-  pattern: string;
-  description: string;
-  context?: string;
-  severity: 'warning' | 'error';
-  learnedAt: Date;
-  occurrences: number;
 }
 
 export interface SkillFilter {

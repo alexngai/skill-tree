@@ -309,54 +309,6 @@ export {
   conditionalHook,
 } from "./hooks/index.js";
 
-// Learning (meta-learning integration layer)
-export {
-  // Providers
-  NaiveLearningProvider,
-  createNaiveProvider,
-
-  // Cognitive Core Provider
-  CognitiveCoreProvider,
-  createCognitiveCoreProvider,
-  createDefaultCognitiveCoreFactory,
-
-  // Types
-  type LearningKind,
-  type LearningCandidate,
-  type LearningContent,
-  type SkillContent,
-  type StrategyContent,
-  type PatternContent,
-  type ErrorFixContent,
-  type TriggerSpec,
-  type ExampleSpec,
-  type StepAttribution,
-  type LearningSource,
-  type LearningProvider,
-  type AnalyzeOptions,
-  type AnalyzeResult,
-  type OutcomeFeedback,
-  type OutcomeResult,
-  type CandidateUpdate,
-  type AntiPattern,
-  type NaiveProviderConfig,
-  type CognitiveCoreProviderConfig,
-  type CognitiveCoreProviderOptions,
-  type CognitiveCoreFactory,
-  type CCStep,
-  type CCTask,
-  type CCOutcome,
-  type CCTrajectory,
-  type CCPlaybook,
-  type CCProcessResult,
-  type CCBatchResult,
-  type CCLearningPipeline,
-  type CCPlaybookLibrary,
-  type CCMemorySystem,
-  type AnalysisResult,
-  type RejectedCandidate,
-} from "./learning/index.js";
-
 // Serving
 export {
   LoadoutCompiler,
