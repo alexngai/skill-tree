@@ -125,6 +125,7 @@ export {
 // Federation / Discovery
 export {
   discoverSkills,
+  hasSkilltreeDir,
   type DiscoveredSkill,
 } from "./federation/skilltree-config.js";
 
