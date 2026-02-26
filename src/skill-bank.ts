@@ -27,6 +27,8 @@ import type {
   SkillValidationSummary,
 } from './types.js';
 import { hasTaxonomySupport, hasSyncSupport } from './types.js';
+import { SyncManager } from './sync/sync-manager.js';
+import type { SyncConfig } from './sync/types.js';
 import { SkillValidator } from './validation/validator.js';
 import type { ValidatorConfig, SkillValidationResult } from './validation/types.js';
 import { SkillGraphServer } from './serving/graph-server.js';
@@ -129,6 +131,13 @@ export interface SkillBankConfig {
     /** Composer configuration */
     config?: ComposerConfig;
   };
+  /** Sync configuration for multi-agent collaboration */
+  sync?: {
+    /** Sync configuration (remote, agent identity, behavior, conflicts) */
+    config: SyncConfig;
+    /** Pull remote changes on initialize() (default: false) */
+    pullOnInit?: boolean;
+  };
 }
 
 /**
@@ -188,6 +197,12 @@ export class SkillBank {
 
   /** Pending composition suggestions */
   private compositionSuggestions = new Map<string, CompositionSuggestion[]>();
+
+  /** Sync manager for multi-agent collaboration */
+  private syncManager?: SyncManager;
+
+  /** Whether to pull on initialize */
+  private syncPullOnInit = false;
 
   constructor(config: SkillBankConfig = {}) {
     // Initialize hook registry (use provided or create new)
@@ -259,6 +274,21 @@ export class SkillBank {
         storage: undefined, // Will be set after storage is initialized
       });
     }
+
+    // Initialize sync if configured
+    if (config.sync) {
+      if (!this.basePath) {
+        throw new Error(
+          'Sync requires filesystem storage. Configure storage: { type: "filesystem", basePath: "..." }'
+        );
+      }
+      this.syncManager = new SyncManager({
+        repoPath: this.basePath,
+        config: config.sync.config,
+        hookRegistry: this.hookRegistry,
+      });
+      this.syncPullOnInit = config.sync.pullOnInit ?? false;
+    }
   }
 
   /**
@@ -270,6 +300,14 @@ export class SkillBank {
     // Set storage on validator if enabled
     if (this.validator) {
       this.validator.setStorage(this.storage);
+    }
+
+    // Initialize sync if configured
+    if (this.syncManager) {
+      await this.syncManager.initialize();
+      if (this.syncPullOnInit) {
+        await this.syncManager.pull();
+      }
     }
 
     this.initialized = true;
@@ -284,7 +322,9 @@ export class SkillBank {
    * Shutdown the skill bank cleanly
    */
   async shutdown(): Promise<void> {
-    // Nothing to shutdown currently
+    if (this.syncManager) {
+      await this.syncManager.shutdown();
+    }
   }
 
   /**
@@ -1753,6 +1793,35 @@ export class SkillBank {
     }
 
     return { imported, failed };
+  }
+
+  // ==========================================================================
+  // Sync (Multi-Agent Collaboration)
+  // ==========================================================================
+
+  /**
+   * Access the sync manager for multi-agent skill synchronization.
+   *
+   * Requires sync to be configured in SkillBankConfig:
+   * ```typescript
+   * const bank = new SkillBank({
+   *   storage: { type: 'filesystem', basePath: './skills' },
+   *   sync: {
+   *     config: createDefaultSyncConfig('git@github.com:org/skills.git', 'agent-1'),
+   *     pullOnInit: true,
+   *   },
+   * });
+   * ```
+   *
+   * @throws Error if sync is not configured
+   */
+  get sync(): SyncManager {
+    if (!this.syncManager) {
+      throw new Error(
+        'Sync not configured. Provide sync config in SkillBankConfig: { sync: { config: createDefaultSyncConfig(...) } }'
+      );
+    }
+    return this.syncManager;
   }
 
   // ==========================================================================

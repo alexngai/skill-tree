@@ -350,6 +350,11 @@ export {
   createGitSyncAdapter,
   type GitSyncAdapterOptions,
 
+  // Sync Manager
+  SyncManager,
+  createSyncManager,
+  type SyncManagerOptions,
+
   // Conflict Store
   ConflictStore,
   createConflictStore,

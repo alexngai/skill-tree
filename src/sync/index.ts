@@ -66,6 +66,10 @@ export {
 } from './hierarchical-sync-adapter.js';
 export type { HierarchicalSyncAdapterOptions } from './hierarchical-sync-adapter.js';
 
+// Sync Manager (SkillBank integration)
+export { SyncManager, createSyncManager } from './sync-manager.js';
+export type { SyncManagerOptions } from './sync-manager.js';
+
 // Helper to create a default config
 export function createDefaultSyncConfig(
   remoteUrl: string,
