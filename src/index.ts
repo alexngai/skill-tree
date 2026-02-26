@@ -122,6 +122,12 @@ export {
   type MigrationProgressItem,
 } from "./storage/index.js";
 
+// Federation / Discovery
+export {
+  discoverSkills,
+  type DiscoveredSkill,
+} from "./federation/skilltree-config.js";
+
 // Versioning
 export {
   // Semver utilities
