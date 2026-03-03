@@ -16,6 +16,18 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 /**
+ * Resolve the skilltree directory name for a given repo root.
+ * Priority: SKILL_TREE_PROJECT_DIR env var > .swarm/skilltree exists > .skilltree
+ */
+export function resolveSkilltreeDir(repoRoot: string): string {
+  const envDir = process.env.SKILL_TREE_PROJECT_DIR;
+  if (envDir) return path.join(repoRoot, envDir);
+  const swarmDir = path.join(repoRoot, '.swarm', 'skilltree');
+  if (fs.existsSync(swarmDir)) return swarmDir;
+  return path.join(repoRoot, '.skilltree');
+}
+
+/**
  * .skilltree/config.json format
  */
 export interface SkilltreeConfig {
@@ -74,7 +86,7 @@ export const DEFAULT_CONFIG: SkilltreeConfig = {
  * Check if a directory has a .skilltree directory
  */
 export async function hasSkilltreeDir(repoRoot: string): Promise<boolean> {
-  const skilltreeDir = path.join(repoRoot, '.skilltree');
+  const skilltreeDir = resolveSkilltreeDir(repoRoot);
   try {
     const stat = await fs.promises.stat(skilltreeDir);
     return stat.isDirectory();
@@ -87,7 +99,7 @@ export async function hasSkilltreeDir(repoRoot: string): Promise<boolean> {
  * Get the .skilltree directory path
  */
 export function getSkilltreeDir(repoRoot: string): string {
-  return path.join(repoRoot, '.skilltree');
+  return resolveSkilltreeDir(repoRoot);
 }
 
 /**
@@ -129,7 +141,7 @@ function validateConfig(config: Partial<SkilltreeConfig>): SkilltreeConfig {
  * Load .skilltree/config.json from a repository root
  */
 export async function loadSkilltreeConfig(repoRoot: string): Promise<SkilltreeConfig> {
-  const configPath = path.join(repoRoot, '.skilltree', 'config.json');
+  const configPath = path.join(getSkilltreeDir(repoRoot), 'config.json');
 
   try {
     const content = await fs.promises.readFile(configPath, 'utf-8');
