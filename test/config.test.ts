@@ -370,8 +370,7 @@ indexer:
   console.log('\nDefault Configuration:');
 
   await test('DEFAULT_CONFIG has correct storage defaults', () => {
-    assertEqual(DEFAULT_CONFIG.storage.type, 'sqlite');
-    assertEqual(DEFAULT_CONFIG.storage.path, '~/.skill-tree/skills.db');
+    assertEqual(DEFAULT_CONFIG.storage.path, '~/.skill-tree');
   });
 
   await test('DEFAULT_CONFIG has correct indexer defaults', () => {
@@ -409,7 +408,7 @@ indexer:
     const loader = new ConfigLoader('/nonexistent/config.yaml');
     const config = loader.load();
 
-    assertEqual(config.storage.type, DEFAULT_CONFIG.storage.type);
+    assertEqual(config.storage.path, DEFAULT_CONFIG.storage.path);
     assertEqual(config.indexer.batch_size, DEFAULT_CONFIG.indexer.batch_size);
 
     cleanup();
@@ -420,7 +419,7 @@ indexer:
 
     const configContent = `
 storage:
-  type: filesystem
+  path: /custom/path
 indexer:
   batch_size: 50
 `;
@@ -430,7 +429,7 @@ indexer:
     const config = loader.load();
 
     // File values override defaults
-    assertEqual(config.storage.type, 'filesystem');
+    assertEqual(config.storage.path, '/custom/path');
     assertEqual(config.indexer.batch_size, 50);
 
     // Defaults preserved for non-overridden values
@@ -446,7 +445,7 @@ indexer:
     const config1 = loader.load();
     const config2 = loader.getConfig();
 
-    assertEqual(config1.storage.type, config2.storage.type);
+    assertEqual(config1.storage.path, config2.storage.path);
 
     cleanup();
   });
@@ -458,10 +457,10 @@ indexer:
     loader.load();
 
     const config = loader.override({
-      storage: { type: 'memory' },
+      storage: { path: '/override/path' },
     });
 
-    assertEqual(config.storage.type, 'memory');
+    assertEqual(config.storage.path, '/override/path');
     // Other values preserved
     assertEqual(config.indexer.batch_size, DEFAULT_CONFIG.indexer.batch_size);
 
@@ -474,7 +473,7 @@ indexer:
     const loader = new ConfigLoader(TEST_CONFIG_PATH);
     loader.load();
 
-    assertEqual(loader.get<string>('storage.type'), 'sqlite');
+    assertEqual(loader.get<string>('storage.path'), expandPath('~/.skill-tree'));
     assertEqual(loader.get<number>('indexer.batch_size'), 10);
     assertEqual(loader.get<unknown>('nonexistent.path'), undefined);
 
@@ -577,7 +576,7 @@ indexer:
     const config = loader.load();
 
     // Should fall back to defaults
-    assertEqual(config.storage.type, DEFAULT_CONFIG.storage.type);
+    assertEqual(config.storage.path, DEFAULT_CONFIG.storage.path);
 
     cleanup();
   });
@@ -595,7 +594,7 @@ indexer:
     const config = loader.load();
 
     // Should fall back to defaults
-    assertEqual(config.storage.type, DEFAULT_CONFIG.storage.type);
+    assertEqual(config.storage.path, DEFAULT_CONFIG.storage.path);
 
     cleanup();
   });

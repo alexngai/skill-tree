@@ -80,7 +80,7 @@ describe('SkillBank sync config', () => {
           config: createDefaultSyncConfig('git@github.com:org/skills.git', 'agent-1'),
         },
       });
-    }).toThrow('Sync requires filesystem storage');
+    }).toThrow('Sync requires a basePath');
   });
 
   it('throws when accessing .sync without sync configured', async () => {
@@ -91,7 +91,7 @@ describe('SkillBank sync config', () => {
 
   it('creates SyncManager when sync is configured with filesystem storage', () => {
     const bank = new SkillBank({
-      storage: { type: 'filesystem', basePath: '/tmp/test-skills' },
+      storage: { basePath: '/tmp/test-skills' },
       sync: {
         config: createDefaultSyncConfig('git@github.com:org/skills.git', 'agent-1'),
       },
@@ -231,7 +231,7 @@ describe('SkillBank sync lifecycle', () => {
 
   it('initialize sets up sync and shutdown cleans up', async () => {
     const bank = new SkillBank({
-      storage: { type: 'filesystem', basePath: REPO_DIR },
+      storage: { basePath: REPO_DIR },
       sync: {
         config: createDefaultSyncConfig(REMOTE_DIR, 'test-agent'),
       },

@@ -588,9 +588,7 @@ export interface SkillFilter {
 }
 
 export interface StorageConfig {
-  /** Storage type */
-  type: 'filesystem' | 'sqlite' | 'memory';
-  /** Base path for filesystem storage */
+  /** Base path for skill storage */
   basePath?: string;
   /** Whether to use OpenSkills-compatible format */
   openSkillsCompatible?: boolean;

@@ -103,6 +103,13 @@ export class SkillGraphServer {
     }
   }
 
+  /**
+   * Restore loadout state from persisted data
+   */
+  restoreState(state: LoadoutState): void {
+    this.state = state;
+  }
+
   // ===========================================================================
   // ORCHESTRATOR API - External control of loadout state
   // ===========================================================================

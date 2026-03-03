@@ -63,6 +63,7 @@ export const DEFAULT_CONFIG: SkilltreeConfig = {
   exclude: [
     'node_modules',
     '.git',
+    '.cache',
     'dist',
     'build',
     'coverage',
@@ -159,6 +160,26 @@ export async function initSkilltreeDir(
   // Create skills directory
   const skillsDir = getSkillsDir(repoRoot, fullConfig);
   await fs.promises.mkdir(skillsDir, { recursive: true });
+
+  // Create .cache directory for SQLite index
+  const cacheDir = path.join(skilltreeDir, '.cache');
+  await fs.promises.mkdir(cacheDir, { recursive: true });
+
+  // Write .gitignore to exclude cache from version control
+  const gitignorePath = path.join(skilltreeDir, '.gitignore');
+  try {
+    const existing = await fs.promises.readFile(gitignorePath, 'utf-8');
+    if (!existing.includes('.cache')) {
+      await fs.promises.writeFile(
+        gitignorePath,
+        existing.trimEnd() + '\n.cache/\n',
+        'utf-8'
+      );
+    }
+  } catch {
+    // No existing .gitignore — create one
+    await fs.promises.writeFile(gitignorePath, '.cache/\n', 'utf-8');
+  }
 
   // Write config.json if custom config provided
   if (config && Object.keys(config).length > 0) {

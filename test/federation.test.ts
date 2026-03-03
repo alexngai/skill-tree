@@ -428,7 +428,7 @@ await test('adds a remote via SkillBank', async () => {
     await createMockRemoteRepo(remoteDir, []);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -452,7 +452,7 @@ await test('lists remotes via SkillBank', async () => {
     await createMockRemoteRepo(remoteDir, []);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -482,7 +482,7 @@ await test('removes a remote via SkillBank', async () => {
     await createMockRemoteRepo(remoteDir, []);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -512,7 +512,7 @@ await test('browses skills from remote', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -538,7 +538,7 @@ await test('browses a specific skill', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -571,7 +571,7 @@ await test('imports skill with link mode (default)', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -607,7 +607,7 @@ await test('imports skill with fork mode', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -646,7 +646,7 @@ await test('imports skill with custom ID in link mode', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -680,7 +680,7 @@ await test('prevents import collision without overwrite', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -712,7 +712,7 @@ await test('allows import collision with overwrite', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -743,7 +743,7 @@ await test('returns error for non-existent skill', async () => {
     await createMockRemoteRepo(remoteDir, []);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -777,7 +777,7 @@ await test('checks upstream with no updates', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -805,7 +805,7 @@ await test('unlinks a skill (converts link to fork)', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -837,7 +837,7 @@ await test('throws error when unlinking non-linked skill', async () => {
   const tempDir = createTempDir('upstream-unlink-error');
   try {
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -870,7 +870,7 @@ await test('requires writable remote for share', async () => {
     await createMockRemoteRepo(remoteDir, []);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -898,7 +898,7 @@ await test('returns error for non-existent local skill', async () => {
     await createMockRemoteRepo(remoteDir, []);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -921,7 +921,7 @@ await test('returns error for non-existent remote', async () => {
   const tempDir = createTempDir('share-no-remote');
   try {
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -1025,7 +1025,7 @@ await test('discovers skills in .skilltree/skills/', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -1057,7 +1057,7 @@ await test('discovers lowercase skill.md files', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -1102,7 +1102,7 @@ await test('respects config.json with explicit paths', async () => {
     );
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -1172,7 +1172,7 @@ Test
     execSync('git add -A && git commit -m "Add more files"', { cwd: remoteDir, stdio: 'pipe' });
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -1203,7 +1203,7 @@ await test('imports skill from .skilltree/skills/', async () => {
     ]);
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -1245,7 +1245,7 @@ await test('handles config.json with namespace', async () => {
     );
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 
@@ -1277,7 +1277,7 @@ await test('returns empty for repo without .skilltree directory', async () => {
     execSync('git add -A && git commit -m "Init"', { cwd: remoteDir, stdio: 'pipe' });
 
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: tempDir },
+      storage: { basePath: tempDir },
     });
     await bank.initialize();
 

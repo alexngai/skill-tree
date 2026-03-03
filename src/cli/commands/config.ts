@@ -23,7 +23,7 @@ export const configCommand = new Command('config')
 configCommand
   .command('show')
   .description('Show current configuration')
-  .option('--path <path>', 'Path to specific config value (e.g., storage.type)')
+  .option('--path <path>', 'Path to specific config value (e.g., storage.path)')
   .action((options) => {
     const globalOpts = configCommand.parent?.opts() || {};
     const configPath = globalOpts.config as string | undefined;
@@ -167,14 +167,8 @@ configCommand
       // Check required fields
       const errors: string[] = [];
 
-      if (!config.storage.type) {
-        errors.push('storage.type is required');
-      }
       if (!config.storage.path) {
         errors.push('storage.path is required');
-      }
-      if (!['sqlite', 'filesystem', 'memory'].includes(config.storage.type)) {
-        errors.push(`storage.type must be one of: sqlite, filesystem, memory`);
       }
 
       if (config.indexer.min_confidence < 0 || config.indexer.min_confidence > 1) {

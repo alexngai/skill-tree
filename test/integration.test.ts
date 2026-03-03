@@ -143,7 +143,6 @@ async function runTests() {
     // Create config file
     const configContent = `
 storage:
-  type: filesystem
   path: ${TEST_DIR}/skills
 `;
     fs.writeFileSync(TEST_CONFIG_PATH, configContent);
@@ -153,7 +152,6 @@ storage:
 
     const skillBank = new SkillBank({
       storage: {
-        type: config.storage.type as 'filesystem',
         basePath: config.storage.path,
       },
     });

@@ -7,9 +7,7 @@
  * Storage configuration
  */
 export interface StorageConfig {
-  /** Storage type */
-  type: 'sqlite' | 'filesystem' | 'memory';
-  /** Path to storage (for sqlite and filesystem) */
+  /** Path to .skilltree directory */
   path: string;
 }
 
@@ -95,8 +93,7 @@ export type PartialSkillTreeConfig = {
  */
 export const DEFAULT_CONFIG: SkillTreeConfig = {
   storage: {
-    type: 'sqlite',
-    path: '~/.skill-tree/skills.db',
+    path: '~/.skill-tree',
   },
   indexer: {
     sources: [],

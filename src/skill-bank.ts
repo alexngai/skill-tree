@@ -57,7 +57,8 @@ import {
 } from './federation/index.js';
 import { AdapterRegistry, adapterRegistry, claudeCodeAdapter } from './adapters/index.js';
 import { ManualExtractor, AutomaticExtractor, type ExtractOptions } from './extraction/index.js';
-import { MemoryStorageAdapter, FilesystemStorageAdapter } from './storage/index.js';
+import { MemoryStorageAdapter } from './storage/base.js';
+import { CachedStorageAdapter } from './storage/cached.js';
 import { LineageTracker, type NewVersionOptions, type ForkOptions, type RollbackOptions } from './versioning/index.js';
 import {
   SemanticMatcher,
@@ -84,7 +85,7 @@ export interface SkillBankConfig {
   /** Storage configuration */
   storage?:
     | { type: 'memory' }
-    | { type: 'filesystem'; basePath: string; openSkillsCompatible?: boolean };
+    | { basePath: string; openSkillsCompatible?: boolean };
   /** LLM provider for automatic extraction */
   llmProvider?: LLMProvider;
   /** Custom session adapters to register */
@@ -211,9 +212,11 @@ export class SkillBank {
     // Initialize activation manager with shared hook registry
     this.activationManager = new ActivationManager(config.activation, this.hookRegistry);
     // Initialize storage
-    if (config.storage?.type === 'filesystem') {
+    if (config.storage && 'type' in config.storage && config.storage.type === 'memory') {
+      this.storage = new MemoryStorageAdapter();
+    } else if (config.storage && 'basePath' in config.storage) {
       this.basePath = config.storage.basePath;
-      this.storage = new FilesystemStorageAdapter({
+      this.storage = new CachedStorageAdapter({
         basePath: config.storage.basePath,
         openSkillsCompatible: config.storage.openSkillsCompatible ?? true,
       });
@@ -279,7 +282,7 @@ export class SkillBank {
     if (config.sync) {
       if (!this.basePath) {
         throw new Error(
-          'Sync requires filesystem storage. Configure storage: { type: "filesystem", basePath: "..." }'
+          'Sync requires a basePath. Configure storage: { basePath: "..." }'
         );
       }
       this.syncManager = new SyncManager({
@@ -1805,7 +1808,7 @@ export class SkillBank {
    * Requires sync to be configured in SkillBankConfig:
    * ```typescript
    * const bank = new SkillBank({
-   *   storage: { type: 'filesystem', basePath: './skills' },
+   *   storage: { basePath: './skills' },
    *   sync: {
    *     config: createDefaultSyncConfig('git@github.com:org/skills.git', 'agent-1'),
    *     pullOnInit: true,
@@ -1837,7 +1840,7 @@ export class SkillBank {
 
     if (!this.basePath) {
       throw new Error(
-        'Federation requires filesystem storage. Configure storage: { type: "filesystem", basePath: "..." }'
+        'Federation requires a basePath. Configure storage: { basePath: "..." }'
       );
     }
 

@@ -114,9 +114,11 @@ export {
   MemoryStorageAdapter,
   FilesystemStorageAdapter,
   SQLiteStorageAdapter,
+  CachedStorageAdapter,
   migrateStorage,
   type FilesystemStorageConfig,
   type SQLiteStorageConfig,
+  type CachedStorageConfig,
   type MigrationOptions,
   type MigrationResult,
   type MigrationProgressItem,
@@ -383,34 +385,3 @@ export {
   type SkillSyncState,
 } from "./sync/index.js";
 
-// MCP Tools and Server
-export {
-  // Tool definitions
-  loadoutListTool,
-  loadoutSearchTool,
-  loadoutAddTool,
-  loadoutRemoveTool,
-  loadoutProfileTool,
-  loadoutSetTool,
-  loadoutTools,
-  skillExpandTool,
-  skillCollapseTool,
-  skillUseTool,
-  skillGetTool,
-  skillTools,
-  allTools,
-  getToolDefinition,
-  getToolNames,
-  type ToolDefinition,
-
-  // Handlers
-  createToolHandlers,
-  executeToolCall,
-  type ToolHandler,
-  type ToolResult as McpToolResult,
-
-  // Server
-  SkillTreeMcpServer,
-  createMcpServer,
-  type McpServerConfig,
-} from "./mcp/index.js";

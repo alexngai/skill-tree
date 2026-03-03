@@ -68,7 +68,7 @@ async function runTests() {
   await test('creates with filesystem storage', async () => {
     await cleanup();
     const bank = createSkillBank({
-      storage: { type: 'filesystem', basePath: TEST_DIR },
+      storage: { basePath: TEST_DIR },
     });
     await bank.initialize();
 

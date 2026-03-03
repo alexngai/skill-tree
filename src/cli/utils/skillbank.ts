@@ -25,7 +25,6 @@ export async function createSkillBankFromOptions(options: GlobalOptions): Promis
 
   const skillBank = new SkillBank({
     storage: {
-      type: 'filesystem',
       basePath: skillPath,
       openSkillsCompatible: true,
     },
