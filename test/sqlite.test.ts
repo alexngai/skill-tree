@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { SQLiteStorageAdapter } from '../src/storage/sqlite.js';
 import type { Skill, SkillVersion } from '../src/types.js';
@@ -75,20 +76,15 @@ function createTestSkill(id: string, version: string = '1.0.0'): Skill {
 }
 
 // Test database path
-const testDbPath = path.join(process.cwd(), 'test', '.test-sqlite.db');
+const testDbPath = path.join(os.tmpdir(), `skill-tree-sqlite-test-${Date.now()}`, '.test-sqlite.db');
 
-// Cleanup function
+// Cleanup function — removes and recreates the temp dir
+const testDbDir = path.dirname(testDbPath);
 function cleanup() {
-  if (fs.existsSync(testDbPath)) {
-    fs.unlinkSync(testDbPath);
+  if (fs.existsSync(testDbDir)) {
+    fs.rmSync(testDbDir, { recursive: true });
   }
-  // Also clean up WAL files
-  if (fs.existsSync(`${testDbPath}-wal`)) {
-    fs.unlinkSync(`${testDbPath}-wal`);
-  }
-  if (fs.existsSync(`${testDbPath}-shm`)) {
-    fs.unlinkSync(`${testDbPath}-shm`);
-  }
+  fs.mkdirSync(testDbDir, { recursive: true });
 }
 
 async function runTests() {
@@ -112,15 +108,13 @@ async function runTests() {
   });
 
   await test('creates database in nested directory', async () => {
-    const nestedPath = path.join(process.cwd(), 'test', 'nested', 'dir', 'test.db');
+    const nestedPath = path.join(os.tmpdir(), `skill-tree-sqlite-nested-test-${Date.now()}`, 'nested', 'dir', 'test.db');
     const adapter = new SQLiteStorageAdapter({ dbPath: nestedPath });
     await adapter.initialize();
     assert(fs.existsSync(nestedPath), 'Database file should exist');
     adapter.close();
     // Cleanup
-    fs.unlinkSync(nestedPath);
-    fs.rmdirSync(path.dirname(nestedPath));
-    fs.rmdirSync(path.dirname(path.dirname(nestedPath)));
+    fs.rmSync(path.dirname(path.dirname(path.dirname(nestedPath))), { recursive: true });
   });
 
   await test('throws if operations called before initialize', async () => {

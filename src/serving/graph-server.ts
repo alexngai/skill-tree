@@ -8,7 +8,6 @@
  */
 
 import type { Skill, StorageAdapter } from '../types.js';
-import type { SemanticMatcher } from '../matching/index.js';
 import type {
   LoadoutCriteria,
   LoadoutState,
@@ -69,7 +68,6 @@ export class SkillGraphServer {
   constructor(
     private storage: StorageAdapter,
     config?: GraphServerConfig,
-    semanticMatcher?: SemanticMatcher
   ) {
     // Merge built-in profiles with user profiles (user profiles override built-ins)
     this.config = {
@@ -78,7 +76,7 @@ export class SkillGraphServer {
       profiles: { ...builtInProfiles, ...DEFAULT_CONFIG.profiles, ...config?.profiles },
     };
 
-    this.compiler = new LoadoutCompiler(storage, semanticMatcher);
+    this.compiler = new LoadoutCompiler(storage);
     this.projectDetector = new ProjectDetector();
     this.viewRenderer = new ViewRenderer({
       includeTokenEstimates: this.config.includeTokenEstimates,

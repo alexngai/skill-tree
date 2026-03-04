@@ -74,9 +74,6 @@ export interface Skill {
   /** Serving-specific configuration for loadout/expansion behavior */
   serving?: SkillServingMetadata;
 
-  // Validation
-  /** Last validation result (stored as summary for space efficiency) */
-  lastValidation?: SkillValidationSummary;
 }
 
 /**
@@ -143,24 +140,6 @@ export interface SkillMetrics {
   avgExecutionTime?: number;
   /** Average confidence from matching */
   averageConfidence?: number;
-}
-
-/**
- * Compact validation result stored in skill
- */
-export interface SkillValidationSummary {
-  /** Validation status */
-  status: 'passed' | 'failed' | 'partial' | 'skipped' | 'error';
-  /** Pass rate (0-1) */
-  passRate: number;
-  /** Number of tests passed */
-  passedCount: number;
-  /** Number of tests failed */
-  failedCount: number;
-  /** When validation was run */
-  validatedAt: Date;
-  /** Recommended action */
-  recommendedAction?: 'none' | 'review' | 'update' | 'deprecate' | 'delete';
 }
 
 export interface SkillSource {
@@ -419,83 +398,6 @@ export interface TrajectoryOutcome {
 }
 
 // =============================================================================
-// EXTRACTION TYPES
-// =============================================================================
-
-/**
- * Configuration for skill extraction
- */
-export interface ExtractionConfig {
-  /** Extraction mode */
-  mode: 'manual' | 'automatic' | 'hybrid';
-  /** Quality gates to apply */
-  qualityGates: QualityGate[];
-  /** Minimum confidence score (0-1) for automatic extraction */
-  minConfidence?: number;
-  /** LLM to use for extraction (if automatic) */
-  llmProvider?: LLMProvider;
-}
-
-export interface QualityGate {
-  /** Gate name */
-  name: string;
-  /** Gate type */
-  type: 'reusability' | 'non-trivial' | 'verified' | 'specific' | 'custom';
-  /** Description of what this gate checks */
-  description: string;
-  /** Whether this gate is required to pass */
-  required: boolean;
-}
-
-/**
- * Result of extraction attempt
- */
-export interface ExtractionResult {
-  /** Whether extraction succeeded */
-  success: boolean;
-  /** Extracted skill (if successful) */
-  skill?: Skill;
-  /** Confidence score (0-1) */
-  confidence: number;
-  /** Quality gate results */
-  gateResults: QualityGateResult[];
-  /** Reason for failure (if failed) */
-  failureReason?: string;
-  /** Source trajectory info */
-  sourceTrajectory: {
-    sessionId: string;
-    turnRange: [number, number];
-  };
-}
-
-export interface QualityGateResult {
-  /** Gate name */
-  gateName: string;
-  /** Whether the gate passed */
-  passed: boolean;
-  /** Score (0-1) */
-  score: number;
-  /** Explanation */
-  explanation: string;
-}
-
-/**
- * Manual extraction request
- */
-export interface ManualExtractionRequest {
-  /** Session to extract from (optional, can be inferred from trajectory) */
-  sessionId?: string;
-  /** Turn range to extract [start, end] */
-  turnRange?: [number, number];
-  /** Suggested skill name */
-  suggestedName?: string;
-  /** User-provided description */
-  description?: string;
-  /** Tags to apply */
-  tags?: string[];
-}
-
-// =============================================================================
 // STORAGE TYPES
 // =============================================================================
 
@@ -618,27 +520,6 @@ export interface SessionAdapter {
 }
 
 // =============================================================================
-// LLM PROVIDER TYPES (for automatic extraction)
-// =============================================================================
-
-export interface LLMProvider {
-  /** Provider name */
-  name: string;
-
-  /** Generate completion */
-  complete(prompt: string, options?: LLMOptions): Promise<string>;
-
-  /** Generate structured output */
-  completeStructured<T>(prompt: string, schema: object, options?: LLMOptions): Promise<T>;
-}
-
-export interface LLMOptions {
-  temperature?: number;
-  maxTokens?: number;
-  model?: string;
-}
-
-// =============================================================================
 // EVENT TYPES (for hooks/observers)
 // =============================================================================
 
@@ -646,9 +527,6 @@ export type SkillTreeEvent =
   | { type: 'skill:created'; skill: Skill }
   | { type: 'skill:updated'; skill: Skill; previousVersion: string }
   | { type: 'skill:deprecated'; skillId: string }
-  | { type: 'skill:deleted'; skillId: string }
-  | { type: 'extraction:started'; sessionId: string }
-  | { type: 'extraction:completed'; result: ExtractionResult }
-  | { type: 'extraction:failed'; error: string };
+  | { type: 'skill:deleted'; skillId: string };
 
 export type SkillTreeEventHandler = (event: SkillTreeEvent) => void | Promise<void>;

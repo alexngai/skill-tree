@@ -4,31 +4,26 @@ This file provides guidance for Claude Code when working with this repository.
 
 ## Project Overview
 
-**skill-tree** is a TypeScript library for managing agent skill versions and evolution. It extracts, iterates, and adapts skills from agent trajectories, enabling AI agents to build and maintain reusable skill libraries.
+**skill-tree** is a TypeScript library for managing agent skill versions and evolution. It provides versioned skill storage, a serving layer for dynamic loadouts, multi-agent sync, and federation across repositories.
 
 ## Key Architecture
 
 ```
 src/
-├── index.ts              # Main exports
+├── index.ts              # Main exports (barrel)
 ├── skill-bank.ts         # Main orchestrator (SkillBank class)
 ├── types.ts              # Core type definitions
-├── semver.ts             # Semantic versioning utilities
-├── adapters/             # Session format adapters (Claude Code, OpenAI, etc.)
-├── extraction/           # Manual and automatic skill extraction
-├── storage/              # Storage adapters (memory, filesystem, SQLite)
-├── matching/             # Semantic skill matching with embeddings
-├── versioning/           # Lineage tracking and version management
-├── learning/             # Learning providers for skill extraction
-│   ├── types.ts          # LearningProvider interface, candidate types
-│   └── providers/        # Provider implementations
-│       ├── naive.ts      # Simple heuristic-based extraction
-│       └── cognitive-core.ts  # Advanced batch learning via cognitive-core
-├── validation/           # Skill validation and testing
-├── metrics/              # Usage tracking and analytics
-├── hooks/                # Event hooks and activation system
-├── agents/               # AGENTS.md generation and parsing
-├── composition/          # Skill composition and merging
+├── adapters/             # Session format adapters (Claude Code, OpenAI, etc.) — standalone utilities, not wired into SkillBank
+├── storage/              # Storage adapters (memory, cached filesystem+SQLite)
+├── versioning/           # Lineage tracking, version management, skill merging
+├── hooks/                # Event hooks and hook registry
+├── agents/               # AGENTS.md generation, parsing, and bidirectional sync
+├── serving/              # Serving layer (loadouts, profiles, token budgeting)
+├── federation/           # Remote repository connections and skill sharing
+├── sync/                 # Git-based multi-agent sync
+├── config/               # Configuration loading
+├── services/             # Indexer and sync services
+├── import/               # Skill import utilities
 └── cli/                  # Command-line interface
 ```
 
@@ -42,16 +37,35 @@ A reusable piece of knowledge with:
 - `verification`: How to verify success
 - Semantic versioning and lineage tracking
 
-### Trajectory
-An agent session parsed into structured turns (user, assistant, tool interactions) with metadata and outcome.
+### SkillBank
+Main orchestrator. Unified interface for CRUD, versioning, serving, sync, and federation. Created via `createSkillBank(config)`.
 
-### LearningProvider
-Interface for extracting candidates from trajectories. Two implementations:
-- `NaiveLearningProvider`: Simple, synchronous extraction
-- `CognitiveCoreProvider`: Advanced batch learning with dependency injection
+### SkillGraphServer
+Serving layer created via `bank.createServingLayer()`. Manages dynamic skill loadouts with expand/collapse, profiles, and token budgeting. Has separate orchestrator API and agent API.
 
-### LearningCandidate
-Extracted knowledge before promotion to a versioned skill. Has kinds: `skill`, `strategy`, `pattern`, `error-fix`.
+### Storage
+Two storage backends:
+- `MemoryStorageAdapter`: In-memory (for testing)
+- `CachedStorageAdapter`: JSON filesystem (source of truth) + SQLite cache (fast queries)
+
+### HookRegistry
+Async event hook system. Two levels:
+- `bank.on(handler)`: Simple synchronous event listeners for `skill:created/updated/deleted/deprecated`
+- `bank.getHookRegistry().register()`: Advanced async hooks with priority, filtering, and storage-level events (`storage:after-save`, `storage:after-delete`)
+
+## SkillBank Public API
+
+```
+Lifecycle:     initialize(), shutdown()
+CRUD:          getSkill(), listSkills(filter), searchSkills(), saveSkill(), deleteSkill(), deprecateSkill()
+Versioning:    createVersion(), forkSkill(), getVersionHistory(), getLineage(), rollbackSkill(), compareVersions()
+Events:        on(), off(), getEventHandlerCount()
+Utilities:     getStats(), exportAll(), importSkills()
+Accessors:     getStorage(), getHookRegistry()
+Serving:       createServingLayer()
+Sync:          sync (getter → SyncManager)
+Federation:    federation (getter → FederationManager)
+```
 
 ## Development Commands
 
@@ -63,7 +77,7 @@ npm run build
 npm test
 
 # Run specific test file
-npx tsx test/learning.test.ts
+npx vitest run test/skill-bank.test.ts
 
 # Type check
 npx tsc --noEmit
@@ -71,69 +85,28 @@ npx tsc --noEmit
 
 ## Testing Patterns
 
-Tests use a simple test harness in `test/run-all.ts`. Each test file exports tests via `describe()` and `it()` functions.
+Tests use vitest with a custom test harness. Each test file wraps suites in `describe()/it()`:
 
 ```typescript
 describe('My Feature', () => {
-  it('does something', () => {
-    // assertions
+  it('passes all tests', async () => {
+    const failed = await runTests();
+    expect(failed).toBe(0);
   });
 });
 ```
 
-Mock factories are used for dependency injection testing, especially for `CognitiveCoreProvider`:
-
-```typescript
-function createMockCognitiveCoreFactory(): CognitiveCoreFactory & MockInspection {
-  // Returns mock implementations with inspection helpers
-}
-```
-
-## CognitiveCoreProvider
-
-This provider integrates with [cognitive-core](./references/cognitive-core/) (Atlas) for advanced learning. Key design decisions:
-
-1. **Dependency Injection**: Uses `CognitiveCoreFactory` interface instead of direct imports to avoid `tsconfig.json` `rootDir` issues and maintain clean separation.
-
-2. **Batch Accumulation**: Accumulates trajectories until `minTrajectories` threshold, then runs batch extraction for cross-trajectory pattern detection.
-
-3. **Trajectory Conversion**: Converts skill-tree `Turn[]` to cognitive-core's ReAct `Step[]` format when `convertToReAct: true`.
-
-4. **Kind Inference**: Automatically determines `LearningKind` from playbook content (error triggers → `error-fix`, strategy keywords → `strategy`, etc.).
-
-5. **Outcome Feedback**: Records success/failure to refine playbook confidence over time.
-
-See `src/learning/providers/README.md` for detailed documentation.
+Test utilities in `test/utils.ts`: `suite()`, `test()`, `assertEqual()`, `assertTrue()`, `assertNotNull()`, etc.
 
 ## Important Files
 
 - `src/skill-bank.ts`: Main API entry point
-- `src/learning/types.ts`: Learning interface definitions
-- `src/learning/providers/cognitive-core.ts`: Cognitive-core adapter
-- `test/learning.test.ts`: Comprehensive learning provider tests
-
-## Common Tasks
-
-### Adding a new learning provider
-
-1. Implement `LearningProvider` interface in `src/learning/providers/`
-2. Export from `src/learning/providers/index.ts`
-3. Re-export from `src/learning/index.ts`
-4. Add tests in `test/learning.test.ts`
-
-### Extending CognitiveCoreProvider
-
-The provider uses interface types (`CCPlaybook`, `CCTrajectory`, etc.) that mirror cognitive-core. If cognitive-core adds new fields, update the interfaces in `cognitive-core.ts`.
-
-### Running a subset of tests
-
-```bash
-# Run only learning tests
-npx tsx test/learning.test.ts
-
-# Run with verbose output
-DEBUG=1 npx tsx test/learning.test.ts
-```
+- `src/index.ts`: Public barrel exports
+- `src/serving/graph-server.ts`: Serving layer (loadouts, profiles)
+- `src/federation/federation-manager.ts`: Federation orchestrator
+- `src/sync/sync-manager.ts`: Git-based multi-agent sync
+- `src/hooks/registry.ts`: Hook registry for event-driven extensibility
+- `src/storage/cached.ts`: Cached storage adapter (JSON + SQLite)
 
 ## Code Style
 
@@ -143,8 +116,11 @@ DEBUG=1 npx tsx test/learning.test.ts
 - Interface types preferred over type aliases for extensibility
 - Dependency injection for external integrations
 
+## Known Pre-existing Type Errors
+
+`src/config/loader.ts` and `src/services/sync.ts` have type errors that predate recent refactors. These don't affect test runs.
+
 ## References
 
-- [cognitive-core (Atlas)](./references/cognitive-core/README.md): External learning engine
 - [OpenSkills](https://github.com/numman-ali/openskills): Skill format inspiration
 - [Claudeception](https://github.com/blader/Claudeception): Quality gates concept

@@ -7,6 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import * as fs from 'fs/promises';
+import * as os from 'os';
 import * as path from 'path';
 import {
   suite,
@@ -31,7 +32,7 @@ import { MemoryStorageAdapter } from '../src/storage/base.js';
 import { SkillBank, createSkillBank } from '../src/skill-bank.js';
 
 // Test data directories
-const TEST_DIR = path.join(process.cwd(), '.test-hierarchical-sync');
+const TEST_DIR = path.join(os.tmpdir(), `skill-tree-hierarchical-sync-test-${Date.now()}`);
 
 // Helper to create a sample skill with namespace
 function createSampleSkill(
@@ -340,7 +341,7 @@ async function runTests() {
     await skillBank.saveSkill(createSampleSkill('my-skill-2', 'personal', 'my-agent'));
     await skillBank.saveSkill(createSampleSkill('other-skill', 'personal', 'other-agent'));
 
-    const personalSkills = await skillBank.listPersonalSkills();
+    const personalSkills = await skillBank.listSkills({ scope: 'personal', owner: 'my-agent' });
     assertEqual(personalSkills.length, 2);
   });
 
@@ -363,7 +364,7 @@ async function runTests() {
     teamSkill2.namespace!.team = 'other-team';
     await skillBank.saveSkill(teamSkill2);
 
-    const teamSkills = await skillBank.listTeamSkills();
+    const teamSkills = await skillBank.listSkills({ scope: 'team', team: 'my-team' });
     assertEqual(teamSkills.length, 1);
     assertEqual(teamSkills[0].id, 'team-skill-1');
   });
@@ -382,7 +383,7 @@ async function runTests() {
     await skillBank.saveSkill(createSampleSkill('global-skill-1', 'global', 'global', 'public'));
     await skillBank.saveSkill(createSampleSkill('global-skill-2', 'global', 'global', 'public'));
 
-    const globalSkills = await skillBank.listGlobalSkills();
+    const globalSkills = await skillBank.listSkills({ scope: 'global', visibility: 'public' });
     assertEqual(globalSkills.length, 2);
   });
 
@@ -408,7 +409,7 @@ async function runTests() {
     teamSkill.namespace!.team = 'my-team';
     await skillBank.saveSkill(teamSkill);
 
-    const accessibleSkills = await skillBank.listAccessibleSkills();
+    const accessibleSkills = await skillBank.listSkills({ accessibleBy: 'my-agent', accessibleByTeam: 'my-team' });
     // Should see: my-private, public-skill, my-team-skill (3 total)
     assertEqual(accessibleSkills.length, 3);
   });

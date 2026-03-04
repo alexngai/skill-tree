@@ -4,13 +4,14 @@ import { describe, it, expect } from 'vitest';
  */
 
 import * as fs from 'fs/promises';
+import * as os from 'os';
 import * as path from 'path';
 import { suite, test, assertEqual, assertTrue, assertFalse, assertNotNull, assertNull, assertArrayLength, printSummary } from './utils.js';
 import { MemoryStorageAdapter, FilesystemStorageAdapter } from '../src/storage/index.js';
 import type { Skill } from '../src/types.js';
 
 // Test data directory
-const TEST_DIR = path.join(process.cwd(), '.test-skills');
+const TEST_DIR = path.join(os.tmpdir(), `skill-tree-storage-test-${Date.now()}`);
 
 // Helper to create a sample skill
 function createSampleSkill(overrides?: Partial<Skill>): Skill {

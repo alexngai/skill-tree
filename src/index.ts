@@ -2,10 +2,10 @@
  * skill-tree - A library for managing agent skill versions and evolution
  *
  * This library provides:
- * - Session adapters for parsing different agent trajectory formats
- * - Skill extraction (manual and automatic with quality gates)
  * - Versioned skill storage (OpenSkills-compatible)
  * - Lineage tracking and skill evolution
+ * - Serving layer with dynamic loadouts
+ * - Multi-agent sync and federation
  *
  * @packageDocumentation
  */
@@ -18,7 +18,6 @@ export {
   createSkillBank,
   type SkillBankConfig,
   type SkillBankStats,
-  type SkillQuery,
 } from "./skill-bank.js";
 
 // Types
@@ -36,32 +35,10 @@ export type {
   SkillLineage,
   SkillFork,
 
-  // Trajectory types
-  Trajectory,
-  Turn,
-  ToolCall,
-  ToolResult,
-  TrajectoryMetadata,
-  TrajectoryOutcome,
-
-  // Extraction types
-  ExtractionConfig,
-  ExtractionResult,
-  QualityGate,
-  QualityGateResult,
-  ManualExtractionRequest,
-
   // Storage types
   StorageAdapter,
   SkillFilter,
   StorageConfig,
-
-  // Adapter types
-  SessionAdapter,
-
-  // LLM types
-  LLMProvider,
-  LLMOptions,
 
   // Event types
   SkillTreeEvent,
@@ -81,55 +58,40 @@ export type {
   SkillUpstream,
 } from "./types.js";
 
-// Adapters
-export {
-  BaseSessionAdapter,
-  AdapterRegistry,
-  adapterRegistry,
-  ClaudeCodeAdapter,
-  claudeCodeAdapter,
-  OpenAIAdapter,
-  openAIAdapter,
-  AnthropicAdapter,
-  anthropicAdapter,
-  GenericAdapter,
-  genericAdapter,
-  createGenericAdapter,
-  type GenericAdapterConfig,
-} from "./adapters/index.js";
-
-// Extraction
-export {
-  BaseExtractor,
-  ManualExtractor,
-  AutomaticExtractor,
-  QualityGateEvaluator,
-  DEFAULT_QUALITY_GATES,
-  type ExtractOptions,
-} from "./extraction/index.js";
-
 // Storage
 export {
-  BaseStorageAdapter,
   MemoryStorageAdapter,
-  FilesystemStorageAdapter,
-  SQLiteStorageAdapter,
   CachedStorageAdapter,
   migrateStorage,
-  type FilesystemStorageConfig,
-  type SQLiteStorageConfig,
   type CachedStorageConfig,
   type MigrationOptions,
   type MigrationResult,
   type MigrationProgressItem,
 } from "./storage/index.js";
 
-// Federation / Discovery
+// Federation
 export {
+  FederationManager,
+  createFederationManager,
+  type FederationManagerOptions,
+  RemoteStore,
+  RemoteManager,
   discoverSkills,
   hasSkilltreeDir,
+  type FederatedRemoteConfig,
+  type RemoteState,
+  type ImportMode,
+  type ImportOptions,
+  type ImportResult,
+  type ShareOptions,
+  type ShareResult,
+  type UpstreamUpdate,
+  type PullUpstreamOptions,
+  type PullUpstreamResult,
+  type FederationEvent,
+  type FederationEventHandler,
   type DiscoveredSkill,
-} from "./federation/skilltree-config.js";
+} from "./federation/index.js";
 
 // Versioning
 export {
@@ -168,51 +130,6 @@ export {
   type MergeSuggestion,
 } from "./versioning/index.js";
 
-// Semantic Matching
-export {
-  SemanticMatcher,
-  type MatcherConfig,
-  type MatchResult,
-  type MatchContext,
-  type SkillEmbeddingField,
-  type EmbeddingProvider,
-  type EmbeddingProviderOptions,
-  SimpleHashEmbedding,
-  OpenAIEmbedding,
-  VoyageEmbedding,
-  cosineSimilarity,
-  euclideanDistance,
-} from "./matching/index.js";
-
-// Batch Processing
-export {
-  BatchProcessor,
-  type BatchConfig,
-  type BatchProgress,
-  type BatchResult,
-  type SessionInput,
-  type DeduplicationStrategy,
-} from "./batch/index.js";
-
-// Skill Composition
-export {
-  SkillComposer,
-  DependencyGraph,
-  type ComposerConfig,
-  type CompositionResult,
-  type CompositionConflict,
-  type CompositionSuggestion,
-  type GraphNode,
-  type GraphEdge,
-  type DependencyType,
-  type CompoundSkill,
-  type SkillComponent,
-  type CompositionMode,
-  type ExecutionOrder,
-} from "./composer/index.js";
-
-export { isCompoundSkill } from "./composer/types.js";
-
 // AGENTS.md Integration
 export {
   AgentsGenerator,
@@ -234,58 +151,18 @@ export {
   DEFAULT_AGENTS_CONFIG,
 } from "./agents/index.js";
 
-// Skill Validation
-export {
-  SkillValidator,
-  createSkillValidator,
-  type ValidationTestCase,
-  type TestCaseResult,
-  type SkillValidationResult,
-  type ValidationRecommendation,
-  type ValidationSchedule,
-  type ValidatorConfig,
-  type TestRunner,
-  type CompatibilityCheckResult,
-  type CompatibilityIssue,
-  DEFAULT_VALIDATOR_CONFIG,
-} from "./validation/index.js";
-
-// Metrics and Analytics
-export {
-  MetricsTracker,
-  createMetricsTracker,
-  MemoryMetricsStorage,
-  FileMetricsStorage,
-  type UsageEvent,
-  type FeedbackEvent,
-  type SkillMetricsSnapshot,
-  type UsageTrend,
-  type SkillRanking,
-  type UsageReport,
-  type MetricsConfig,
-  type MetricsStorage,
-  DEFAULT_METRICS_CONFIG,
-} from "./metrics/index.js";
-
-// Hooks and Activation
+// Hooks
 export {
   // Types
   type HookEvent,
   type HookPriority,
   type BaseHookContext,
-  type ExtractionHookContext,
-  type QualityHookContext,
   type StorageHookContext,
-  type SessionHookContext,
   type SkillHookContext,
   type HookContext,
   type HookResult,
   type HookHandler,
   type RegisteredHook,
-  type ActivationTrigger,
-  type ActivationConfig,
-  type ActivationState,
-  DEFAULT_ACTIVATION_CONFIG,
 
   // Registry
   HookRegistry,
@@ -293,18 +170,8 @@ export {
   type RegisterHookOptions,
   type HookExecutionResult,
 
-  // Activation
-  ActivationManager,
-  createActivationManager,
-  type ActivationCheckResult,
-  type ActivationCallback,
-
   // Built-in hooks
   createLoggingHook,
-  createExtractionValidationHook,
-  createExtractionEnrichmentHook,
-  createQualityLoggingHook,
-  createQualityBypassHook,
   createBackupHook,
   createSaveValidationHook,
   createMetricsHook,
@@ -384,4 +251,3 @@ export {
   type SyncState,
   type SkillSyncState,
 } from "./sync/index.js";
-

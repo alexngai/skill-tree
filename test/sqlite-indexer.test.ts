@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { SQLiteStorageAdapter } from '../src/storage/sqlite.js';
 import type { Skill, SkillTaxonomy, SkillRelationship, ExternalSource } from '../src/types.js';
@@ -95,16 +96,15 @@ function createSkillWithRelationships(id: string, relationships: SkillRelationsh
 }
 
 // Test database path
-const testDbPath = path.join(process.cwd(), 'test', '.test-sqlite-indexer.db');
+const testDbDir = path.join(os.tmpdir(), `skill-tree-sqlite-indexer-test-${Date.now()}`);
+const testDbPath = path.join(testDbDir, '.test-sqlite-indexer.db');
 
-// Cleanup function
+// Cleanup function — removes and recreates the temp dir
 function cleanup() {
-  for (const suffix of ['', '-wal', '-shm']) {
-    const file = testDbPath + suffix;
-    if (fs.existsSync(file)) {
-      fs.unlinkSync(file);
-    }
+  if (fs.existsSync(testDbDir)) {
+    fs.rmSync(testDbDir, { recursive: true });
   }
+  fs.mkdirSync(testDbDir, { recursive: true });
 }
 
 async function runTests() {

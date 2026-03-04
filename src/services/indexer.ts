@@ -858,7 +858,7 @@ export class IndexerService {
 
         try {
           const converted = convertIndexerSkill(skill as IndexerSkill);
-          await this.skillBank.addSkill(converted.skill);
+          await this.skillBank.saveSkill(converted.skill);
           skillsAdded.push(converted.skill.id);
         } catch (err) {
           indexed.errors.push(`Failed to import ${skill.slug}: ${(err as Error).message}`);
@@ -916,7 +916,7 @@ export class IndexerService {
       for (const skill of skills) {
         try {
           const converted = convertIndexerSkill(skill as IndexerSkill);
-          await this.skillBank.addSkill(converted.skill);
+          await this.skillBank.saveSkill(converted.skill);
           result.imported++;
           result.skills.push(converted.skill);
         } catch (err) {

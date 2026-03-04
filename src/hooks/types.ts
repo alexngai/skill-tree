@@ -2,7 +2,7 @@
  * Types for the hooks and activation system
  */
 
-import type { Skill, Trajectory, ExtractionResult, QualityGateResult } from '../types.js';
+import type { Skill, Trajectory } from '../types.js';
 
 // =============================================================================
 // Hook Event Types
@@ -12,14 +12,6 @@ import type { Skill, Trajectory, ExtractionResult, QualityGateResult } from '../
  * Events that can trigger hooks
  */
 export type HookEvent =
-  // Extraction lifecycle
-  | 'extraction:before'
-  | 'extraction:after'
-  | 'extraction:error'
-  // Quality gate events
-  | 'quality:before'
-  | 'quality:after'
-  | 'quality:failed'
   // Storage lifecycle
   | 'storage:before-save'
   | 'storage:after-save'
@@ -38,15 +30,7 @@ export type HookEvent =
   | 'skill:created'
   | 'skill:updated'
   | 'skill:deprecated'
-  | 'skill:deleted'
-  // Validation lifecycle
-  | 'validation:before'
-  | 'validation:after'
-  | 'validation:failed'
-  // Composition lifecycle
-  | 'composition:suggested'
-  | 'composition:approved'
-  | 'composition:created';
+  | 'skill:deleted';
 
 /**
  * Priority levels for hook execution
@@ -67,30 +51,6 @@ export interface BaseHookContext {
   timestamp: Date;
   /** Additional metadata */
   metadata?: Record<string, unknown>;
-}
-
-/**
- * Context for extraction hooks
- */
-export interface ExtractionHookContext extends BaseHookContext {
-  event: 'extraction:before' | 'extraction:after' | 'extraction:error';
-  trajectory: Trajectory;
-  /** Available after extraction:after */
-  result?: ExtractionResult;
-  /** Available when extraction:error */
-  error?: Error;
-}
-
-/**
- * Context for quality gate hooks
- */
-export interface QualityHookContext extends BaseHookContext {
-  event: 'quality:before' | 'quality:after' | 'quality:failed';
-  skill: Skill;
-  /** Available after quality:after or quality:failed */
-  results?: QualityGateResult[];
-  /** Whether all gates passed (after quality:after) */
-  passed?: boolean;
 }
 
 /**
@@ -153,63 +113,19 @@ export interface SkillCrudHookContext extends BaseHookContext {
 }
 
 /**
- * Context for validation hooks
+ * Legacy alias for backward compatibility
+ * @deprecated Use SkillRuntimeHookContext instead
  */
-export interface ValidationHookContext extends BaseHookContext {
-  event: 'validation:before' | 'validation:after' | 'validation:failed';
-  skill: Skill;
-  /** Validation result (on validation:after or validation:failed) */
-  result?: {
-    passed: boolean;
-    testsPassed: number;
-    testsFailed: number;
-    errors: string[];
-  };
-}
-
-/**
- * Composition suggestion
- */
-export interface CompositionSuggestion {
-  skillIds: string[];
-  mode: 'sequential' | 'conditional' | 'parallel';
-  reason: string;
-  confidence: number;
-}
-
-/**
- * Context for composition hooks
- */
-export interface CompositionHookContext extends BaseHookContext {
-  event: 'composition:suggested' | 'composition:approved' | 'composition:created';
-  /** The skill that triggered the suggestion (on composition:suggested) */
-  triggerSkill?: Skill;
-  /** Suggested compositions (on composition:suggested) */
-  suggestions?: CompositionSuggestion[];
-  /** The approved suggestion (on composition:approved) */
-  approvedSuggestion?: CompositionSuggestion;
-  /** The created compound skill (on composition:created) */
-  compoundSkill?: Skill;
-}
+export type SkillHookContext = SkillRuntimeHookContext;
 
 /**
  * Union of all hook contexts
  */
 export type HookContext =
-  | ExtractionHookContext
-  | QualityHookContext
   | StorageHookContext
   | SessionHookContext
   | SkillRuntimeHookContext
-  | SkillCrudHookContext
-  | ValidationHookContext
-  | CompositionHookContext;
-
-/**
- * Legacy alias for backward compatibility
- * @deprecated Use SkillRuntimeHookContext instead
- */
-export type SkillHookContext = SkillRuntimeHookContext;
+  | SkillCrudHookContext;
 
 // =============================================================================
 // Hook Handler Types

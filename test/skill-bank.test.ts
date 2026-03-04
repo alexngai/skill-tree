@@ -4,22 +4,14 @@ import { describe, it, expect } from 'vitest';
  */
 
 import * as fs from 'fs/promises';
+import * as os from 'os';
 import * as path from 'path';
-import { suite, test, assertEqual, assertTrue, assertFalse, assertNotNull, assertArrayLength, assertGreaterThan, printSummary } from './utils.js';
+import { suite, test, assertEqual, assertTrue, assertNotNull, assertArrayLength, printSummary } from './utils.js';
 import { SkillBank, createSkillBank } from '../src/skill-bank.js';
-import type { Skill, SkillTreeEvent, LLMProvider } from '../src/types.js';
+import type { Skill, SkillTreeEvent } from '../src/types.js';
 
 // Test data directory
-const TEST_DIR = path.join(process.cwd(), '.test-skillbank');
-
-// Sample session data
-const sampleSession = `{"type":"user","message":{"role":"user","content":"Fix the import error in my TypeScript code"}}
-{"type":"assistant","message":{"role":"assistant","content":"I'll help you fix that import error."}}
-{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"Read","input":{"file_path":"src/index.ts"}}]}}
-{"type":"result","toolUseId":"call_1","toolName":"Read","result":"import { helper } from './utils'"}
-{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call_2","name":"Edit","input":{"file_path":"src/index.ts","old_string":"./utils","new_string":"./utils.js"}}]}}
-{"type":"result","toolUseId":"call_2","toolName":"Edit","result":"File edited successfully"}
-{"type":"assistant","message":{"role":"assistant","content":"Fixed! Added .js extension to the import."}}`;
+const TEST_DIR = path.join(os.tmpdir(), `skill-tree-skillbank-test-${Date.now()}`);
 
 // Helper to create a skill
 function createSkill(overrides?: Partial<Skill>): Skill {
@@ -86,144 +78,6 @@ async function runTests() {
       threw = true;
     }
     assertTrue(threw);
-  });
-
-  // ==========================================================================
-  // Session Parsing Tests
-  // ==========================================================================
-
-  suite('SkillBank - Session Parsing:');
-
-  await test('parses Claude Code session', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    const trajectory = await bank.parseSession(sampleSession);
-
-    assertNotNull(trajectory.sessionId);
-    assertTrue(trajectory.turns.length > 0);
-    assertEqual(trajectory.metadata.agentType, 'claude-code');
-  });
-
-  await test('parses with explicit adapter name', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    const trajectory = await bank.parseSession(sampleSession, 'claude-code');
-    assertNotNull(trajectory);
-  });
-
-  await test('throws for unknown adapter', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    let threw = false;
-    try {
-      await bank.parseSession(sampleSession, 'unknown-adapter');
-    } catch {
-      threw = true;
-    }
-    assertTrue(threw);
-  });
-
-  await test('parseSessions returns array', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    const trajectories = await bank.parseSessions(sampleSession);
-    assertArrayLength(trajectories, 1);
-  });
-
-  // ==========================================================================
-  // Skill Extraction Tests
-  // ==========================================================================
-
-  suite('SkillBank - Extraction:');
-
-  await test('extracts skill manually', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    const trajectory = await bank.parseSession(sampleSession);
-    const result = await bank.extractManual(trajectory, {
-      suggestedName: 'import-fix',
-      skipValidation: true,
-    });
-
-    assertTrue(result.success);
-    assertNotNull(result.skill);
-    assertEqual(result.skill!.name, 'import-fix');
-  });
-
-  await test('saves extracted skill automatically', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    const trajectory = await bank.parseSession(sampleSession);
-    await bank.extractManual(trajectory, {
-      suggestedName: 'saved-skill',
-      skipValidation: true,
-    });
-
-    const skill = await bank.getSkill('saved-skill');
-    assertNotNull(skill);
-  });
-
-  await test('extractFromSession convenience method', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    const results = await bank.extractFromSession(sampleSession, {
-      mode: 'manual',
-      suggestedName: 'convenience-skill',
-      skipValidation: true,
-    });
-
-    assertArrayLength(results, 1);
-    assertTrue(results[0].success);
-  });
-
-  await test('automatic extraction requires LLM provider', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    const trajectory = await bank.parseSession(sampleSession);
-    const results = await bank.extractAutomatic(trajectory);
-
-    assertArrayLength(results, 1);
-    assertFalse(results[0].success);
-    assertTrue(results[0].failureReason!.includes('LLM'));
-  });
-
-  await test('automatic extraction with mock LLM', async () => {
-    const mockLLM: LLMProvider = {
-      name: 'mock',
-      async complete() { return ''; },
-      async completeStructured<T>() {
-        return {
-          candidates: [{
-            name: 'auto-skill',
-            description: 'Auto extracted',
-            problem: 'Problem',
-            solution: 'Solution',
-            triggerConditions: [],
-            verification: 'Verify',
-            turnRange: [0, 3],
-            confidence: 0.9,
-            reasoning: 'High confidence',
-          }],
-        } as T;
-      },
-    };
-
-    const bank = createSkillBank({ llmProvider: mockLLM });
-    await bank.initialize();
-
-    const trajectory = await bank.parseSession(sampleSession);
-    const results = await bank.extractAutomatic(trajectory, { skipValidation: true });
-
-    assertTrue(results.length > 0);
-    assertTrue(results[0].success);
   });
 
   // ==========================================================================
@@ -431,23 +285,6 @@ async function runTests() {
 
     const deprecateEvent = events.find(e => e.type === 'skill:deprecated');
     assertNotNull(deprecateEvent);
-  });
-
-  await test('emits extraction events', async () => {
-    const bank = createSkillBank();
-    await bank.initialize();
-
-    const events: SkillTreeEvent[] = [];
-    bank.on((event) => events.push(event));
-
-    const trajectory = await bank.parseSession(sampleSession);
-    await bank.extractManual(trajectory, { skipValidation: true });
-
-    const startEvent = events.find(e => e.type === 'extraction:started');
-    const completeEvent = events.find(e => e.type === 'extraction:completed');
-
-    assertNotNull(startEvent);
-    assertNotNull(completeEvent);
   });
 
   await test('unsubscribes from events', async () => {

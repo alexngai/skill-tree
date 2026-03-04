@@ -4,6 +4,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs/promises';
+import * as os from 'os';
 import * as path from 'path';
 import { execSync } from 'child_process';
 import { SkillBank } from '../src/skill-bank.js';
@@ -12,7 +13,7 @@ import { createDefaultSyncConfig } from '../src/sync/index.js';
 import { HookRegistry } from '../src/hooks/registry.js';
 import type { Skill } from '../src/types.js';
 
-const TEST_DIR = path.join(process.cwd(), '.test-sync-integration');
+const TEST_DIR = path.join(os.tmpdir(), `skill-tree-sync-integration-test-${Date.now()}`);
 const REMOTE_DIR = path.join(TEST_DIR, 'remote.git');
 const REPO_DIR = path.join(TEST_DIR, 'repo');
 

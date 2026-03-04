@@ -192,7 +192,7 @@ async function runTests() {
 
   console.log('\nTyped Event Subscription:');
 
-  await test('onEvent() subscribes to specific event type', async () => {
+  await test('on() with filtering subscribes to specific event type', async () => {
     setup();
 
     const skillBank = createSkillBank({ storage: { type: 'memory' } });
@@ -201,12 +201,12 @@ async function runTests() {
     const createdEvents: SkillTreeEvent[] = [];
     const updatedEvents: SkillTreeEvent[] = [];
 
-    skillBank.onEvent('skill:created', (event) => {
-      createdEvents.push(event);
+    skillBank.on((event) => {
+      if (event.type === 'skill:created') createdEvents.push(event);
     });
 
-    skillBank.onEvent('skill:updated', (event) => {
-      updatedEvents.push(event);
+    skillBank.on((event) => {
+      if (event.type === 'skill:updated') updatedEvents.push(event);
     });
 
     // Create a skill
@@ -228,15 +228,15 @@ async function runTests() {
     cleanup();
   });
 
-  await test('onEvent() returns unsubscribe function', async () => {
+  await test('on() returns unsubscribe function', async () => {
     setup();
 
     const skillBank = createSkillBank({ storage: { type: 'memory' } });
     await skillBank.initialize();
 
     const events: SkillTreeEvent[] = [];
-    const unsubscribe = skillBank.onEvent('skill:created', (event) => {
-      events.push(event);
+    const unsubscribe = skillBank.on((event) => {
+      if (event.type === 'skill:created') events.push(event);
     });
 
     await skillBank.saveSkill(createTestSkill());
@@ -250,7 +250,7 @@ async function runTests() {
     cleanup();
   });
 
-  await test('onEvent() receives typed event data', async () => {
+  await test('on() receives event data', async () => {
     setup();
 
     const skillBank = createSkillBank({ storage: { type: 'memory' } });
@@ -258,9 +258,10 @@ async function runTests() {
 
     let receivedSkill: Skill | null = null;
 
-    skillBank.onEvent('skill:created', (event) => {
-      // TypeScript should know event has 'skill' property
-      receivedSkill = event.skill;
+    skillBank.on((event) => {
+      if (event.type === 'skill:created') {
+        receivedSkill = event.skill;
+      }
     });
 
     const skill = createTestSkill({ name: 'Test Event Skill' });
@@ -292,7 +293,7 @@ async function runTests() {
     const unsub2 = skillBank.on(() => {});
     assertEqual(skillBank.getEventHandlerCount(), 2);
 
-    const unsub3 = skillBank.onEvent('skill:created', () => {});
+    const unsub3 = skillBank.on(() => {});
     assertEqual(skillBank.getEventHandlerCount(), 3);
 
     unsub1();
@@ -318,8 +319,8 @@ async function runTests() {
     await skillBank.initialize();
 
     let eventReceived = false;
-    skillBank.onEvent('skill:created', () => {
-      eventReceived = true;
+    skillBank.on((event) => {
+      if (event.type === 'skill:created') eventReceived = true;
     });
 
     await skillBank.saveSkill(createTestSkill());
@@ -341,9 +342,11 @@ async function runTests() {
     let eventReceived = false;
     let previousVersion: string | undefined;
 
-    skillBank.onEvent('skill:updated', (event) => {
-      eventReceived = true;
-      previousVersion = event.previousVersion;
+    skillBank.on((event) => {
+      if (event.type === 'skill:updated') {
+        eventReceived = true;
+        previousVersion = event.previousVersion;
+      }
     });
 
     skill.name = 'Updated Name';
@@ -367,9 +370,11 @@ async function runTests() {
     let eventReceived = false;
     let deletedSkillId: string | undefined;
 
-    skillBank.onEvent('skill:deleted', (event) => {
-      eventReceived = true;
-      deletedSkillId = event.skillId;
+    skillBank.on((event) => {
+      if (event.type === 'skill:deleted') {
+        eventReceived = true;
+        deletedSkillId = event.skillId;
+      }
     });
 
     await skillBank.deleteSkill(skill.id);
@@ -392,9 +397,11 @@ async function runTests() {
     let eventReceived = false;
     let deprecatedSkillId: string | undefined;
 
-    skillBank.onEvent('skill:deprecated', (event) => {
-      eventReceived = true;
-      deprecatedSkillId = event.skillId;
+    skillBank.on((event) => {
+      if (event.type === 'skill:deprecated') {
+        eventReceived = true;
+        deprecatedSkillId = event.skillId;
+      }
     });
 
     await skillBank.deprecateSkill(skill.id);
@@ -406,12 +413,12 @@ async function runTests() {
   });
 
   // ==========================================================================
-  // addSkill Method
+  // saveSkill Method
   // ==========================================================================
 
-  console.log('\naddSkill Method:');
+  console.log('\nsaveSkill Method:');
 
-  await test('addSkill creates new skill and emits event', async () => {
+  await test('saveSkill creates new skill and emits event', async () => {
     setup();
 
     const skillBank = createSkillBank({ storage: { type: 'memory' } });
@@ -423,41 +430,43 @@ async function runTests() {
     });
 
     const skill = createTestSkill();
-    const result = await skillBank.addSkill(skill);
+    await skillBank.saveSkill(skill);
 
-    assert(result !== null, 'Should return skill');
-    assertEqual(result.id, skill.id);
+    const result = await skillBank.getSkill(skill.id);
+    assert(result !== null, 'Should have saved skill');
+    assertEqual(result!.id, skill.id);
     assertEqual(eventType, 'skill:created');
 
     cleanup();
   });
 
-  await test('addSkill updates existing skill and emits event', async () => {
+  await test('saveSkill updates existing skill and emits event', async () => {
     setup();
 
     const skillBank = createSkillBank({ storage: { type: 'memory' } });
     await skillBank.initialize();
 
-    // First add
+    // First save
     const skill = createTestSkill();
-    await skillBank.addSkill(skill);
+    await skillBank.saveSkill(skill);
 
     const events: string[] = [];
     skillBank.on((event) => {
       events.push(event.type);
     });
 
-    // Second add (update)
+    // Second save (update)
     skill.name = 'Updated Name';
-    const result = await skillBank.addSkill(skill);
+    await skillBank.saveSkill(skill);
 
-    assertEqual(result.name, 'Updated Name');
+    const result = await skillBank.getSkill(skill.id);
+    assertEqual(result!.name, 'Updated Name');
     assertEqual(events[0], 'skill:updated');
 
     cleanup();
   });
 
-  await test('addSkill sets timestamps correctly', async () => {
+  await test('saveSkill sets timestamps correctly', async () => {
     setup();
 
     const skillBank = createSkillBank({ storage: { type: 'memory' } });
@@ -466,10 +475,11 @@ async function runTests() {
     const skill = createTestSkill();
     delete (skill as any).createdAt; // Remove createdAt to test auto-setting
 
-    const result = await skillBank.addSkill(skill);
+    await skillBank.saveSkill(skill);
 
-    assert(result.createdAt !== undefined, 'Should have createdAt');
-    assert(result.updatedAt !== undefined, 'Should have updatedAt');
+    const result = await skillBank.getSkill(skill.id);
+    assert(result!.createdAt !== undefined, 'Should have createdAt');
+    assert(result!.updatedAt !== undefined, 'Should have updatedAt');
 
     cleanup();
   });
@@ -602,7 +612,7 @@ async function runTests() {
     cleanup();
   });
 
-  await test('onEvent handlers are called in subscription order', async () => {
+  await test('on() handlers are called in subscription order', async () => {
     setup();
 
     const skillBank = createSkillBank({ storage: { type: 'memory' } });
@@ -610,16 +620,16 @@ async function runTests() {
 
     const order: string[] = [];
 
-    skillBank.onEvent('skill:created', () => order.push('typed-1'));
+    skillBank.on((event) => { if (event.type === 'skill:created') order.push('filtered-1'); });
     skillBank.on(() => order.push('generic'));
-    skillBank.onEvent('skill:created', () => order.push('typed-2'));
+    skillBank.on((event) => { if (event.type === 'skill:created') order.push('filtered-2'); });
 
     await skillBank.saveSkill(createTestSkill());
 
     // Order should reflect subscription order
-    assertEqual(order[0], 'typed-1');
+    assertEqual(order[0], 'filtered-1');
     assertEqual(order[1], 'generic');
-    assertEqual(order[2], 'typed-2');
+    assertEqual(order[2], 'filtered-2');
 
     cleanup();
   });
@@ -637,8 +647,8 @@ async function runTests() {
     await skillBank.initialize();
 
     const createdIds: string[] = [];
-    skillBank.onEvent('skill:created', (event) => {
-      createdIds.push(event.skill.id);
+    skillBank.on((event) => {
+      if (event.type === 'skill:created') createdIds.push(event.skill.id);
     });
 
     // Add multiple skills
@@ -649,7 +659,7 @@ async function runTests() {
     ];
 
     for (const skill of skills) {
-      await skillBank.addSkill(skill);
+      await skillBank.saveSkill(skill);
     }
 
     assertEqual(createdIds.length, 3);
@@ -675,13 +685,13 @@ async function runTests() {
     // When a skill is created, create another one
     // Note: The emit() method doesn't await async handlers, so we track completion
     let triggeredPromise: Promise<void> | null = null;
-    skillBank.onEvent('skill:created', async (event) => {
-      if (!triggeredPromise && event.skill.id === 'trigger-skill') {
-        triggeredPromise = skillBank.addSkill(createTestSkill({ id: 'triggered-skill' })).then(() => {});
+    skillBank.on(async (event) => {
+      if (event.type === 'skill:created' && !triggeredPromise && event.skill.id === 'trigger-skill') {
+        triggeredPromise = skillBank.saveSkill(createTestSkill({ id: 'triggered-skill' })).then(() => {});
       }
     });
 
-    await skillBank.addSkill(createTestSkill({ id: 'trigger-skill' }));
+    await skillBank.saveSkill(createTestSkill({ id: 'trigger-skill' }));
 
     // Wait for the triggered async handler to complete
     if (triggeredPromise) {

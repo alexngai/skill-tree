@@ -432,12 +432,12 @@ await test('adds a remote via SkillBank', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const hasRemote = await bank.hasRemote('team');
+    const hasRemote = await bank.federation.hasRemote('team');
     assertTrue(hasRemote, 'Remote should exist');
   } finally {
     cleanupTempDir(tempDir);
@@ -456,16 +456,16 @@ await test('lists remotes via SkillBank', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
-    await bank.addRemote('community', {
+    await bank.federation.addRemote('community', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const remotes = await bank.listRemotes();
+    const remotes = await bank.federation.listRemotes();
     assertEqual(remotes.length, 2, 'Should have 2 remotes');
     assertTrue(remotes.includes('team'), 'Should include team');
     assertTrue(remotes.includes('community'), 'Should include community');
@@ -486,15 +486,15 @@ await test('removes a remote via SkillBank', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const removed = await bank.removeRemote('team');
+    const removed = await bank.federation.removeRemote('team');
     assertTrue(removed, 'Should return true');
 
-    const hasRemote = await bank.hasRemote('team');
+    const hasRemote = await bank.federation.hasRemote('team');
     assertFalse(hasRemote, 'Remote should not exist');
   } finally {
     cleanupTempDir(tempDir);
@@ -516,12 +516,12 @@ await test('browses skills from remote', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skills = await bank.browse('team');
+    const skills = await bank.federation.browse('team');
     assertEqual(skills.length, 2, 'Should find 2 skills');
   } finally {
     cleanupTempDir(tempDir);
@@ -542,12 +542,12 @@ await test('browses a specific skill', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skill = await bank.browseSkill('team', 'remote-skill-1');
+    const skill = await bank.federation.browseSkill('team', 'remote-skill-1');
     assertNotNull(skill);
     assertEqual(skill!.id, 'remote-skill-1', 'ID should match');
   } finally {
@@ -575,12 +575,12 @@ await test('imports skill with link mode (default)', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const result = await bank.import('team', 'importable-skill');
+    const result = await bank.federation.import('team', 'importable-skill');
 
     assertTrue(result.success, 'Import should succeed');
     assertEqual(result.mode, 'link', 'Should use link mode');
@@ -611,12 +611,12 @@ await test('imports skill with fork mode', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const result = await bank.import('team', 'importable-skill', {
+    const result = await bank.federation.import('team', 'importable-skill', {
       mode: 'fork',
       as: 'my-forked-skill',
     });
@@ -650,12 +650,12 @@ await test('imports skill with custom ID in link mode', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const result = await bank.import('team', 'importable-skill', {
+    const result = await bank.federation.import('team', 'importable-skill', {
       as: 'custom-linked-id',
     });
 
@@ -684,16 +684,16 @@ await test('prevents import collision without overwrite', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
     // First import
-    await bank.import('team', 'importable-skill');
+    await bank.federation.import('team', 'importable-skill');
 
     // Second import (collision)
-    const result = await bank.import('team', 'importable-skill');
+    const result = await bank.federation.import('team', 'importable-skill');
 
     assertFalse(result.success, 'Should fail');
     assertContains(result.error!, 'already exists', 'Error message');
@@ -716,16 +716,16 @@ await test('allows import collision with overwrite', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
     // First import
-    await bank.import('team', 'importable-skill');
+    await bank.federation.import('team', 'importable-skill');
 
     // Second import with overwrite
-    const result = await bank.import('team', 'importable-skill', {
+    const result = await bank.federation.import('team', 'importable-skill', {
       overwrite: true,
     });
 
@@ -747,12 +747,12 @@ await test('returns error for non-existent skill', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const result = await bank.import('team', 'non-existent-skill');
+    const result = await bank.federation.import('team', 'non-existent-skill');
 
     assertFalse(result.success, 'Should fail');
     assertContains(result.error!, 'not found', 'Error message');
@@ -781,14 +781,14 @@ await test('checks upstream with no updates', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    await bank.import('team', 'sync-skill');
+    await bank.federation.import('team', 'sync-skill');
 
-    const updates = await bank.checkUpstream();
+    const updates = await bank.federation.checkUpstream();
     assertEqual(updates.length, 0, 'No updates should be available');
   } finally {
     cleanupTempDir(tempDir);
@@ -809,19 +809,19 @@ await test('unlinks a skill (converts link to fork)', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    await bank.import('team', 'sync-skill');
+    await bank.federation.import('team', 'sync-skill');
 
     // Verify it's linked
     let skill = await bank.getSkill('@team/sync-skill');
     assertNotNull(skill!.upstream, 'Should be linked');
 
     // Unlink
-    await bank.unlink('@team/sync-skill');
+    await bank.federation.unlink('@team/sync-skill');
 
     // Verify it's now a fork
     skill = await bank.getSkill('@team/sync-skill');
@@ -846,7 +846,7 @@ await test('throws error when unlinking non-linked skill', async () => {
 
     let threw = false;
     try {
-      await bank.unlink('local-skill');
+      await bank.federation.unlink('local-skill');
     } catch (err) {
       threw = true;
       assertContains((err as Error).message, 'not linked', 'Error message');
@@ -876,12 +876,12 @@ await test('requires writable remote for share', async () => {
 
     await bank.saveSkill(createMockSkill('my-skill'));
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const result = await bank.share('my-skill', 'team');
+    const result = await bank.federation.share('my-skill', 'team');
 
     assertFalse(result.success, 'Should fail');
     assertContains(result.error!, 'read-only', 'Error message');
@@ -902,12 +902,12 @@ await test('returns error for non-existent local skill', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-write',
     });
 
-    const result = await bank.share('non-existent', 'team');
+    const result = await bank.federation.share('non-existent', 'team');
 
     assertFalse(result.success, 'Should fail');
     assertContains(result.error!, 'not found', 'Error message');
@@ -927,7 +927,7 @@ await test('returns error for non-existent remote', async () => {
 
     await bank.saveSkill(createMockSkill('my-skill'));
 
-    const result = await bank.share('my-skill', 'non-existent-remote');
+    const result = await bank.federation.share('my-skill', 'non-existent-remote');
 
     assertFalse(result.success, 'Should fail');
     assertContains(result.error!, 'not found', 'Error message');
@@ -1029,12 +1029,12 @@ await test('discovers skills in .skilltree/skills/', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skills = await bank.browse('team');
+    const skills = await bank.federation.browse('team');
     assertEqual(skills.length, 2, 'Should find 2 skills');
     assertTrue(skills.some(s => s.id === 'auth-skill'), 'Should find auth-skill');
     assertTrue(skills.some(s => s.id === 'logging'), 'Should find logging');
@@ -1061,12 +1061,12 @@ await test('discovers lowercase skill.md files', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skills = await bank.browse('team');
+    const skills = await bank.federation.browse('team');
     assertEqual(skills.length, 1, 'Should find lowercase skill.md');
     assertEqual(skills[0].id, 'my-skill', 'ID should be directory name');
   } finally {
@@ -1106,12 +1106,12 @@ await test('respects config.json with explicit paths', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skills = await bank.browse('team');
+    const skills = await bank.federation.browse('team');
     assertEqual(skills.length, 1, 'Should only find skills in explicit path');
     assertEqual(skills[0].id, 'skill-a', 'Should find skill-a');
   } finally {
@@ -1176,12 +1176,12 @@ Test
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skills = await bank.browse('team');
+    const skills = await bank.federation.browse('team');
     assertEqual(skills.length, 1, 'Should only find non-excluded skill');
     assertEqual(skills[0].id, 'real-skill', 'Should find real-skill');
   } finally {
@@ -1207,12 +1207,12 @@ await test('imports skill from .skilltree/skills/', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('team', {
+    await bank.federation.addRemote('team', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const result = await bank.import('team', 'jwt-validation');
+    const result = await bank.federation.import('team', 'jwt-validation');
 
     assertTrue(result.success, 'Import should succeed');
 
@@ -1249,12 +1249,12 @@ await test('handles config.json with namespace', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('acme', {
+    await bank.federation.addRemote('acme', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skills = await bank.browse('acme');
+    const skills = await bank.federation.browse('acme');
     assertEqual(skills.length, 1, 'Should find skill');
   } finally {
     cleanupTempDir(tempDir);
@@ -1281,12 +1281,12 @@ await test('returns empty for repo without .skilltree directory', async () => {
     });
     await bank.initialize();
 
-    await bank.addRemote('empty', {
+    await bank.federation.addRemote('empty', {
       url: remoteDir,
       access: 'read-only',
     });
 
-    const skills = await bank.browse('empty');
+    const skills = await bank.federation.browse('empty');
     assertEqual(skills.length, 0, 'Should find no skills');
   } finally {
     cleanupTempDir(tempDir);

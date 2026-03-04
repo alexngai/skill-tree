@@ -1,8 +1,8 @@
 /**
  * Hooks and Activation System
  *
- * Provides lifecycle hooks for skill extraction, quality gates, and storage,
- * plus auto-activation triggers for automatic skill extraction.
+ * Provides lifecycle hooks for storage and skill events,
+ * plus auto-activation triggers.
  */
 
 // Types
@@ -10,8 +10,6 @@ export type {
   HookEvent,
   HookPriority,
   BaseHookContext,
-  ExtractionHookContext,
-  QualityHookContext,
   StorageHookContext,
   SessionHookContext,
   SkillHookContext,
@@ -46,12 +44,6 @@ export {
 export {
   // Logging
   createLoggingHook,
-  // Extraction
-  createExtractionValidationHook,
-  createExtractionEnrichmentHook,
-  // Quality
-  createQualityLoggingHook,
-  createQualityBypassHook,
   // Storage
   createBackupHook,
   createSaveValidationHook,

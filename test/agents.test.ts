@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import {
   AgentsGenerator,
@@ -84,13 +85,15 @@ function createTestSkill(id: string, name: string = `Test Skill ${id}`): Skill {
 }
 
 // Test file path
-const testAgentsPath = path.join(process.cwd(), 'test', '.test-AGENTS.md');
+const testAgentsPath = path.join(os.tmpdir(), `skill-tree-agents-test-${Date.now()}`, '.test-AGENTS.md');
 
-// Cleanup function
+// Cleanup function — removes and recreates the temp dir
+const testAgentsDir = path.dirname(testAgentsPath);
 function cleanup() {
-  if (fs.existsSync(testAgentsPath)) {
-    fs.unlinkSync(testAgentsPath);
+  if (fs.existsSync(testAgentsDir)) {
+    fs.rmSync(testAgentsDir, { recursive: true });
   }
+  fs.mkdirSync(testAgentsDir, { recursive: true });
 }
 
 async function runTests() {

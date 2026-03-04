@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
  */
 
 import * as fs from 'fs/promises';
+import * as os from 'os';
 import * as path from 'path';
 import { execSync } from 'child_process';
 import {
@@ -30,10 +31,10 @@ import {
 import type { Skill } from '../src/types.js';
 
 // Test data directories
-const TEST_DIR = path.join(process.cwd(), '.test-sync');
-const TEST_GIT_DIR = path.join(process.cwd(), '.test-sync-git');
+const TEST_DIR = path.join(os.tmpdir(), `skill-tree-sync-test-${Date.now()}`);
+const TEST_GIT_DIR = path.join(os.tmpdir(), `skill-tree-sync-git-test-${Date.now()}`);
 // E2E test directories
-const E2E_BASE_DIR = path.join(process.cwd(), '.test-sync-e2e');
+const E2E_BASE_DIR = path.join(os.tmpdir(), `skill-tree-sync-e2e-test-${Date.now()}`);
 const E2E_REMOTE_DIR = path.join(E2E_BASE_DIR, 'remote.git');
 const E2E_AGENT1_DIR = path.join(E2E_BASE_DIR, 'agent1');
 const E2E_AGENT2_DIR = path.join(E2E_BASE_DIR, 'agent2');

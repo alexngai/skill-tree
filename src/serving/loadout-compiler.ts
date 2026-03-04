@@ -12,7 +12,6 @@
  */
 
 import type { Skill, SkillStatus, StorageAdapter } from '../types.js';
-import type { SemanticMatcher, MatchContext } from '../matching/index.js';
 import type { LoadoutCriteria, LoadoutCompilerConfig } from './types.js';
 
 /**
@@ -32,7 +31,6 @@ export class LoadoutCompiler {
 
   constructor(
     private storage: StorageAdapter,
-    private semanticMatcher?: SemanticMatcher,
     config?: LoadoutCompilerConfig
   ) {
     this.config = {
@@ -192,51 +190,15 @@ export class LoadoutCompiler {
 
   /**
    * Apply semantic filters (task description, problem context, etc.)
+   *
+   * Currently returns skills unchanged. Semantic matching was removed;
+   * use SQLite FTS via storage.searchSkills() for keyword-based search.
    */
   async applySemanticFilters(
     skills: Skill[],
-    criteria: LoadoutCriteria
+    _criteria: LoadoutCriteria
   ): Promise<Skill[]> {
-    // Skip if no semantic criteria or no matcher
-    if (!this.semanticMatcher) {
-      return skills;
-    }
-
-    const hasSemanticCriteria =
-      criteria.taskDescription ||
-      criteria.problemContext ||
-      criteria.errorContext ||
-      (criteria.keywords && criteria.keywords.length > 0);
-
-    if (!hasSemanticCriteria) {
-      return skills;
-    }
-
-    // Build match context
-    const context: MatchContext = {};
-
-    if (criteria.taskDescription) {
-      context.problemDescription = criteria.taskDescription;
-    }
-    if (criteria.problemContext) {
-      context.problemDescription =
-        (context.problemDescription || '') + ' ' + criteria.problemContext;
-    }
-    if (criteria.errorContext) {
-      context.errorMessage = criteria.errorContext;
-    }
-    if (criteria.keywords) {
-      context.keywords = criteria.keywords;
-    }
-
-    // Use semantic matcher to rank/filter
-    const matches = await this.semanticMatcher.findByContext(context, skills, {
-      threshold: this.config.semanticThreshold,
-      maxResults: skills.length, // Don't limit yet, let applyLimits do that
-    });
-
-    // Return matched skills in relevance order
-    return matches.map((m) => m.skill);
+    return skills;
   }
 
   /**

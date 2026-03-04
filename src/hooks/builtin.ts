@@ -5,8 +5,6 @@
 import type {
   HookHandler,
   HookResult,
-  ExtractionHookContext,
-  QualityHookContext,
   StorageHookContext,
   SkillHookContext,
 } from './types.js';
@@ -25,14 +23,11 @@ export function createLoggingHook(
   return {
     name: 'logging-hook',
     events: [
-      'extraction:before',
-      'extraction:after',
-      'extraction:error',
-      'quality:before',
-      'quality:after',
-      'quality:failed',
       'storage:before-save',
       'storage:after-save',
+      'skill:created',
+      'skill:updated',
+      'skill:deleted',
     ],
     priority: 'low',
     handler: async (context): Promise<HookResult> => {
@@ -42,209 +37,6 @@ export function createLoggingHook(
       });
       return { continue: true };
     },
-  };
-}
-
-// =============================================================================
-// Extraction Hooks
-// =============================================================================
-
-/**
- * Creates a hook that validates trajectory before extraction
- */
-export function createExtractionValidationHook(options: {
-  minTurns?: number;
-  requireToolUse?: boolean;
-  requireSuccess?: boolean;
-}): RegisterHookOptions {
-  const { minTurns = 2, requireToolUse = false, requireSuccess = false } = options;
-
-  const handler: HookHandler<ExtractionHookContext> = async (context) => {
-    if (context.event !== 'extraction:before') {
-      return { continue: true };
-    }
-
-    const trajectory = context.trajectory;
-
-    // Check minimum turns
-    if (trajectory.turns.length < minTurns) {
-      return {
-        continue: false,
-        message: `Trajectory too short: ${trajectory.turns.length} < ${minTurns} turns`,
-      };
-    }
-
-    // Check tool use requirement
-    if (requireToolUse) {
-      const hasToolUse = trajectory.turns.some(
-        (t) => t.toolCalls && t.toolCalls.length > 0
-      );
-      if (!hasToolUse) {
-        return {
-          continue: false,
-          message: 'Trajectory has no tool usage',
-        };
-      }
-    }
-
-    // Check success requirement
-    if (requireSuccess) {
-      if (!trajectory.outcome?.success) {
-        return {
-          continue: false,
-          message: 'Trajectory did not end successfully',
-        };
-      }
-    }
-
-    return { continue: true };
-  };
-
-  return {
-    name: 'extraction-validation',
-    events: ['extraction:before'],
-    priority: 'high',
-    handler: handler as HookHandler,
-  };
-}
-
-/**
- * Creates a hook that enriches extracted skills with additional metadata
- */
-export function createExtractionEnrichmentHook(options: {
-  addTimestamp?: boolean;
-  addSessionInfo?: boolean;
-  customMetadata?: Record<string, unknown>;
-}): RegisterHookOptions {
-  const handler: HookHandler<ExtractionHookContext> = async (context) => {
-    if (context.event !== 'extraction:after' || !context.result?.skill) {
-      return { continue: true };
-    }
-
-    const skill = context.result.skill;
-    const enriched = { ...skill };
-
-    if (options.addTimestamp) {
-      enriched.createdAt = new Date();
-    }
-
-    if (options.addSessionInfo && context.trajectory.sessionId) {
-      if (enriched.source) {
-        enriched.source = {
-          ...enriched.source,
-          sessionId: context.trajectory.sessionId,
-        };
-      } else {
-        enriched.source = {
-          type: 'extracted',
-          sessionId: context.trajectory.sessionId,
-          importedAt: new Date(),
-        };
-      }
-    }
-
-    if (options.customMetadata) {
-      // Store in a custom field or notes
-      const metadataStr = Object.entries(options.customMetadata)
-        .map(([k, v]) => `${k}: ${v}`)
-        .join(', ');
-      enriched.notes = enriched.notes
-        ? `${enriched.notes}\n\nMetadata: ${metadataStr}`
-        : `Metadata: ${metadataStr}`;
-    }
-
-    return {
-      continue: true,
-      modified: { ...context.result, skill: enriched },
-    };
-  };
-
-  return {
-    name: 'extraction-enrichment',
-    events: ['extraction:after'],
-    priority: 'normal',
-    handler: handler as HookHandler,
-  };
-}
-
-// =============================================================================
-// Quality Gate Hooks
-// =============================================================================
-
-/**
- * Creates a hook that logs quality gate failures
- */
-export function createQualityLoggingHook(
-  onFail?: (skillId: string, failedGates: string[]) => void
-): RegisterHookOptions {
-  const handler: HookHandler<QualityHookContext> = async (context) => {
-    if (context.event !== 'quality:failed' || !context.results) {
-      return { continue: true };
-    }
-
-    const failedGates = context.results
-      .filter((r) => !r.passed)
-      .map((r) => r.gateName);
-
-    if (onFail) {
-      onFail(context.skill.id, failedGates);
-    }
-
-    return { continue: true };
-  };
-
-  return {
-    name: 'quality-logging',
-    events: ['quality:failed'],
-    priority: 'low',
-    handler: handler as HookHandler,
-  };
-}
-
-/**
- * Creates a hook that allows quality gate bypass for certain conditions
- */
-export function createQualityBypassHook(options: {
-  bypassFor?: string[]; // Skill IDs to bypass
-  bypassTags?: string[]; // Tags that allow bypass
-  bypassGates?: string[]; // Gate names to skip
-}): RegisterHookOptions {
-  const handler: HookHandler<QualityHookContext> = async (context) => {
-    if (context.event !== 'quality:before') {
-      return { continue: true };
-    }
-
-    const skill = context.skill;
-
-    // Check if skill ID is in bypass list
-    if (options.bypassFor?.includes(skill.id)) {
-      return {
-        continue: true,
-        message: `Quality gates bypassed for skill: ${skill.id}`,
-        modified: { skipGates: true },
-      };
-    }
-
-    // Check if skill has bypass tags
-    if (options.bypassTags) {
-      const hasbypassTag = skill.tags.some((t) => options.bypassTags!.includes(t));
-      if (hasbypassTag) {
-        return {
-          continue: true,
-          message: 'Quality gates bypassed due to tags',
-          modified: { skipGates: true },
-        };
-      }
-    }
-
-    return { continue: true };
-  };
-
-  return {
-    name: 'quality-bypass',
-    events: ['quality:before'],
-    priority: 'high',
-    handler: handler as HookHandler,
   };
 }
 

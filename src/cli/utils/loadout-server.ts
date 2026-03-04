@@ -2,7 +2,7 @@
  * SkillGraphServer initialization for CLI loadout commands
  */
 
-import { FilesystemStorageAdapter } from '../../storage/filesystem.js';
+import { CachedStorageAdapter } from '../../storage/cached.js';
 import { SkillGraphServer } from '../../serving/graph-server.js';
 import { loadState, saveState } from '../../serving/state-persistence.js';
 import { resolveSkillPath, ensureDir } from './paths.js';
@@ -22,7 +22,7 @@ export async function createLoadoutServer(options: GlobalOptions): Promise<Loado
   const skillPath = resolveSkillPath(options.path);
   ensureDir(skillPath);
 
-  const storage = new FilesystemStorageAdapter({ basePath: skillPath });
+  const storage = new CachedStorageAdapter({ basePath: skillPath });
   await storage.initialize();
 
   const server = new SkillGraphServer(storage, {

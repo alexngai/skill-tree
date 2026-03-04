@@ -223,7 +223,7 @@ indexer:
     assert(conversionResult.skill !== undefined, 'Should have skill');
 
     // Add to SkillBank
-    await skillBank.addSkill(conversionResult.skill);
+    await skillBank.saveSkill(conversionResult.skill);
 
     // Verify skill is in the bank
     const retrieved = await skillBank.getSkill(conversionResult.skill.id);
@@ -298,8 +298,8 @@ indexer:
       taxonomy: { primaryPath: ['A', 'B', 'D'] },
     });
 
-    await skillBank.addSkill(skill1);
-    await skillBank.addSkill(skill2);
+    await skillBank.saveSkill(skill1);
+    await skillBank.saveSkill(skill2);
 
     // Create integrated indexer
     const indexer = createIntegratedIndexer(skillBank);
@@ -342,8 +342,8 @@ indexer:
       taxonomy: { primaryPath: ['Category', 'Subcategory'] }, // Same category
     });
 
-    await skillBank.addSkill(baseSkill);
-    await skillBank.addSkill(relatedSkill);
+    await skillBank.saveSkill(baseSkill);
+    await skillBank.saveSkill(relatedSkill);
 
     const indexer = createIntegratedIndexer(skillBank);
     await indexer.initialize();
@@ -384,7 +384,7 @@ indexer:
       },
     });
 
-    await skillBank.addSkill(skill);
+    await skillBank.saveSkill(skill);
 
     // Register with sync service
     await syncService.registerImportedSkill(skill);
@@ -417,7 +417,7 @@ indexer:
       },
     });
 
-    await skillBank.addSkill(skill);
+    await skillBank.saveSkill(skill);
     await syncService.registerImportedSkill(skill);
 
     // Modify the skill locally
@@ -466,7 +466,7 @@ indexer:
 
     for (const indexerSkill of indexerSkills) {
       const { skill } = convertIndexerSkill(indexerSkill);
-      await skillBank.addSkill(skill);
+      await skillBank.saveSkill(skill);
     }
 
     // 5. Verify events were emitted
@@ -531,8 +531,8 @@ indexer:
 
     for (const indexerSkill of indexerSkills) {
       const { skill } = convertIndexerSkill(indexerSkill);
-      // addSkill automatically places skills in taxonomy if storage supports it
-      await skillBank.addSkill(skill);
+      // saveSkill automatically places skills in taxonomy if storage supports it
+      await skillBank.saveSkill(skill);
     }
 
     // Get indexer service
@@ -570,8 +570,8 @@ indexer:
     await skillBank.initialize();
 
     // Add some skills
-    await skillBank.addSkill(createTestSkill({ id: 'skill-1' }));
-    await skillBank.addSkill(createTestSkill({ id: 'skill-2' }));
+    await skillBank.saveSkill(createTestSkill({ id: 'skill-1' }));
+    await skillBank.saveSkill(createTestSkill({ id: 'skill-2' }));
 
     // Try to get non-existent skill (should not throw)
     const nonExistent = await skillBank.getSkill('nonexistent');
@@ -599,7 +599,7 @@ indexer:
       },
     });
 
-    await skillBank.addSkill(skill);
+    await skillBank.saveSkill(skill);
 
     const syncService = createSyncService(skillBank);
     await syncService.initialize();
@@ -629,7 +629,7 @@ indexer:
     // Add skills concurrently
     const promises = [];
     for (let i = 0; i < 10; i++) {
-      promises.push(skillBank.addSkill(createTestSkill({ id: `concurrent-skill-${i}` })));
+      promises.push(skillBank.saveSkill(createTestSkill({ id: `concurrent-skill-${i}` })));
     }
 
     await Promise.all(promises);
@@ -647,14 +647,14 @@ indexer:
     await skillBank.initialize();
 
     const createdIds: string[] = [];
-    skillBank.onEvent('skill:created', (event) => {
-      createdIds.push(event.skill.id);
+    skillBank.on((event) => {
+      if (event.type === 'skill:created') createdIds.push(event.skill.id);
     });
 
     // Add skills concurrently
     const promises = [];
     for (let i = 0; i < 5; i++) {
-      promises.push(skillBank.addSkill(createTestSkill({ id: `event-skill-${i}` })));
+      promises.push(skillBank.saveSkill(createTestSkill({ id: `event-skill-${i}` })));
     }
 
     await Promise.all(promises);

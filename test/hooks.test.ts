@@ -18,16 +18,13 @@ import {
   ActivationManager,
   createActivationManager,
   createLoggingHook,
-  createExtractionValidationHook,
-  createExtractionEnrichmentHook,
-  createQualityLoggingHook,
   createSaveValidationHook,
   combineHandlers,
   conditionalHook,
   DEFAULT_ACTIVATION_CONFIG,
 } from '../src/hooks/index.js';
 import type { Trajectory, Skill } from '../src/types.js';
-import type { ExtractionHookContext, HookResult } from '../src/hooks/types.js';
+import type { StorageHookContext } from '../src/hooks/types.js';
 
 // Helper to create a test trajectory
 function createTestTrajectory(overrides: Partial<Trajectory> = {}): Trajectory {
@@ -73,6 +70,8 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     updatedAt: new Date(),
     metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     source: { type: 'manual', importedAt: new Date() },
+    verification: 'Test verification',
+    author: 'test',
     ...overrides,
   };
 }
@@ -89,7 +88,7 @@ async function runTests() {
   await test('registers hooks and returns ID', () => {
     const id = registry.register({
       name: 'test-hook',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => ({ continue: true }),
     });
 
@@ -102,7 +101,7 @@ async function runTests() {
   await test('registers hooks for multiple events', () => {
     const id = registry.register({
       name: 'multi-event-hook',
-      events: ['extraction:before', 'extraction:after'],
+      events: ['storage:before-save', 'storage:after-save'],
       handler: async () => ({ continue: true }),
     });
 
@@ -113,7 +112,7 @@ async function runTests() {
   await test('unregisters hooks', () => {
     const id = registry.register({
       name: 'to-remove',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => ({ continue: true }),
     });
 
@@ -125,7 +124,7 @@ async function runTests() {
   await test('enables and disables hooks', () => {
     const id = registry.register({
       name: 'toggle-hook',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => ({ continue: true }),
       enabled: true,
     });
@@ -141,12 +140,12 @@ async function runTests() {
     registry.clear();
     registry.register({
       name: 'hook-1',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => ({ continue: true }),
     });
     registry.register({
       name: 'hook-2',
-      events: 'extraction:after',
+      events: 'storage:after-save',
       handler: async () => ({ continue: true }),
     });
 
@@ -158,16 +157,16 @@ async function runTests() {
     registry.clear();
     registry.register({
       name: 'before-hook',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => ({ continue: true }),
     });
     registry.register({
       name: 'after-hook',
-      events: 'extraction:after',
+      events: 'storage:after-save',
       handler: async () => ({ continue: true }),
     });
 
-    const beforeHooks = registry.listForEvent('extraction:before');
+    const beforeHooks = registry.listForEvent('storage:before-save');
     assertArrayLength(beforeHooks, 1);
     assertEqual(beforeHooks[0].name, 'before-hook');
   });
@@ -184,7 +183,7 @@ async function runTests() {
 
     registry.register({
       name: 'low-priority',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       priority: 'low',
       handler: async () => {
         order.push('low');
@@ -194,7 +193,7 @@ async function runTests() {
 
     registry.register({
       name: 'high-priority',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       priority: 'high',
       handler: async () => {
         order.push('high');
@@ -204,7 +203,7 @@ async function runTests() {
 
     registry.register({
       name: 'normal-priority',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       priority: 'normal',
       handler: async () => {
         order.push('normal');
@@ -212,10 +211,11 @@ async function runTests() {
       },
     });
 
-    await registry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
-    } as ExtractionHookContext);
+    await registry.execute('storage:before-save', {
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
+    } as StorageHookContext);
 
     assertEqual(order[0], 'high');
     assertEqual(order[1], 'normal');
@@ -228,7 +228,7 @@ async function runTests() {
 
     registry.register({
       name: 'blocker',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       priority: 'high',
       handler: async () => {
         executed.push('blocker');
@@ -238,7 +238,7 @@ async function runTests() {
 
     registry.register({
       name: 'should-not-run',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       priority: 'low',
       handler: async () => {
         executed.push('should-not-run');
@@ -246,10 +246,11 @@ async function runTests() {
       },
     });
 
-    const result = await registry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
-    } as ExtractionHookContext);
+    const result = await registry.execute('storage:before-save', {
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
+    } as StorageHookContext);
 
     assertTrue(result.aborted);
     assertArrayLength(executed, 1);
@@ -261,16 +262,17 @@ async function runTests() {
 
     registry.register({
       name: 'error-hook',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => {
         throw new Error('Hook error');
       },
     });
 
-    const result = await registry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
-    } as ExtractionHookContext);
+    const result = await registry.execute('storage:before-save', {
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
+    } as StorageHookContext);
 
     assertEqual(result.executedCount, 1);
     assertNotNull(result.results[0].result.error);
@@ -282,18 +284,19 @@ async function runTests() {
 
     registry.register({
       name: 'filtered-hook',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => {
         executed = true;
         return { continue: true };
       },
-      filter: (ctx) => ctx.event === 'extraction:after', // Won't match
+      filter: (ctx) => ctx.event === 'storage:after-save', // Won't match
     });
 
-    await registry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
-    } as ExtractionHookContext);
+    await registry.execute('storage:before-save', {
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
+    } as StorageHookContext);
 
     assertFalse(executed);
   });
@@ -302,13 +305,13 @@ async function runTests() {
     registry.clear();
     registry.register({
       name: 'high-hook',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       priority: 'high',
       handler: async () => ({ continue: true }),
     });
     registry.register({
       name: 'normal-hook',
-      events: ['extraction:before', 'extraction:after'],
+      events: ['storage:before-save', 'storage:after-save'],
       priority: 'normal',
       handler: async () => ({ continue: true }),
     });
@@ -318,8 +321,8 @@ async function runTests() {
     assertEqual(stats.enabledHooks, 2);
     assertEqual(stats.hooksByPriority.high, 1);
     assertEqual(stats.hooksByPriority.normal, 1);
-    assertEqual(stats.hooksByEvent['extraction:before'], 2);
-    assertEqual(stats.hooksByEvent['extraction:after'], 1);
+    assertEqual(stats.hooksByEvent['storage:before-save'], 2);
+    assertEqual(stats.hooksByEvent['storage:after-save'], 1);
   });
 
   // ==========================================================================
@@ -487,56 +490,13 @@ async function runTests() {
     const testRegistry = new HookRegistry();
     testRegistry.register(loggingHook);
 
-    await testRegistry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
-    } as ExtractionHookContext);
+    await testRegistry.execute('storage:before-save', {
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
+    } as StorageHookContext);
 
-    assertTrue(logs.some((l) => l.includes('extraction:before')));
-  });
-
-  suite('Built-in Hooks - Extraction Validation:');
-
-  await test('createExtractionValidationHook validates min turns', async () => {
-    const validationHook = createExtractionValidationHook({ minTurns: 5 });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(validationHook);
-
-    const shortTrajectory = createTestTrajectory({
-      turns: [
-        { index: 0, role: 'user', content: 'Hi' },
-        { index: 1, role: 'assistant', content: 'Hello' },
-      ],
-    });
-
-    const result = await testRegistry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: shortTrajectory,
-    } as ExtractionHookContext);
-
-    assertTrue(result.aborted);
-    assertTrue(result.results[0].result.message!.includes('too short'));
-  });
-
-  await test('createExtractionValidationHook validates tool use', async () => {
-    const validationHook = createExtractionValidationHook({ requireToolUse: true });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(validationHook);
-
-    const noToolTrajectory = createTestTrajectory({
-      turns: [
-        { index: 0, role: 'user', content: 'Hi' },
-        { index: 1, role: 'assistant', content: 'Hello' },
-      ],
-    });
-
-    const result = await testRegistry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: noToolTrajectory,
-    } as ExtractionHookContext);
-
-    assertTrue(result.aborted);
-    assertTrue(result.results[0].result.message!.includes('no tool usage'));
+    assertTrue(logs.some((l) => l.includes('storage:before-save')));
   });
 
   suite('Built-in Hooks - Save Validation:');
@@ -576,6 +536,44 @@ async function runTests() {
     assertTrue(result.results[0].result.message!.includes('trigger condition'));
   });
 
+  await test('createSaveValidationHook checks max description length', async () => {
+    const validationHook = createSaveValidationHook({ maxDescriptionLength: 10 });
+    const testRegistry = new HookRegistry();
+    testRegistry.register(validationHook);
+
+    const longDescSkill = createTestSkill({
+      description: 'This is a very long description that exceeds the limit',
+    });
+
+    const result = await testRegistry.execute('storage:before-save', {
+      event: 'storage:before-save',
+      skill: longDescSkill,
+      operation: 'save',
+    });
+
+    assertTrue(result.aborted);
+    assertTrue(result.results[0].result.message!.includes('too long'));
+  });
+
+  await test('createSaveValidationHook passes valid skill', async () => {
+    const validationHook = createSaveValidationHook({
+      requireTriggers: true,
+      maxDescriptionLength: 1000,
+    });
+    const testRegistry = new HookRegistry();
+    testRegistry.register(validationHook);
+
+    const validSkill = createTestSkill();
+
+    const result = await testRegistry.execute('storage:before-save', {
+      event: 'storage:before-save',
+      skill: validSkill,
+      operation: 'save',
+    });
+
+    assertFalse(result.aborted);
+  });
+
   suite('Built-in Hooks - Utilities:');
 
   await test('combineHandlers runs multiple handlers', async () => {
@@ -593,11 +591,12 @@ async function runTests() {
     );
 
     await combined({
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
       invocationId: 'test',
       timestamp: new Date(),
-    } as ExtractionHookContext);
+    } as StorageHookContext);
 
     assertArrayLength(results, 2);
     assertEqual(results[0], 'first');
@@ -619,11 +618,12 @@ async function runTests() {
     );
 
     await combined({
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
       invocationId: 'test',
       timestamp: new Date(),
-    } as ExtractionHookContext);
+    } as StorageHookContext);
 
     assertArrayLength(results, 1);
   });
@@ -632,7 +632,7 @@ async function runTests() {
     let executed = false;
 
     const conditional = conditionalHook(
-      (ctx) => ctx.event === 'extraction:after',
+      (ctx) => ctx.event === 'storage:after-save',
       async () => {
         executed = true;
         return { continue: true };
@@ -641,20 +641,22 @@ async function runTests() {
 
     // Should not run
     await conditional({
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
       invocationId: 'test',
       timestamp: new Date(),
-    } as ExtractionHookContext);
+    } as StorageHookContext);
     assertFalse(executed);
 
     // Should run
     await conditional({
-      event: 'extraction:after',
-      trajectory: createTestTrajectory(),
+      event: 'storage:after-save',
+      skill: createTestSkill(),
+      operation: 'save',
       invocationId: 'test',
       timestamp: new Date(),
-    } as ExtractionHookContext);
+    } as StorageHookContext);
     assertTrue(executed);
   });
 
@@ -837,163 +839,7 @@ async function runTests() {
   });
 
   // ==========================================================================
-  // Additional Built-in Hooks Tests
-  // ==========================================================================
-
-  suite('Built-in Hooks - Extraction Enrichment:');
-
-  await test('createExtractionEnrichmentHook adds timestamp', async () => {
-    const enrichmentHook = createExtractionEnrichmentHook({ addTimestamp: true });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(enrichmentHook);
-
-    const context = {
-      event: 'extraction:after' as const,
-      trajectory: createTestTrajectory(),
-      result: { skill: createTestSkill() },
-    };
-
-    const result = await testRegistry.execute('extraction:after', context);
-
-    assertTrue(result.allPassed);
-  });
-
-  await test('createExtractionEnrichmentHook adds session info', async () => {
-    const enrichmentHook = createExtractionEnrichmentHook({ addSessionInfo: true });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(enrichmentHook);
-
-    const context = {
-      event: 'extraction:after' as const,
-      trajectory: createTestTrajectory(),
-      result: { skill: createTestSkill() },
-    };
-
-    const result = await testRegistry.execute('extraction:after', context);
-
-    assertTrue(result.allPassed);
-  });
-
-  await test('createExtractionEnrichmentHook adds custom metadata', async () => {
-    const enrichmentHook = createExtractionEnrichmentHook({
-      customMetadata: { source: 'test', version: '1.0' },
-    });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(enrichmentHook);
-
-    const context = {
-      event: 'extraction:after' as const,
-      trajectory: createTestTrajectory(),
-      result: { skill: createTestSkill() },
-    };
-
-    const result = await testRegistry.execute('extraction:after', context);
-
-    assertTrue(result.allPassed);
-  });
-
-  suite('Built-in Hooks - Quality:');
-
-  await test('createQualityLoggingHook logs failed gates', async () => {
-    const failedGates: string[] = [];
-    const qualityHook = createQualityLoggingHook((skillId, gates) => {
-      failedGates.push(...gates);
-    });
-
-    const testRegistry = new HookRegistry();
-    testRegistry.register(qualityHook);
-
-    const context = {
-      event: 'quality:failed' as const,
-      skill: createTestSkill(),
-      results: [
-        { gateName: 'reusability', passed: false, reason: 'Too specific' },
-        { gateName: 'non-trivial', passed: true, reason: '' },
-      ],
-    };
-
-    await testRegistry.execute('quality:failed', context);
-
-    assertTrue(failedGates.includes('reusability'));
-  });
-
-  suite('Built-in Hooks - Validation Success:');
-
-  await test('createExtractionValidationHook passes valid trajectory', async () => {
-    const validationHook = createExtractionValidationHook({
-      minTurns: 2,
-      requireToolUse: false,
-    });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(validationHook);
-
-    const result = await testRegistry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
-    } as ExtractionHookContext);
-
-    assertFalse(result.aborted);
-    assertTrue(result.allPassed);
-  });
-
-  await test('createExtractionValidationHook validates success requirement', async () => {
-    const validationHook = createExtractionValidationHook({ requireSuccess: true });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(validationHook);
-
-    const failedTrajectory = createTestTrajectory({
-      outcome: { success: false },
-    });
-
-    const result = await testRegistry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: failedTrajectory,
-    } as ExtractionHookContext);
-
-    assertTrue(result.aborted);
-    assertTrue(result.results[0].result.message!.includes('not end successfully'));
-  });
-
-  await test('createSaveValidationHook checks max description length', async () => {
-    const validationHook = createSaveValidationHook({ maxDescriptionLength: 10 });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(validationHook);
-
-    const longDescSkill = createTestSkill({
-      description: 'This is a very long description that exceeds the limit',
-    });
-
-    const result = await testRegistry.execute('storage:before-save', {
-      event: 'storage:before-save',
-      skill: longDescSkill,
-      operation: 'save',
-    });
-
-    assertTrue(result.aborted);
-    assertTrue(result.results[0].result.message!.includes('too long'));
-  });
-
-  await test('createSaveValidationHook passes valid skill', async () => {
-    const validationHook = createSaveValidationHook({
-      requireTriggers: true,
-      maxDescriptionLength: 1000,
-    });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(validationHook);
-
-    const validSkill = createTestSkill();
-
-    const result = await testRegistry.execute('storage:before-save', {
-      event: 'storage:before-save',
-      skill: validSkill,
-      operation: 'save',
-    });
-
-    assertFalse(result.aborted);
-  });
-
-  // ==========================================================================
-  // HookRegistry - Additional Tests
+  // HookRegistry - Edge Cases
   // ==========================================================================
 
   suite('HookRegistry - Edge Cases:');
@@ -1003,7 +849,7 @@ async function runTests() {
 
     testRegistry.register({
       name: 'modifier',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => ({
         continue: true,
         modified: { transformed: true },
@@ -1011,11 +857,12 @@ async function runTests() {
     });
 
     const { result, data } = await testRegistry.executeWithTransform(
-      'extraction:before',
+      'storage:before-save',
       {
-        event: 'extraction:before',
-        trajectory: createTestTrajectory(),
-      } as ExtractionHookContext,
+        event: 'storage:before-save',
+        skill: createTestSkill(),
+        operation: 'save',
+      } as StorageHookContext,
       { original: true }
     );
 
@@ -1028,17 +875,18 @@ async function runTests() {
 
     testRegistry.register({
       name: 'slow-hook',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => {
         await new Promise((r) => setTimeout(r, 10));
         return { continue: true };
       },
     });
 
-    const result = await testRegistry.execute('extraction:before', {
-      event: 'extraction:before',
-      trajectory: createTestTrajectory(),
-    } as ExtractionHookContext);
+    const result = await testRegistry.execute('storage:before-save', {
+      event: 'storage:before-save',
+      skill: createTestSkill(),
+      operation: 'save',
+    } as StorageHookContext);
 
     assertTrue(result.totalDuration >= 10);
     assertTrue(result.results[0].duration >= 10);
@@ -1049,13 +897,13 @@ async function runTests() {
 
     const id = testRegistry.register({
       name: 'disabled-hook',
-      events: 'extraction:before',
+      events: 'storage:before-save',
       handler: async () => ({ continue: true }),
     });
 
     testRegistry.disable(id);
 
-    const hooks = testRegistry.listForEvent('extraction:before');
+    const hooks = testRegistry.listForEvent('storage:before-save');
     assertArrayLength(hooks, 0);
   });
 
@@ -1069,10 +917,11 @@ async function runTests() {
   await test('execute with no hooks for event', async () => {
     const testRegistry = new HookRegistry();
 
-    const result = await testRegistry.execute('extraction:after', {
-      event: 'extraction:after',
-      trajectory: createTestTrajectory(),
-    } as ExtractionHookContext);
+    const result = await testRegistry.execute('storage:after-save', {
+      event: 'storage:after-save',
+      skill: createTestSkill(),
+      operation: 'save',
+    } as StorageHookContext);
 
     assertEqual(result.executedCount, 0);
     assertTrue(result.allPassed);
