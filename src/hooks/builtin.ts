@@ -1,12 +1,14 @@
 /**
  * Built-in hooks for common use cases
+ *
+ * Runtime metrics hooks (matched/applied/feedback) have moved to cognitive-core
+ * which handles skill usage tracking via sessionlog integration.
  */
 
 import type {
   HookHandler,
   HookResult,
   StorageHookContext,
-  SkillHookContext,
 } from './types.js';
 import type { RegisterHookOptions } from './registry.js';
 
@@ -130,51 +132,6 @@ export function createSaveValidationHook(options: {
     name: 'save-validation',
     events: ['storage:before-save'],
     priority: 'high',
-    handler: handler as HookHandler,
-  };
-}
-
-// =============================================================================
-// Skill Lifecycle Hooks
-// =============================================================================
-
-/**
- * Creates a hook that tracks skill usage metrics
- */
-export function createMetricsHook(
-  updateMetrics: (
-    skillId: string,
-    event: 'matched' | 'applied' | 'feedback',
-    data?: unknown
-  ) => Promise<void>
-): RegisterHookOptions {
-  const handler: HookHandler<SkillHookContext> = async (context) => {
-    try {
-      switch (context.event) {
-        case 'skill:matched':
-          await updateMetrics(context.skill.id, 'matched', {
-            score: context.matchScore,
-          });
-          break;
-        case 'skill:applied':
-          await updateMetrics(context.skill.id, 'applied', context.applicationResult);
-          break;
-        case 'skill:feedback':
-          await updateMetrics(context.skill.id, 'feedback', context.feedback);
-          break;
-      }
-    } catch (error) {
-      // Don't fail on metrics error
-      console.error('Metrics update failed:', error);
-    }
-
-    return { continue: true };
-  };
-
-  return {
-    name: 'metrics-hook',
-    events: ['skill:matched', 'skill:applied', 'skill:feedback'],
-    priority: 'low',
     handler: handler as HookHandler,
   };
 }

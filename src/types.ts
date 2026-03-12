@@ -311,93 +311,6 @@ export interface SkillFork {
 }
 
 // =============================================================================
-// TRAJECTORY / SESSION TYPES
-// =============================================================================
-
-/**
- * Represents a parsed agent session/trajectory
- */
-export interface Trajectory {
-  /** Unique session identifier */
-  sessionId: string;
-  /** When the session started */
-  startedAt: Date;
-  /** When the session ended */
-  endedAt?: Date;
-  /** The messages/turns in this session */
-  turns: Turn[];
-  /** Overall session metadata */
-  metadata: TrajectoryMetadata;
-  /** Session outcome */
-  outcome?: TrajectoryOutcome;
-}
-
-export interface Turn {
-  /** Turn index (0-based) */
-  index: number;
-  /** Role: user, assistant, system, tool */
-  role: 'user' | 'assistant' | 'system' | 'tool';
-  /** Content of the turn */
-  content: string;
-  /** Tool calls made in this turn */
-  toolCalls?: ToolCall[];
-  /** Tool results returned in this turn */
-  toolResults?: ToolResult[];
-  /** Timestamp of this turn */
-  timestamp?: Date;
-  /** Extension data from custom extractors */
-  [key: string]: unknown;
-}
-
-export interface ToolCall {
-  /** Tool name */
-  name: string;
-  /** Tool input/arguments */
-  input: Record<string, unknown>;
-  /** Unique call ID */
-  callId?: string;
-}
-
-export interface ToolResult {
-  /** Corresponding call ID */
-  callId?: string;
-  /** Tool name */
-  name: string;
-  /** Result content */
-  output: string;
-  /** Whether the tool succeeded */
-  success: boolean;
-  /** Error message if failed */
-  error?: string;
-}
-
-export interface TrajectoryMetadata {
-  /** Agent type (claude-code, custom, etc.) */
-  agentType: string;
-  /** Model used */
-  model?: string;
-  /** Working directory */
-  workingDirectory?: string;
-  /** Project/repo name */
-  projectName?: string;
-  /** Custom metadata */
-  custom?: Record<string, unknown>;
-}
-
-export interface TrajectoryOutcome {
-  /** Did the session succeed in its goal? */
-  success: boolean;
-  /** Summary of what was accomplished */
-  summary?: string;
-  /** Files modified */
-  filesModified?: string[];
-  /** Errors encountered */
-  errors?: string[];
-  /** User satisfaction signal if available */
-  userSatisfaction?: 'positive' | 'negative' | 'neutral';
-}
-
-// =============================================================================
 // STORAGE TYPES
 // =============================================================================
 
@@ -494,29 +407,6 @@ export interface StorageConfig {
   basePath?: string;
   /** Whether to use OpenSkills-compatible format */
   openSkillsCompatible?: boolean;
-}
-
-// =============================================================================
-// SESSION ADAPTER TYPES
-// =============================================================================
-
-/**
- * Adapter for parsing different session formats
- */
-export interface SessionAdapter {
-  /** Adapter name */
-  name: string;
-  /** Supported file extensions */
-  supportedExtensions: string[];
-
-  /** Check if this adapter can handle the given input */
-  canHandle(input: string | Buffer): boolean;
-
-  /** Parse raw input into a Trajectory */
-  parse(input: string | Buffer): Promise<Trajectory>;
-
-  /** Parse multiple sessions from a directory or file */
-  parseMany(input: string): Promise<Trajectory[]>;
 }
 
 // =============================================================================
