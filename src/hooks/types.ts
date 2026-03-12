@@ -1,8 +1,12 @@
 /**
- * Types for the hooks and activation system
+ * Types for the hooks system
+ *
+ * Session lifecycle tracking belongs to sessionlog.
+ * Skill runtime hooks (matched/applied/feedback) belong to cognitive-core.
+ * skill-tree hooks cover storage and CRUD lifecycle only.
  */
 
-import type { Skill, Trajectory } from '../types.js';
+import type { Skill } from '../types.js';
 
 // =============================================================================
 // Hook Event Types
@@ -17,15 +21,6 @@ export type HookEvent =
   | 'storage:after-save'
   | 'storage:before-delete'
   | 'storage:after-delete'
-  // Session lifecycle
-  | 'session:start'
-  | 'session:end'
-  | 'session:message'
-  // Skill runtime lifecycle (usage/matching)
-  | 'skill:activated'
-  | 'skill:matched'
-  | 'skill:applied'
-  | 'skill:feedback'
   // Skill CRUD lifecycle (creation/modification)
   | 'skill:created'
   | 'skill:updated'
@@ -66,41 +61,6 @@ export interface StorageHookContext extends BaseHookContext {
 }
 
 /**
- * Context for session hooks
- */
-export interface SessionHookContext extends BaseHookContext {
-  event: 'session:start' | 'session:end' | 'session:message';
-  sessionId: string;
-  /** Available on session:end */
-  trajectory?: Trajectory;
-  /** Message content (on session:message) */
-  message?: {
-    role: 'user' | 'assistant';
-    content: string;
-  };
-}
-
-/**
- * Context for skill runtime hooks (activation/matching/usage)
- */
-export interface SkillRuntimeHookContext extends BaseHookContext {
-  event: 'skill:activated' | 'skill:matched' | 'skill:applied' | 'skill:feedback';
-  skill: Skill;
-  /** Match score (on skill:matched) */
-  matchScore?: number;
-  /** Application result (on skill:applied) */
-  applicationResult?: {
-    success: boolean;
-    output?: string;
-  };
-  /** Feedback data (on skill:feedback) */
-  feedback?: {
-    type: 'positive' | 'negative' | 'neutral';
-    comment?: string;
-  };
-}
-
-/**
  * Context for skill CRUD hooks (create/update/deprecate/delete)
  */
 export interface SkillCrudHookContext extends BaseHookContext {
@@ -113,18 +73,10 @@ export interface SkillCrudHookContext extends BaseHookContext {
 }
 
 /**
- * Legacy alias for backward compatibility
- * @deprecated Use SkillRuntimeHookContext instead
- */
-export type SkillHookContext = SkillRuntimeHookContext;
-
-/**
  * Union of all hook contexts
  */
 export type HookContext =
   | StorageHookContext
-  | SessionHookContext
-  | SkillRuntimeHookContext
   | SkillCrudHookContext;
 
 // =============================================================================
@@ -170,85 +122,4 @@ export interface RegisteredHook {
   enabled: boolean;
   /** Optional filter to control when hook runs */
   filter?: (context: HookContext) => boolean;
-}
-
-// =============================================================================
-// Activation Types
-// =============================================================================
-
-/**
- * Activation trigger types
- */
-export type ActivationTrigger =
-  | 'manual' // User explicitly triggered
-  | 'session-end' // Triggered when session ends
-  | 'threshold' // Triggered when certain thresholds are met
-  | 'scheduled' // Triggered on a schedule
-  | 'pattern-match'; // Triggered when patterns are detected
-
-/**
- * Configuration for auto-activation
- */
-export interface ActivationConfig {
-  /** Enable auto-extraction on session end */
-  autoExtractOnSessionEnd: boolean;
-  /** Minimum session length (turns) before auto-extract */
-  minSessionLength: number;
-  /** Minimum confidence threshold for auto-extraction */
-  minConfidence: number;
-  /** Patterns that trigger extraction */
-  triggerPatterns: string[];
-  /** Cooldown between activations (ms) */
-  activationCooldown: number;
-  /** Maximum extractions per session */
-  maxExtractionsPerSession: number;
-}
-
-/**
- * Default activation configuration
- */
-export const DEFAULT_ACTIVATION_CONFIG: ActivationConfig = {
-  autoExtractOnSessionEnd: false,
-  minSessionLength: 3,
-  minConfidence: 0.7,
-  triggerPatterns: [
-    'fixed the issue',
-    'solved the problem',
-    'that worked',
-    'successfully',
-  ],
-  activationCooldown: 60000, // 1 minute
-  maxExtractionsPerSession: 5,
-};
-
-/**
- * Activation state tracking
- */
-export interface ActivationState {
-  /** Last activation timestamp */
-  lastActivation?: Date;
-  /** Number of activations this session */
-  sessionActivations: number;
-  /** Current session ID */
-  currentSessionId?: string;
-  /** Current agent ID */
-  currentAgentId?: string;
-  /** Agent metadata */
-  agentMetadata?: Record<string, unknown>;
-  /** Pending extractions */
-  pendingExtractions: Trajectory[];
-}
-
-/**
- * Configuration for starting a session
- */
-export interface SessionConfig {
-  /** Optional session ID (auto-generated if not provided) */
-  sessionId?: string;
-  /** Agent ID that owns this session */
-  agentId: string;
-  /** Human-readable agent name */
-  agentName?: string;
-  /** Additional agent metadata */
-  agentMetadata?: Record<string, unknown>;
 }

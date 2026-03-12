@@ -158,7 +158,7 @@ export {
   type HookPriority,
   type BaseHookContext,
   type StorageHookContext,
-  type SkillHookContext,
+  type SkillCrudHookContext,
   type HookContext,
   type HookResult,
   type HookHandler,
@@ -174,7 +174,6 @@ export {
   createLoggingHook,
   createBackupHook,
   createSaveValidationHook,
-  createMetricsHook,
   combineHandlers,
   conditionalHook,
 } from "./hooks/index.js";

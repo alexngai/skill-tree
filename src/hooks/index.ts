@@ -1,8 +1,10 @@
 /**
- * Hooks and Activation System
+ * Hooks System
  *
- * Provides lifecycle hooks for storage and skill events,
- * plus auto-activation triggers.
+ * Provides lifecycle hooks for storage and skill CRUD events.
+ *
+ * Session lifecycle tracking → sessionlog
+ * Skill runtime hooks (matched/applied/feedback) → cognitive-core
  */
 
 // Types
@@ -11,18 +13,12 @@ export type {
   HookPriority,
   BaseHookContext,
   StorageHookContext,
-  SessionHookContext,
-  SkillHookContext,
+  SkillCrudHookContext,
   HookContext,
   HookResult,
   HookHandler,
   RegisteredHook,
-  ActivationTrigger,
-  ActivationConfig,
-  ActivationState,
 } from './types.js';
-
-export { DEFAULT_ACTIVATION_CONFIG } from './types.js';
 
 // Registry
 export {
@@ -32,14 +28,6 @@ export {
   type HookExecutionResult,
 } from './registry.js';
 
-// Activation
-export {
-  ActivationManager,
-  createActivationManager,
-  type ActivationCheckResult,
-  type ActivationCallback,
-} from './activation.js';
-
 // Built-in hooks
 export {
   // Logging
@@ -47,8 +35,6 @@ export {
   // Storage
   createBackupHook,
   createSaveValidationHook,
-  // Metrics
-  createMetricsHook,
   // Utilities
   combineHandlers,
   conditionalHook,
