@@ -18,6 +18,7 @@ import type {
   SkillTreeEventHandler,
   SkillScope,
   SkillVisibility,
+  MaterializationConfig,
 } from './types.js';
 import { hasTaxonomySupport } from './types.js';
 import { SyncManager } from './sync/sync-manager.js';
@@ -39,6 +40,7 @@ import { MemoryStorageAdapter } from './storage/base.js';
 import { CachedStorageAdapter } from './storage/cached.js';
 import { LineageTracker, type NewVersionOptions, type ForkOptions, type RollbackOptions } from './versioning/index.js';
 import { HookRegistry } from './hooks/registry.js';
+import { Materializer } from './materialization/materializer.js';
 import type {
   HookEvent,
   HookContext,
@@ -73,6 +75,8 @@ export interface SkillBankConfig {
     /** Pull remote changes on initialize() (default: false) */
     pullOnInit?: boolean;
   };
+  /** Materialization configuration for agent-discoverable skill output */
+  materialization?: MaterializationConfig;
 }
 
 /**
@@ -106,6 +110,9 @@ export class SkillBank {
 
   /** Whether to pull on initialize */
   private syncPullOnInit = false;
+
+  /** Materializer for agent-discoverable output */
+  private materializer?: Materializer;
 
   constructor(config: SkillBankConfig = {}) {
     // Initialize hook registry (use provided or create new)
@@ -151,6 +158,15 @@ export class SkillBank {
       });
       this.syncPullOnInit = config.sync.pullOnInit ?? false;
     }
+
+    // Initialize materializer if configured
+    if (config.materialization?.enabled && this.basePath) {
+      this.materializer = new Materializer(
+        this.storage,
+        this.basePath,
+        config.materialization
+      );
+    }
   }
 
   /**
@@ -176,6 +192,11 @@ export class SkillBank {
       }
     }
 
+    // Initialize materializer if configured
+    if (this.materializer) {
+      await this.materializer.initialize();
+    }
+
     this.initialized = true;
   }
 
@@ -185,6 +206,9 @@ export class SkillBank {
   async shutdown(): Promise<void> {
     if (this.syncManager) {
       await this.syncManager.shutdown();
+    }
+    if (this.materializer) {
+      this.materializer.shutdown();
     }
   }
 
@@ -448,6 +472,20 @@ export class SkillBank {
       const context = this.buildHookContext(event, hookEvent);
       this.hookRegistry.execute(hookEvent, context).catch((err) => {
         console.error('Hook execution error:', err);
+      });
+    }
+
+    // Trigger materialization (fire-and-forget)
+    if (this.materializer) {
+      const materialize = async () => {
+        if (event.type === 'skill:created' || event.type === 'skill:updated') {
+          await this.materializer!.onSkillChanged(event.skill.id);
+        } else if (event.type === 'skill:deleted') {
+          await this.materializer!.onSkillDeleted(event.skillId);
+        }
+      };
+      materialize().catch((err) => {
+        console.error('Materialization error:', err);
       });
     }
   }

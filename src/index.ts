@@ -54,6 +54,9 @@ export type {
 
   // Federation types
   SkillUpstream,
+
+  // Materialization types
+  MaterializationConfig,
 } from "./types.js";
 
 // Storage
@@ -208,6 +211,11 @@ export {
   type ServingEventHandler,
   type ViewRendererConfig,
 } from "./serving/index.js";
+
+// Materialization
+export {
+  Materializer,
+} from "./materialization/index.js";
 
 // MCP Integration
 export {

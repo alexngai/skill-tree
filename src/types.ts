@@ -395,3 +395,23 @@ export type SkillTreeEvent =
   | { type: 'skill:deleted'; skillId: string };
 
 export type SkillTreeEventHandler = (event: SkillTreeEvent) => void | Promise<void>;
+
+// =============================================================================
+// MATERIALIZATION TYPES
+// =============================================================================
+
+/**
+ * Configuration for materializing skills to agent-discoverable locations
+ */
+export interface MaterializationConfig {
+  /** Enable automatic materialization on skill changes (default: false) */
+  enabled: boolean;
+  /** Additional directories to symlink skill dirs into (e.g. ['.claude/skills', '.agent/skills']) */
+  symlinkPaths?: string[];
+  /** Path to write AGENTS.md (e.g. './AGENTS.md'). If set, auto-regenerates on changes */
+  agentsMdPath?: string;
+  /** Format for AGENTS.md generation (default: 'xml') */
+  agentsMdFormat?: 'xml' | 'markdown' | 'json';
+  /** Debounce interval in ms for batch updates (default: 500) */
+  debounceMs?: number;
+}
