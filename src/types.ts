@@ -20,19 +20,11 @@ export interface Skill {
   /** Short description optimized for semantic matching (1-2 sentences) */
   description: string;
 
-  // Content (Claudeception-inspired structure)
-  /** What problem does this skill solve? */
-  problem: string;
-  /** When should this skill be triggered? */
-  triggerConditions: TriggerCondition[];
-  /** Step-by-step solution */
-  solution: string;
-  /** How to verify the skill worked */
-  verification: string;
-  /** Concrete examples of usage */
-  examples: SkillExample[];
-  /** Additional notes, caveats, edge cases */
-  notes?: string;
+  // Content
+  /** Free-form markdown instructions (the SKILL.md body) */
+  instructions: string;
+  /** Related skill IDs */
+  related?: string[];
 
   // Metadata
   author: string;
@@ -109,23 +101,6 @@ export interface ExpandTriggerConfig {
 
 export type SkillStatus = 'draft' | 'active' | 'deprecated' | 'experimental';
 
-export interface TriggerCondition {
-  /** Type of trigger */
-  type: 'error' | 'pattern' | 'context' | 'keyword' | 'custom';
-  /** The actual condition (regex, keyword, description) */
-  value: string;
-  /** Optional description of when this triggers */
-  description?: string;
-}
-
-export interface SkillExample {
-  /** Description of the scenario */
-  scenario: string;
-  /** Input/before state */
-  before: string;
-  /** Output/after state */
-  after: string;
-}
 
 export interface SkillMetrics {
   /** Number of times this skill was used */
@@ -420,3 +395,25 @@ export type SkillTreeEvent =
   | { type: 'skill:deleted'; skillId: string };
 
 export type SkillTreeEventHandler = (event: SkillTreeEvent) => void | Promise<void>;
+
+// =============================================================================
+// MATERIALIZATION TYPES
+// =============================================================================
+
+/**
+ * Configuration for materializing skills to agent-discoverable locations
+ */
+export interface MaterializationConfig {
+  /** Enable automatic materialization on skill changes (default: false) */
+  enabled: boolean;
+  /** Materialization mode: 'symlink' creates symlinks, 'copy' copies directories (default: 'symlink') */
+  mode?: 'symlink' | 'copy';
+  /** Additional directories to symlink/copy skill dirs into (e.g. ['.claude/skills', '.agent/skills']) */
+  symlinkPaths?: string[];
+  /** Path to write AGENTS.md (e.g. './AGENTS.md'). If set, auto-regenerates on changes */
+  agentsMdPath?: string;
+  /** Format for AGENTS.md generation (default: 'xml') */
+  agentsMdFormat?: 'xml' | 'markdown' | 'json';
+  /** Debounce interval in ms for batch updates (default: 500) */
+  debounceMs?: number;
+}

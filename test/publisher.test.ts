@@ -136,11 +136,11 @@ async function runTests() {
     assertEqual(skill.status, 'active');
   });
 
-  await test('maps situations to problem', () => {
+  await test('maps situations to instructions', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
 
-    assertContains(skill.problem, 'TypeScript module import fails with TS2307');
+    assertContains(skill.instructions, 'TypeScript module import fails with TS2307');
   });
 
   await test('maps first situation to description', () => {
@@ -150,23 +150,23 @@ async function runTests() {
     assertEqual(skill.description, 'TypeScript module import fails with TS2307');
   });
 
-  await test('builds solution from strategy, tactics, and steps', () => {
+  await test('builds instructions from strategy, tactics, and steps', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
 
-    assertContains(skill.solution, 'Check for missing .js extension');
-    assertContains(skill.solution, 'Tactics:');
-    assertContains(skill.solution, 'Look for imports without file extensions');
-    assertContains(skill.solution, 'Steps:');
-    assertContains(skill.solution, 'Add .js extension');
+    assertContains(skill.instructions, 'Check for missing .js extension');
+    assertContains(skill.instructions, 'Tactics:');
+    assertContains(skill.instructions, 'Look for imports without file extensions');
+    assertContains(skill.instructions, 'Steps:');
+    assertContains(skill.instructions, 'Add .js extension');
   });
 
-  await test('maps success indicators to verification', () => {
+  await test('maps success indicators to instructions', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
 
-    assertContains(skill.verification, 'Build passes');
-    assertContains(skill.verification, 'No TS2307 errors');
+    assertContains(skill.instructions, 'Build passes');
+    assertContains(skill.instructions, 'No TS2307 errors');
   });
 
   await test('maps domains to tags', () => {
@@ -204,26 +204,24 @@ async function runTests() {
     assertEqual(skill.source!.sessionId, 'session-abc-123');
   });
 
-  await test('maps code example to examples array', () => {
+  await test('includes code example in instructions', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
 
-    assertEqual(skill.examples.length, 1);
-    assertContains(skill.examples[0].after, '.js extension');
+    assertContains(skill.instructions, '.js extension');
   });
 
-  await test('builds notes from anti-patterns, failure indicators, refinements, and rollback', () => {
+  await test('includes anti-patterns, failure indicators, refinements, and rollback in instructions', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
 
-    assertNotNull(skill.notes);
-    assertContains(skill.notes!, 'Do NOT use when:');
-    assertContains(skill.notes!, 'module genuinely does not exist');
-    assertContains(skill.notes!, 'Watch for:');
-    assertContains(skill.notes!, 'Same error persists');
-    assertContains(skill.notes!, 'Refinements:');
-    assertContains(skill.notes!, 'monorepo');
-    assertContains(skill.notes!, 'Rollback:');
+    assertContains(skill.instructions, 'Do NOT use when:');
+    assertContains(skill.instructions, 'module genuinely does not exist');
+    assertContains(skill.instructions, 'Watch for:');
+    assertContains(skill.instructions, 'Same error persists');
+    assertContains(skill.instructions, 'Refinements:');
+    assertContains(skill.instructions, 'monorepo');
+    assertContains(skill.instructions, 'Rollback:');
   });
 
   await test('sets serving metadata', () => {
@@ -239,35 +237,30 @@ async function runTests() {
   // convertPlaybookToSkill - Trigger Conditions
   // ==========================================================================
 
-  suite('convertPlaybookToSkill - Trigger Conditions:');
+  suite('convertPlaybookToSkill - Trigger Content in Instructions:');
 
-  await test('creates context triggers from situations', () => {
+  await test('includes situations in instructions', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
 
-    const contextTriggers = skill.triggerConditions.filter(t => t.type === 'context');
-    assertEqual(contextTriggers.length, 1);
-    assertEqual(contextTriggers[0].value, 'TypeScript module import fails with TS2307');
+    assertContains(skill.instructions, 'TypeScript module import fails with TS2307');
   });
 
-  await test('detects error-type triggers', () => {
+  await test('includes error triggers in instructions', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
 
-    const errorTriggers = skill.triggerConditions.filter(t => t.type === 'error');
-    assertTrue(errorTriggers.length >= 1);
-    assertTrue(errorTriggers.some(t => t.value === 'TS2307'));
+    assertContains(skill.instructions, 'TS2307');
   });
 
-  await test('detects keyword triggers for text patterns', () => {
+  await test('includes keyword triggers in instructions', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
 
-    const keywordTriggers = skill.triggerConditions.filter(t => t.type === 'keyword');
-    assertTrue(keywordTriggers.some(t => t.value === 'Cannot find module'));
+    assertContains(skill.instructions, 'Cannot find module');
   });
 
-  await test('detects pattern triggers for glob/regex patterns', () => {
+  await test('includes pattern triggers in instructions', () => {
     const playbook = createPlaybook({
       name: 'pattern-test',
       applicability: {
@@ -280,8 +273,8 @@ async function runTests() {
     });
 
     const skill = convertPlaybookToSkill(playbook);
-    const patternTriggers = skill.triggerConditions.filter(t => t.type === 'pattern');
-    assertEqual(patternTriggers.length, 2);
+    assertContains(skill.instructions, '*.config.ts');
+    assertContains(skill.instructions, '/src/**/*.tsx');
   });
 
   // ==========================================================================
@@ -295,14 +288,9 @@ async function runTests() {
     const skill = convertPlaybookToSkill(playbook);
 
     assertEqual(skill.name, 'minimal-fix');
-    assertEqual(skill.problem, ''); // empty situations joined
-    assertEqual(skill.triggerConditions.length, 0);
-    assertEqual(skill.examples.length, 0);
     assertEqual(skill.tags.length, 0);
-    // Default verification when no success indicators
-    assertContains(skill.verification, 'Verify the approach worked');
-    // No notes when nothing to add
-    assertEqual(skill.notes, undefined);
+    // Instructions should contain the strategy at minimum
+    assertContains(skill.instructions, 'A simple fix');
   });
 
   await test('handles playbook with no code example', () => {
@@ -310,7 +298,8 @@ async function runTests() {
     playbook.guidance.codeExample = undefined;
     const skill = convertPlaybookToSkill(playbook);
 
-    assertEqual(skill.examples.length, 0);
+    // Should still have instructions (just without code example)
+    assertTrue(skill.instructions.length > 0, 'Should have instructions');
   });
 
   await test('handles playbook with zero usage', () => {
@@ -362,10 +351,10 @@ async function runTests() {
     const skill = convertPlaybookToSkill(playbook);
     // Description uses first situation
     assertEqual(skill.description, 'Situation A');
-    // Problem joins all situations
-    assertContains(skill.problem, 'Situation A');
-    assertContains(skill.problem, 'Situation B');
-    assertContains(skill.problem, 'Situation C');
+    // Instructions join all situations
+    assertContains(skill.instructions, 'Situation A');
+    assertContains(skill.instructions, 'Situation B');
+    assertContains(skill.instructions, 'Situation C');
   });
 
   // ==========================================================================
@@ -383,11 +372,7 @@ async function runTests() {
     assertNotNull(skill.name);
     assertNotNull(skill.version);
     assertNotNull(skill.description);
-    assertNotNull(skill.problem);
-    assertNotNull(skill.triggerConditions);
-    assertNotNull(skill.solution);
-    assertNotNull(skill.verification);
-    assertNotNull(skill.examples);
+    assertNotNull(skill.instructions);
     assertNotNull(skill.author);
     assertNotNull(skill.tags);
     assertNotNull(skill.status);
@@ -441,7 +426,7 @@ async function runTests() {
     assertEqual(skill!.name, 'fix-ts-import-error');
     assertEqual(skill!.version, '1.2.0');
     assertEqual(skill!.status, 'active');
-    assertContains(skill!.solution, 'Check for missing .js extension');
+    assertContains(skill!.instructions, 'Check for missing .js extension');
   });
 
   await test('republishing an existing skill marks it as an update', async () => {
@@ -465,7 +450,7 @@ async function runTests() {
     // Verify the skill was actually updated
     const skill = await storage.getSkill('test-playbook-1');
     assertEqual(skill!.version, '1.3.0');
-    assertContains(skill!.solution, 'Updated strategy');
+    assertContains(skill!.instructions, 'Updated strategy');
   });
 
   await test('tracks published IDs', async () => {
@@ -527,7 +512,7 @@ async function runTests() {
     const skill = await storage.getSkill('test-playbook-1');
     assertNotNull(skill);
     assertEqual(skill!.status, 'deprecated');
-    assertContains(skill!.notes!, 'Deprecated: Low performance');
+    assertContains(skill!.instructions, 'Deprecated: Low performance');
   });
 
   await test('deprecating non-existent skill returns error', async () => {
@@ -541,25 +526,25 @@ async function runTests() {
     assertContains(result.error!, 'not found');
   });
 
-  await test('deprecation preserves existing notes', async () => {
+  await test('deprecation preserves existing instructions', async () => {
     const storage = await createInitializedStorage();
     const publisher = new SkillPublisher(storage);
 
-    // Publish a playbook that has notes
+    // Publish a playbook that has instructions
     const playbook = createTestPlaybook();
     await publisher.publishPlaybook(playbook);
 
-    // Verify initial notes exist
+    // Verify initial instructions exist
     const before = await storage.getSkill('test-playbook-1');
-    assertNotNull(before!.notes);
+    assertNotNull(before!.instructions);
 
     // Deprecate
     await publisher.deprecateSkill('test-playbook-1', 'Superseded by v2');
 
     const after = await storage.getSkill('test-playbook-1');
-    // Should have both original notes and deprecation note
-    assertContains(after!.notes!, 'Do NOT use when:'); // original
-    assertContains(after!.notes!, 'Deprecated: Superseded by v2'); // new
+    // Should have both original content and deprecation note
+    assertContains(after!.instructions, 'Do NOT use when:'); // original
+    assertContains(after!.instructions, 'Deprecated: Superseded by v2'); // new
   });
 
   // ==========================================================================
@@ -743,7 +728,7 @@ async function runTests() {
     assertEqual(skill!.version, '2.0.0');
     assertEqual(skill!.metrics.usageCount, 22); // 20 success + 2 failure
     assertEqual(skill!.metrics.averageConfidence, 0.95);
-    assertContains(skill!.solution, 'Improved strategy');
+    assertContains(skill!.instructions, 'Improved strategy');
   });
 
   // Print results

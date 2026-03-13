@@ -150,11 +150,7 @@ function createTestSkillObj(overrides: Partial<Skill> = {}): Skill {
     name: overrides.name || overrides.id || 'Test Skill',
     version: '1.0.0',
     description: overrides.description || 'Test description',
-    problem: 'Test problem',
-    triggerConditions: [],
-    solution: 'Test solution',
-    verification: 'Test verification',
-    examples: [],
+    instructions: 'Test problem\n\nTest solution\n\nTest verification',
     author: overrides.author || 'test',
     tags: overrides.tags || ['test'],
     createdAt: new Date(),
@@ -316,7 +312,7 @@ async function runTests() {
       assertEqual(loadedSkill.id, 'roundtrip-skill');
       assertEqual(loadedSkill.name, 'Roundtrip Skill');
       assertEqual(loadedSkill.tags, ['ts', 'debugging']);
-      assertEqual(loadedSkill.solution, 'Test solution');
+      assertEqual(loadedSkill.instructions, 'Test problem\n\nTest solution\n\nTest verification');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

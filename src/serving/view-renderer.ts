@@ -20,8 +20,6 @@ export interface ViewRendererConfig {
   includeTokenEstimates?: boolean;
   /** Maximum summary length (characters) */
   maxSummaryLength?: number;
-  /** Include examples in expanded content */
-  includeExamples?: boolean;
 }
 
 /**
@@ -30,7 +28,6 @@ export interface ViewRendererConfig {
 const DEFAULT_CONFIG: Required<ViewRendererConfig> = {
   includeTokenEstimates: false,
   maxSummaryLength: 150,
-  includeExamples: true,
 };
 
 /**
@@ -70,7 +67,7 @@ export class ViewRenderer {
           lines.push(`  <tokens>${tokens}</tokens>`);
         }
         lines.push('  <content>');
-        lines.push(this.renderSkillContent(skill));
+        lines.push(skill.instructions.split('\n').map(line => '    ' + line).join('\n'));
         lines.push('  </content>');
         lines.push('</skill>');
       } else {
@@ -141,12 +138,7 @@ export class ViewRenderer {
       for (const [, skill] of expandedSkills) {
         lines.push(`### ${skill.name}`);
         lines.push('');
-        lines.push(`**Problem:** ${skill.problem}`);
-        lines.push('');
-        lines.push(`**Solution:**`);
-        lines.push(skill.solution);
-        lines.push('');
-        lines.push(`**Verification:** ${skill.verification}`);
+        lines.push(skill.instructions);
         lines.push('');
         lines.push('---');
         lines.push('');
@@ -173,49 +165,8 @@ export class ViewRenderer {
     lines.push('');
 
     // Content
-    lines.push(`# ${skill.name}`);
+    lines.push(skill.instructions);
     lines.push('');
-    lines.push('## Problem');
-    lines.push('');
-    lines.push(skill.problem);
-    lines.push('');
-    lines.push('## Solution');
-    lines.push('');
-    lines.push(skill.solution);
-    lines.push('');
-    lines.push('## Verification');
-    lines.push('');
-    lines.push(skill.verification);
-    lines.push('');
-
-    // Examples
-    if (this.config.includeExamples && skill.examples.length > 0) {
-      lines.push('## Examples');
-      lines.push('');
-
-      for (const example of skill.examples) {
-        lines.push(`### ${example.scenario}`);
-        lines.push('');
-        lines.push('**Before:**');
-        lines.push('```');
-        lines.push(example.before);
-        lines.push('```');
-        lines.push('');
-        lines.push('**After:**');
-        lines.push('```');
-        lines.push(example.after);
-        lines.push('```');
-        lines.push('');
-      }
-    }
-
-    // Notes
-    if (skill.notes) {
-      lines.push('## Notes');
-      lines.push('');
-      lines.push(skill.notes);
-      lines.push('');
-    }
 
     return lines.join('\n');
   }
@@ -285,41 +236,6 @@ export class ViewRenderer {
   }
 
   /**
-   * Render skill content for expanded view
-   */
-  private renderSkillContent(skill: Skill): string {
-    const lines: string[] = [];
-
-    lines.push('## Problem');
-    lines.push(skill.problem);
-    lines.push('');
-    lines.push('## Solution');
-    lines.push(skill.solution);
-    lines.push('');
-    lines.push('## Verification');
-    lines.push(skill.verification);
-
-    if (skill.notes) {
-      lines.push('');
-      lines.push('## Notes');
-      lines.push(skill.notes);
-    }
-
-    if (this.config.includeExamples && skill.examples.length > 0) {
-      lines.push('');
-      lines.push('## Examples');
-      for (const ex of skill.examples) {
-        lines.push(`### ${ex.scenario}`);
-        lines.push(`Before: ${ex.before}`);
-        lines.push(`After: ${ex.after}`);
-      }
-    }
-
-    // Indent all content
-    return lines.map(line => '    ' + line).join('\n');
-  }
-
-  /**
    * Escape special XML characters
    */
   private escapeXml(str: string): string {
@@ -344,11 +260,7 @@ export class ViewRenderer {
     const content = [
       skill.name,
       skill.description,
-      skill.problem,
-      skill.solution,
-      skill.verification,
-      skill.notes ?? '',
-      ...skill.examples.map(e => `${e.scenario} ${e.before} ${e.after}`),
+      skill.instructions,
     ].join(' ');
 
     // Rough estimate: 1 token ≈ 4 characters

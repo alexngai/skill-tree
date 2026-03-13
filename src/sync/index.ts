@@ -101,8 +101,6 @@ export function createDefaultSyncConfig(
       defaultStrategy: 'prefer-newer',
       fieldStrategies: {
         tags: 'union',
-        examples: 'union',
-        triggerConditions: 'union',
       },
     },
   };

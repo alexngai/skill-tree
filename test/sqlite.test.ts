@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { SQLiteStorageAdapter } from '../src/storage/sqlite.js';
-import type { Skill, SkillVersion } from '../src/types.js';
+import type { Skill } from '../src/types.js';
 
 // Test utilities
 let testCount = 0;
@@ -48,20 +48,7 @@ function createTestSkill(id: string, version: string = '1.0.0'): Skill {
     name: `Test Skill ${id}`,
     version,
     description: 'A test skill for unit testing',
-    problem: 'Test problem description',
-    triggerConditions: [
-      { type: 'keyword', value: 'test' },
-      { type: 'error', value: 'TestError' },
-    ],
-    solution: 'Test solution steps',
-    verification: 'Test verification',
-    examples: [
-      {
-        scenario: 'Test scenario',
-        before: 'before state',
-        after: 'after state',
-      },
-    ],
+    instructions: 'Test problem description\n\nTest solution steps\n\nTest verification',
     author: 'test-author',
     tags: ['test', 'unit-test'],
     createdAt: new Date('2025-01-01T00:00:00Z'),
@@ -492,7 +479,7 @@ async function runTests() {
 
     const skill = {
       ...createTestSkill('problem-search'),
-      problem: 'When encountering a segmentation fault in C++',
+      instructions: 'When encountering a segmentation fault in C++',
     };
     await adapter.saveSkill(skill);
 
@@ -605,7 +592,6 @@ async function runTests() {
 
     const skill: Skill = {
       ...createTestSkill('optional-fields'),
-      notes: 'Some notes',
       parentVersion: '0.9.0',
       derivedFrom: ['other-skill'],
       source: {
@@ -617,7 +603,6 @@ async function runTests() {
     await adapter.saveSkill(skill);
 
     const retrieved = await adapter.getSkill('optional-fields');
-    assertEqual(retrieved?.notes, 'Some notes');
     assertEqual(retrieved?.parentVersion, '0.9.0');
     assertEqual(retrieved?.derivedFrom?.length, 1);
     assertEqual(retrieved?.source?.type, 'extracted');
@@ -633,15 +618,13 @@ async function runTests() {
     const skill: Skill = {
       ...createTestSkill('empty-arrays'),
       tags: [],
-      triggerConditions: [],
-      examples: [],
+      instructions: '',
     };
     await adapter.saveSkill(skill);
 
     const retrieved = await adapter.getSkill('empty-arrays');
     assertEqual(retrieved?.tags.length, 0);
-    assertEqual(retrieved?.triggerConditions.length, 0);
-    assertEqual(retrieved?.examples.length, 0);
+    assertEqual(retrieved?.instructions, '');
 
     adapter.close();
   });
@@ -655,14 +638,14 @@ async function runTests() {
       ...createTestSkill('special-chars'),
       name: "Skill with 'quotes' and \"double quotes\"",
       description: 'Contains SQL injection attempt: \'; DROP TABLE skills; --',
-      solution: 'Handle unicode: 日本語 emoji: 🎉',
+      instructions: 'Handle unicode: 日本語 emoji: 🎉',
     };
     await adapter.saveSkill(skill);
 
     const retrieved = await adapter.getSkill('special-chars');
     assertEqual(retrieved?.name, "Skill with 'quotes' and \"double quotes\"");
     assert(retrieved?.description.includes('DROP TABLE'), 'Should preserve SQL-like text');
-    assert(retrieved?.solution.includes('日本語'), 'Should handle unicode');
+    assert(retrieved?.instructions.includes('日本語'), 'Should handle unicode');
 
     adapter.close();
   });

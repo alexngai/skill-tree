@@ -754,13 +754,8 @@ export class GitSyncAdapter {
 
   private getConflictingFields(local: Skill, remote: Skill): (keyof Skill)[] {
     const fields: (keyof Skill)[] = [
-      'problem',
-      'solution',
-      'verification',
-      'triggerConditions',
-      'examples',
+      'instructions',
       'tags',
-      'notes',
     ];
 
     return fields.filter((field) => {
@@ -809,12 +804,7 @@ export class GitSyncAdapter {
       name: metadata.name || skillId,
       version: metadata.version || '1.0.0',
       description: metadata.description || '',
-      problem: this.extractSection(body, 'Problem') || '',
-      solution: this.extractSection(body, 'Solution') || '',
-      verification: this.extractSection(body, 'Verification') || '',
-      triggerConditions: [],
-      examples: [],
-      notes: this.extractSection(body, 'Notes'),
+      instructions: body.trim(),
       author: metadata.author || 'unknown',
       tags: metadata.tags ? metadata.tags.split(',').map((t: string) => t.trim()) : [],
       createdAt: metadata.created ? new Date(metadata.created) : new Date(),
@@ -826,15 +816,6 @@ export class GitSyncAdapter {
         feedbackScores: [],
       },
     };
-  }
-
-  private extractSection(content: string, heading: string): string | undefined {
-    const regex = new RegExp(
-      `## ${heading}\\n([\\s\\S]*?)(?=\\n## |$)`,
-      'i'
-    );
-    const match = content.match(regex);
-    return match ? match[1].trim() : undefined;
   }
 
   private async writeSkill(skill: Skill): Promise<void> {
@@ -867,22 +848,8 @@ export class GitSyncAdapter {
       '',
       skill.description,
       '',
-      '## Problem',
-      '',
-      skill.problem,
-      '',
-      '## Solution',
-      '',
-      skill.solution,
-      '',
-      '## Verification',
-      '',
-      skill.verification,
+      skill.instructions,
     ];
-
-    if (skill.notes) {
-      body.push('', '## Notes', '', skill.notes);
-    }
 
     return `${frontmatter}\n\n${body.join('\n')}\n`;
   }
@@ -951,13 +918,8 @@ export class GitSyncAdapter {
 
   private hashSkill(skill: Skill): string {
     const content = JSON.stringify({
-      problem: skill.problem,
-      solution: skill.solution,
-      verification: skill.verification,
-      triggerConditions: skill.triggerConditions,
-      examples: skill.examples,
+      instructions: skill.instructions,
       tags: skill.tags,
-      notes: skill.notes,
     });
 
     let hash = 0;

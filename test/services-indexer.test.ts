@@ -75,11 +75,7 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     name: overrides.name || 'Test Skill',
     version: '1.0.0',
     description: 'A test skill',
-    problem: 'Test problem description',
-    triggerConditions: [],
-    solution: 'Test solution',
-    verification: 'Test verification',
-    examples: [],
+    instructions: 'Test problem description\n\nTest solution\n\nTest verification',
     author: 'test-author',
     tags: ['test'],
     createdAt: new Date(),
@@ -475,7 +471,7 @@ async function runTests() {
       id: 'dependent-skill',
       name: 'Dependent Skill',
       description: 'This skill requires Base Skill to work properly',
-      problem: 'Needs Base Skill as a foundation',
+      instructions: 'Needs Base Skill as a foundation',
     });
 
     await storage.saveSkill(baseSkill);

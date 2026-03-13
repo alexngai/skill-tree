@@ -30,9 +30,7 @@ function isSkillTreeSkill(obj: unknown): boolean {
     typeof skill.id === 'string' &&
     typeof skill.name === 'string' &&
     typeof skill.version === 'string' &&
-    typeof skill.problem === 'string' &&
-    typeof skill.solution === 'string' &&
-    Array.isArray(skill.triggerConditions) &&
+    typeof skill.instructions === 'string' &&
     typeof skill.metrics === 'object'
   );
 }

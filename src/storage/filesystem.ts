@@ -303,8 +303,7 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
    */
   private serializeSkill(skill: Skill): string {
     const frontmatter = this.buildFrontmatter(skill);
-    const body = this.buildBody(skill);
-    return `---\n${frontmatter}---\n\n${body}`;
+    return `---\n${frontmatter}---\n\n${skill.instructions}\n`;
   }
 
   /**
@@ -339,65 +338,14 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
       }
     }
 
+    if (skill.related && skill.related.length > 0) {
+      lines.push(`related:`);
+      for (const id of skill.related) {
+        lines.push(`  - ${id}`);
+      }
+    }
+
     return lines.join('\n') + '\n';
-  }
-
-  /**
-   * Build Markdown body (Claudeception-inspired structure)
-   */
-  private buildBody(skill: Skill): string {
-    const sections: string[] = [];
-
-    // Problem section
-    sections.push('## Problem\n');
-    sections.push(skill.problem);
-    sections.push('');
-
-    // Trigger Conditions section
-    if (skill.triggerConditions.length > 0) {
-      sections.push('## Trigger Conditions\n');
-      for (const trigger of skill.triggerConditions) {
-        const desc = trigger.description ? ` - ${trigger.description}` : '';
-        sections.push(`- **${trigger.type}**: \`${trigger.value}\`${desc}`);
-      }
-      sections.push('');
-    }
-
-    // Solution section
-    sections.push('## Solution\n');
-    sections.push(skill.solution);
-    sections.push('');
-
-    // Verification section
-    sections.push('## Verification\n');
-    sections.push(skill.verification);
-    sections.push('');
-
-    // Examples section
-    if (skill.examples.length > 0) {
-      sections.push('## Examples\n');
-      for (const example of skill.examples) {
-        sections.push(`### ${example.scenario}\n`);
-        sections.push('**Before:**');
-        sections.push('```');
-        sections.push(example.before);
-        sections.push('```\n');
-        sections.push('**After:**');
-        sections.push('```');
-        sections.push(example.after);
-        sections.push('```');
-        sections.push('');
-      }
-    }
-
-    // Notes section
-    if (skill.notes) {
-      sections.push('## Notes\n');
-      sections.push(skill.notes);
-      sections.push('');
-    }
-
-    return sections.join('\n');
   }
 
   /**
@@ -409,7 +357,6 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
     metadata?: SkillTreeMetadata | null
   ): Skill {
     const { frontmatter, body } = this.parseFrontmatterAndBody(content);
-    const sections = this.parseBodySections(body);
 
     // Parse frontmatter fields
     const name = this.extractYamlField(frontmatter, 'name') || id;
@@ -421,14 +368,10 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
     const tags = this.extractYamlList(frontmatter, 'tags');
     const parentVersion = this.extractYamlField(frontmatter, 'parentVersion');
     const derivedFrom = this.extractYamlList(frontmatter, 'derivedFrom');
+    const related = this.extractYamlList(frontmatter, 'related');
 
-    // Parse body sections
-    const problem = sections['problem'] || '';
-    const solution = sections['solution'] || '';
-    const verification = sections['verification'] || '';
-    const notes = sections['notes'];
-    const triggerConditions = this.parseTriggerConditions(sections['trigger conditions'] || '');
-    const examples = this.parseExamples(sections['examples'] || '');
+    // Body is the instructions verbatim
+    const instructions = body.trim();
 
     const date = dateStr ? new Date(dateStr) : new Date();
 
@@ -446,12 +389,8 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
       name,
       version,
       description,
-      problem,
-      triggerConditions,
-      solution,
-      verification,
-      examples,
-      notes,
+      instructions,
+      related: related.length > 0 ? related : undefined,
       author,
       tags,
       createdAt: date,
@@ -481,27 +420,6 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
     return { frontmatter: '', body: content };
   }
 
-  /**
-   * Parse body into sections by ## headers
-   */
-  private parseBodySections(body: string): Record<string, string> {
-    const sections: Record<string, string> = {};
-    const parts = body.split(/^## /m);
-
-    for (const part of parts) {
-      if (!part.trim()) continue;
-
-      const lines = part.split('\n');
-      const header = lines[0]?.trim().toLowerCase();
-      const content = lines.slice(1).join('\n').trim();
-
-      if (header) {
-        sections[header] = content;
-      }
-    }
-
-    return sections;
-  }
 
   /**
    * Extract a single-line YAML field
@@ -541,56 +459,6 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
     return [];
   }
 
-  /**
-   * Parse trigger conditions from markdown
-   */
-  private parseTriggerConditions(content: string): Skill['triggerConditions'] {
-    const conditions: Skill['triggerConditions'] = [];
-    const lines = content.split('\n');
-
-    for (const line of lines) {
-      // Match: - **type**: `value` - description
-      const match = line.match(/^-\s+\*\*(\w+)\*\*:\s*`([^`]+)`(?:\s*-\s*(.+))?/);
-      if (match) {
-        conditions.push({
-          type: match[1] as Skill['triggerConditions'][0]['type'],
-          value: match[2],
-          description: match[3]?.trim(),
-        });
-      }
-    }
-
-    return conditions;
-  }
-
-  /**
-   * Parse examples from markdown
-   */
-  private parseExamples(content: string): Skill['examples'] {
-    const examples: Skill['examples'] = [];
-    const parts = content.split(/^### /m);
-
-    for (const part of parts) {
-      if (!part.trim()) continue;
-
-      const lines = part.split('\n');
-      const scenario = lines[0]?.trim() || 'Example';
-      const rest = lines.slice(1).join('\n');
-
-      const beforeMatch = rest.match(/\*\*Before:\*\*\n```\n?([\s\S]*?)```/);
-      const afterMatch = rest.match(/\*\*After:\*\*\n```\n?([\s\S]*?)```/);
-
-      if (beforeMatch || afterMatch) {
-        examples.push({
-          scenario,
-          before: beforeMatch?.[1]?.trim() || '',
-          after: afterMatch?.[1]?.trim() || '',
-        });
-      }
-    }
-
-    return examples;
-  }
 
   // ==========================================================================
   // Version Management
@@ -724,9 +592,7 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
    */
   private hashContent(skill: Skill): string {
     const content = JSON.stringify({
-      problem: skill.problem,
-      solution: skill.solution,
-      triggerConditions: skill.triggerConditions,
+      instructions: skill.instructions,
     });
     let hash = 0;
     for (let i = 0; i < content.length; i++) {

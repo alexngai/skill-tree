@@ -23,6 +23,8 @@ import { importCommand } from './commands/import.js';
 import { indexerCommand } from './commands/indexer/index.js';
 import { configCommand } from './commands/config.js';
 import { syncCommand } from './commands/sync.js';
+import { readCommand } from './commands/read.js';
+import { materializeCommand } from './commands/materialize.js';
 import { loadoutCommand } from './commands/loadout/index.js';
 
 const program = new Command();
@@ -57,6 +59,8 @@ program.addCommand(importCommand);
 program.addCommand(indexerCommand);
 program.addCommand(configCommand);
 program.addCommand(syncCommand);
+program.addCommand(readCommand);
+program.addCommand(materializeCommand);
 program.addCommand(loadoutCommand);
 
 // Parse and execute

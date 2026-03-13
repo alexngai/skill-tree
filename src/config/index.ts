@@ -11,6 +11,7 @@ export {
   MatchingConfig,
   SyncConfig,
   CLIConfig,
+  MaterializationFileConfig,
   DEFAULT_CONFIG,
 } from './types.js';
 

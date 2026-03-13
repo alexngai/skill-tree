@@ -174,10 +174,8 @@ export abstract class BaseStorageAdapter implements StorageAdapter {
       const searchText = [
         skill.name,
         skill.description,
-        skill.problem,
-        skill.solution,
+        skill.instructions,
         ...skill.tags,
-        skill.triggerConditions.map((t) => t.value).join(' '),
       ]
         .join(' ')
         .toLowerCase();
@@ -339,9 +337,7 @@ export class MemoryStorageAdapter extends BaseStorageAdapter {
   private hashSkill(skill: Skill): string {
     // Simple hash for content integrity
     const content = JSON.stringify({
-      problem: skill.problem,
-      solution: skill.solution,
-      triggerConditions: skill.triggerConditions,
+      instructions: skill.instructions,
     });
     let hash = 0;
     for (let i = 0; i < content.length; i++) {

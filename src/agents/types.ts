@@ -19,12 +19,6 @@ export interface AgentsGeneratorConfig {
   includeIds?: boolean;
   /** Include version information (default: true) */
   includeVersions?: boolean;
-  /** Include trigger conditions (default: true) */
-  includeTriggers?: boolean;
-  /** Include examples (default: true) */
-  includeExamples?: boolean;
-  /** Maximum examples per skill (default: 3) */
-  maxExamples?: number;
   /** Group skills by tags (default: false) */
   groupByTags?: boolean;
   /** Custom header content */
@@ -61,26 +55,20 @@ export interface ParsedAgentSkill {
   name: string;
   /** Skill description */
   description: string;
-  /** Problem this skill solves */
+  /** Instructions content */
+  instructions?: string;
+  /** Problem this skill solves (legacy, used during parsing) */
   problem?: string;
-  /** Solution steps */
+  /** Solution steps (legacy, used during parsing) */
   solution?: string;
-  /** Verification steps */
+  /** Verification steps (legacy, used during parsing) */
   verification?: string;
-  /** Additional notes */
+  /** Additional notes (legacy, used during parsing) */
   notes?: string;
-  /** Trigger conditions */
-  triggers?: string[];
   /** Tags extracted from content */
   tags?: string[];
   /** Version (if present) */
   version?: string;
-  /** Examples */
-  examples?: Array<{
-    scenario: string;
-    before?: string;
-    after?: string;
-  }>;
   /** Raw content block */
   rawContent: string;
 }
@@ -122,8 +110,5 @@ export const DEFAULT_AGENTS_CONFIG: Required<Omit<AgentsGeneratorConfig, 'header
   format: 'xml',
   includeIds: true,
   includeVersions: true,
-  includeTriggers: true,
-  includeExamples: true,
-  maxExamples: 3,
   groupByTags: false,
 };

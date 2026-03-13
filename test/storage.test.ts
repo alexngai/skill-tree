@@ -20,17 +20,7 @@ function createSampleSkill(overrides?: Partial<Skill>): Skill {
     name: 'Test Skill',
     version: '1.0.0',
     description: 'A test skill for unit testing',
-    problem: 'This is a test problem description',
-    triggerConditions: [
-      { type: 'error', value: 'Test error message', description: 'When this error occurs' },
-      { type: 'keyword', value: 'test, testing' },
-    ],
-    solution: '1. First step\n2. Second step\n3. Third step',
-    verification: 'Run the tests to verify',
-    examples: [
-      { scenario: 'Basic usage', before: 'const x = 1', after: 'const x = 2' },
-    ],
-    notes: 'Some additional notes about this skill',
+    instructions: 'This is a test problem description\n\n1. First step\n2. Second step\n3. Third step\n\nRun the tests to verify',
     author: 'test-author',
     tags: ['testing', 'example'],
     createdAt: new Date('2024-01-15T10:00:00Z'),
@@ -250,12 +240,10 @@ async function runTests() {
     await storage.saveSkill(createSampleSkill({
       id: 'skill-1',
       description: 'TypeScript error handling',
-      triggerConditions: [{ type: 'error', value: 'module not found' }],
     }));
     await storage.saveSkill(createSampleSkill({
       id: 'skill-2',
       description: 'TypeScript performance',
-      triggerConditions: [{ type: 'keyword', value: 'slow, optimization' }],
     }));
 
     const results = await storage.searchSkills('typescript error');
@@ -339,8 +327,7 @@ async function runTests() {
     const content = await fs.readFile(skillPath, 'utf-8');
     assertTrue(content.startsWith('---'));
     assertTrue(content.includes('name: Test Skill'));
-    assertTrue(content.includes('## Problem'));
-    assertTrue(content.includes('## Solution'));
+    assertTrue(content.includes('This is a test problem description'));
   });
 
   await test('saves metadata file', async () => {
@@ -370,8 +357,7 @@ async function runTests() {
     assertEqual(retrieved!.name, 'Test Skill');
     assertEqual(retrieved!.version, '1.0.0');
     assertEqual(retrieved!.status, 'active');
-    assertArrayLength(retrieved!.triggerConditions, 2);
-    assertArrayLength(retrieved!.examples, 1);
+    assertTrue(retrieved!.instructions.length > 0);
   });
 
   await test('returns null for non-existent skill', async () => {
@@ -463,45 +449,19 @@ async function runTests() {
     assertEqual(v1!.name, 'Version 1');
   });
 
-  await test('parses trigger conditions from markdown', async () => {
+  await test('round-trips instructions from markdown', async () => {
     await cleanup();
     const storage = new FilesystemStorageAdapter({ basePath: TEST_DIR });
     await storage.initialize();
 
     const skill = createSampleSkill({
-      triggerConditions: [
-        { type: 'error', value: 'Cannot find module', description: 'Module not found' },
-        { type: 'pattern', value: 'import.*from' },
-      ],
+      instructions: 'Custom instructions\n\nWith multiple paragraphs',
     });
     await storage.saveSkill(skill);
 
     const retrieved = await storage.getSkill('test-skill');
     assertNotNull(retrieved);
-    assertArrayLength(retrieved!.triggerConditions, 2);
-    assertEqual(retrieved!.triggerConditions[0].type, 'error');
-    assertEqual(retrieved!.triggerConditions[0].value, 'Cannot find module');
-  });
-
-  await test('parses examples from markdown', async () => {
-    await cleanup();
-    const storage = new FilesystemStorageAdapter({ basePath: TEST_DIR });
-    await storage.initialize();
-
-    const skill = createSampleSkill({
-      examples: [
-        { scenario: 'Test Case 1', before: 'old code', after: 'new code' },
-        { scenario: 'Test Case 2', before: 'before state', after: 'after state' },
-      ],
-    });
-    await storage.saveSkill(skill);
-
-    const retrieved = await storage.getSkill('test-skill');
-    assertNotNull(retrieved);
-    assertArrayLength(retrieved!.examples, 2);
-    assertEqual(retrieved!.examples[0].scenario, 'Test Case 1');
-    assertEqual(retrieved!.examples[0].before, 'old code');
-    assertEqual(retrieved!.examples[0].after, 'new code');
+    assertTrue(retrieved!.instructions.includes('Custom instructions'));
   });
 
   // Cleanup after tests

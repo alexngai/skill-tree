@@ -176,10 +176,7 @@ export class LineageTracker {
     if (!sourceSkill) throw new Error(`Source skill not found: ${sourceId}`);
 
     const fields = options.fields || [
-      'solution',
-      'triggerConditions',
-      'examples',
-      'notes',
+      'instructions',
     ];
     const strategy = options.conflictStrategy || 'combine';
 
@@ -187,22 +184,12 @@ export class LineageTracker {
     const updates: Partial<Skill> = {};
 
     for (const field of fields) {
-      if (field === 'triggerConditions') {
-        updates.triggerConditions = this.mergeTriggerConditions(
-          targetSkill.triggerConditions,
-          sourceSkill.triggerConditions
-        );
-      } else if (field === 'examples') {
-        updates.examples = this.mergeExamples(
-          targetSkill.examples,
-          sourceSkill.examples
-        );
-      } else if (field === 'tags') {
+      if (field === 'tags') {
         updates.tags = [...new Set([...targetSkill.tags, ...sourceSkill.tags])];
-      } else if (field === 'solution' || field === 'notes') {
-        updates[field] = this.mergeText(
-          targetSkill[field] || '',
-          sourceSkill[field] || '',
+      } else if (field === 'instructions') {
+        updates.instructions = this.mergeText(
+          targetSkill.instructions || '',
+          sourceSkill.instructions || '',
           strategy
         );
       }
@@ -290,17 +277,17 @@ export class LineageTracker {
       options?.changelog ||
       `Rollback from ${currentSkill.version} to ${toVersion}: ${rollbackReason}`;
 
-    // Append rollback note to existing notes for auditability
-    const rollbackNote = `[rollback] ${currentSkill.version} → ${toVersion} (${rollbackReason})`;
-    const notes = targetSkill.notes
-      ? `${targetSkill.notes}\n${rollbackNote}`
-      : rollbackNote;
+    // Append rollback note to instructions for auditability
+    const rollbackNote = `\n\n[rollback] ${currentSkill.version} → ${toVersion} (${rollbackReason})`;
+    const instructions = targetSkill.instructions
+      ? `${targetSkill.instructions}${rollbackNote}`
+      : rollbackNote.trim();
 
     const rolledBackSkill: Skill = {
       ...targetSkill,
       version: newVersion,
       parentVersion: currentSkill.version,
-      notes,
+      instructions,
       updatedAt: new Date(),
     };
 
@@ -344,41 +331,6 @@ export class LineageTracker {
   // Private helpers
   // ==========================================================================
 
-  private mergeTriggerConditions(
-    target: Skill['triggerConditions'],
-    source: Skill['triggerConditions']
-  ): Skill['triggerConditions'] {
-    const seen = new Set(target.map((t) => `${t.type}:${t.value}`));
-    const merged = [...target];
-
-    for (const trigger of source) {
-      const key = `${trigger.type}:${trigger.value}`;
-      if (!seen.has(key)) {
-        merged.push(trigger);
-        seen.add(key);
-      }
-    }
-
-    return merged;
-  }
-
-  private mergeExamples(
-    target: Skill['examples'],
-    source: Skill['examples']
-  ): Skill['examples'] {
-    const seen = new Set(target.map((e) => e.scenario));
-    const merged = [...target];
-
-    for (const example of source) {
-      if (!seen.has(example.scenario)) {
-        merged.push(example);
-        seen.add(example.scenario);
-      }
-    }
-
-    return merged;
-  }
-
   private mergeText(
     target: string,
     source: string,
@@ -407,10 +359,7 @@ export class LineageTracker {
     const textFields: (keyof Skill)[] = [
       'name',
       'description',
-      'problem',
-      'solution',
-      'verification',
-      'notes',
+      'instructions',
     ];
 
     for (const field of textFields) {
@@ -422,21 +371,6 @@ export class LineageTracker {
           oldValue: valueA as string,
           newValue: valueB as string,
         });
-      }
-    }
-
-    // Compare trigger conditions
-    const triggersA = new Set(skillA.triggerConditions.map((t) => `${t.type}:${t.value}`));
-    const triggersB = new Set(skillB.triggerConditions.map((t) => `${t.type}:${t.value}`));
-
-    for (const trigger of triggersB) {
-      if (!triggersA.has(trigger)) {
-        changes.added.push({ type: 'triggerCondition', value: trigger });
-      }
-    }
-    for (const trigger of triggersA) {
-      if (!triggersB.has(trigger)) {
-        changes.removed.push({ type: 'triggerCondition', value: trigger });
       }
     }
 

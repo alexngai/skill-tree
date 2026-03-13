@@ -19,6 +19,7 @@ src/
 ├── hooks/                # Event hooks and hook registry
 ├── agents/               # AGENTS.md generation, parsing, and bidirectional sync
 ├── serving/              # Serving layer (loadouts, profiles, token budgeting)
+├── materialization/      # Agent-discoverable output (symlinks, AGENTS.md auto-regen)
 ├── federation/           # Remote repository connections and skill sharing
 ├── sync/                 # Git-based multi-agent sync
 ├── config/               # Configuration loading
@@ -31,10 +32,8 @@ src/
 
 ### Skill
 A reusable piece of knowledge with:
-- `problem`: What it solves
-- `triggerConditions`: When to apply
-- `solution`: Step-by-step guidance
-- `verification`: How to verify success
+- `description`: Short summary for discovery
+- `instructions`: Free-form markdown body (the SKILL.md content)
 - Semantic versioning and lineage tracking
 
 ### SkillBank
@@ -52,6 +51,12 @@ Two storage backends:
 Async event hook system. Two levels:
 - `bank.on(handler)`: Simple synchronous event listeners for `skill:created/updated/deleted/deprecated`
 - `bank.getHookRegistry().register()`: Advanced async hooks with priority, filtering, and storage-level events (`storage:after-save`, `storage:after-delete`)
+
+### Materializer
+Agent-discoverable skill output following the [Agent Skills standard](https://agentskills.io). Configured via `materialization` in `SkillBankConfig`:
+- **Symlinks**: Creates symlinks from standard discovery paths (`.claude/skills/`, `.agent/skills/`) into `.skilltree/skills/`
+- **AGENTS.md**: Auto-regenerates on skill changes with `<!-- SKILLTREE_START/END -->` markers to coexist with other content
+- **Read command**: `skill-tree read <name>` outputs SKILL.md to stdout for agent activation (OpenSkills-compatible progressive disclosure)
 
 ## SkillBank Public API
 
@@ -103,6 +108,7 @@ Test utilities in `test/utils.ts`: `suite()`, `test()`, `assertEqual()`, `assert
 - `src/skill-bank.ts`: Main API entry point
 - `src/index.ts`: Public barrel exports
 - `src/serving/graph-server.ts`: Serving layer (loadouts, profiles)
+- `src/materialization/materializer.ts`: Symlink management and AGENTS.md auto-regen
 - `src/federation/federation-manager.ts`: Federation orchestrator
 - `src/sync/sync-manager.ts`: Git-based multi-agent sync
 - `src/hooks/registry.ts`: Hook registry for event-driven extensibility
