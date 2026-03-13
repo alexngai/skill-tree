@@ -10,6 +10,7 @@
 
 import { Command } from 'commander';
 import { createSkillBankFromOptions, getSkillPath, type GlobalOptions } from '../utils/skillbank.js';
+import * as path from 'path';
 import { printError } from '../utils/output.js';
 import type { Skill, SkillBank } from '../../index.js';
 
@@ -86,7 +87,7 @@ export const readCommand = new Command('read')
           console.log(`Reading: ${skill.name}`);
         }
 
-        const skillDir = `${basePath}/.skilltree/skills/${skill.id}`;
+        const skillDir = path.join(basePath, '.skilltree', 'skills', skill.id);
         console.log(`Base directory: ${skillDir}`);
 
         console.log('');

@@ -20,6 +20,7 @@ const SKILLTREE_MARKER_END = '<!-- SKILLTREE_END -->';
 export class Materializer {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingRegen = false;
+  private regenerating = false;
   private watcher: fs.FSWatcher | null = null;
   private watchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -222,6 +223,26 @@ export class Materializer {
     const agentsMdPath = this.config.agentsMdPath;
     if (!agentsMdPath) return;
 
+    // Guard against concurrent regeneration
+    if (this.regenerating) {
+      this.pendingRegen = true;
+      return;
+    }
+    this.regenerating = true;
+
+    try {
+      await this._doRegenerateAgentsMd(agentsMdPath);
+    } finally {
+      this.regenerating = false;
+      // If another change came in while we were regenerating, run again
+      if (this.pendingRegen) {
+        this.pendingRegen = false;
+        await this.regenerateAgentsMd();
+      }
+    }
+  }
+
+  private async _doRegenerateAgentsMd(agentsMdPath: string): Promise<void> {
     const resolvedPath = this.resolvePath(agentsMdPath);
     const generatorConfig: AgentsGeneratorConfig = {
       format: this.config.agentsMdFormat ?? 'xml',
@@ -290,8 +311,9 @@ export class Materializer {
         } else {
           try {
             const linkTarget = fs.readlinkSync(entryPath);
-            // Only clean up symlinks pointing into our .skilltree
-            if (path.resolve(linkTarget).includes(this.skillsSourceDir)) {
+            // Only clean up symlinks pointing into our .skilltree/skills/
+            const resolvedTarget = path.resolve(linkTarget);
+            if (resolvedTarget.startsWith(this.skillsSourceDir + path.sep) || resolvedTarget === this.skillsSourceDir) {
               fs.unlinkSync(entryPath);
             }
           } catch {

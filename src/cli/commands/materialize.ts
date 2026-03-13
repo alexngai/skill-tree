@@ -14,7 +14,7 @@
  */
 
 import { Command } from 'commander';
-import { createSkillBankFromOptions, type GlobalOptions } from '../utils/skillbank.js';
+import { createSkillBankFromOptions, getSkillPath, type GlobalOptions } from '../utils/skillbank.js';
 import { printError, printSuccess, printInfo, printWarning } from '../utils/output.js';
 import { Materializer } from '../../materialization/materializer.js';
 import type { MaterializationConfig } from '../../types.js';
@@ -51,8 +51,7 @@ export const materializeCommand = new Command('materialize')
       const skillBank = await createSkillBankFromOptions(globalOpts);
       const storage = skillBank.getStorage();
 
-      // Resolve basePath from the skill bank's storage
-      const basePath = (globalOpts.path || '.');
+      const basePath = getSkillPath(globalOpts);
 
       const symlinkPaths = options.paths
         ? options.paths.split(',').map((p: string) => p.trim()).filter(Boolean)
