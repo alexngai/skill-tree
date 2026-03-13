@@ -566,12 +566,7 @@ export class RemoteManager {
       name: metadata.name || skillId,
       version: metadata.version || '1.0.0',
       description: metadata.description || '',
-      problem: this.extractSection(body, 'Problem') || '',
-      solution: this.extractSection(body, 'Solution') || '',
-      verification: this.extractSection(body, 'Verification') || '',
-      triggerConditions: this.parseTriggerConditions(metadata.triggers),
-      examples: this.parseExamples(body),
-      notes: this.extractSection(body, 'Notes'),
+      instructions: body.trim(),
       author: metadata.author || 'unknown',
       tags: this.parseTags(metadata.tags),
       createdAt: metadata.created ? new Date(metadata.created) : new Date(),
@@ -608,50 +603,11 @@ export class RemoteManager {
   }
 
   /**
-   * Extract a section from markdown body
-   */
-  private extractSection(content: string, heading: string): string | undefined {
-    const regex = new RegExp(`## ${heading}\\n([\\s\\S]*?)(?=\\n## |$)`, 'i');
-    const match = content.match(regex);
-    return match ? match[1].trim() : undefined;
-  }
-
-  /**
-   * Parse trigger conditions from metadata
-   */
-  private parseTriggerConditions(
-    triggers: string | undefined
-  ): Array<{ type: 'error' | 'pattern' | 'context' | 'keyword' | 'custom'; value: string }> {
-    if (!triggers) return [];
-
-    try {
-      // Try to parse as JSON array
-      if (triggers.startsWith('[')) {
-        return JSON.parse(triggers);
-      }
-      // Single trigger as string
-      return [{ type: 'keyword', value: triggers }];
-    } catch {
-      return [];
-    }
-  }
-
-  /**
    * Parse tags from metadata
    */
   private parseTags(tags: string | undefined): string[] {
     if (!tags) return [];
     return tags.split(',').map(t => t.trim()).filter(Boolean);
-  }
-
-  /**
-   * Parse examples from body
-   */
-  private parseExamples(
-    body: string
-  ): Array<{ scenario: string; before: string; after: string }> {
-    // TODO: Implement example parsing
-    return [];
   }
 
   /**
@@ -675,22 +631,8 @@ export class RemoteManager {
       '',
       skill.description,
       '',
-      '## Problem',
-      '',
-      skill.problem,
-      '',
-      '## Solution',
-      '',
-      skill.solution,
-      '',
-      '## Verification',
-      '',
-      skill.verification,
+      skill.instructions,
     ];
-
-    if (skill.notes) {
-      body.push('', '## Notes', '', skill.notes);
-    }
 
     return `${frontmatter}\n\n${body.join('\n')}\n`;
   }

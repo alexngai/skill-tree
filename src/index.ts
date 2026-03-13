@@ -25,8 +25,6 @@ export type {
   // Core skill types
   Skill,
   SkillStatus,
-  TriggerCondition,
-  SkillExample,
   SkillMetrics,
   SkillSource,
 

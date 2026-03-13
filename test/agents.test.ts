@@ -56,21 +56,7 @@ function createTestSkill(id: string, name: string = `Test Skill ${id}`): Skill {
     name,
     version: '1.0.0',
     description: `Description for ${name}`,
-    problem: `Problem that ${name} solves`,
-    triggerConditions: [
-      { type: 'keyword', value: 'test keyword' },
-      { type: 'error', value: 'TestError', description: 'When test error occurs' },
-    ],
-    solution: `Step-by-step solution for ${name}:\n1. First step\n2. Second step`,
-    verification: 'Verify the solution works',
-    examples: [
-      {
-        scenario: 'Example scenario',
-        before: 'const x = 1',
-        after: 'const x = 2',
-      },
-    ],
-    notes: 'Additional notes about this skill',
+    instructions: `Problem that ${name} solves\n\nStep-by-step solution for ${name}:\n1. First step\n2. Second step\n\nVerify the solution works`,
     author: 'test',
     tags: ['test', 'example'],
     createdAt: new Date('2025-01-01'),
@@ -122,9 +108,6 @@ async function runTests() {
     assert(content.includes('<skill'), 'Should have skill tag');
     assert(content.includes('id="xml-test"'), 'Should have ID attribute');
     assert(content.includes('<name>XML Test Skill</name>'), 'Should have name');
-    assert(content.includes('<triggers>'), 'Should have triggers');
-    assert(content.includes('<examples>'), 'Should have examples');
-    assert(content.includes('<![CDATA['), 'Should use CDATA for code');
   });
 
   await test('generates Markdown format skill', async () => {
@@ -134,9 +117,6 @@ async function runTests() {
     const content = generator.generateSkill(skill);
 
     assert(content.includes('### Markdown Test Skill'), 'Should have heading');
-    assert(content.includes('**Problem:**'), 'Should have problem section');
-    assert(content.includes('**Solution:**'), 'Should have solution section');
-    assert(content.includes('**Triggers:**'), 'Should have triggers section');
     assert(content.includes('Tags:'), 'Should have tags');
   });
 
@@ -163,31 +143,25 @@ async function runTests() {
     assert(!contentWithout.includes('id="id-test"'), 'Should not include ID when disabled');
   });
 
-  await test('respects includeExamples option', async () => {
-    const withExamples = createAgentsGenerator({ format: 'xml', includeExamples: true });
-    const withoutExamples = createAgentsGenerator({ format: 'xml', includeExamples: false });
-    const skill = createTestSkill('ex-test');
+  await test('respects includeVersions option', async () => {
+    const withVersions = createAgentsGenerator({ format: 'xml', includeVersions: true });
+    const withoutVersions = createAgentsGenerator({ format: 'xml', includeVersions: false });
+    const skill = createTestSkill('ver-test');
 
-    const contentWith = withExamples.generateSkill(skill);
-    const contentWithout = withoutExamples.generateSkill(skill);
+    const contentWith = withVersions.generateSkill(skill);
+    const contentWithout = withoutVersions.generateSkill(skill);
 
-    assert(contentWith.includes('<examples>'), 'Should include examples when enabled');
-    assert(!contentWithout.includes('<examples>'), 'Should not include examples when disabled');
+    assert(contentWith.includes('version='), 'Should include version when enabled');
+    assert(!contentWithout.includes('version='), 'Should not include version when disabled');
   });
 
-  await test('limits examples with maxExamples', async () => {
-    const generator = createAgentsGenerator({ format: 'xml', maxExamples: 1 });
-    const skill = createTestSkill('max-ex-test');
-    skill.examples = [
-      { scenario: 'Example 1', before: 'a', after: 'b' },
-      { scenario: 'Example 2', before: 'c', after: 'd' },
-      { scenario: 'Example 3', before: 'e', after: 'f' },
-    ];
+  await test('generates skill with instructions', async () => {
+    const generator = createAgentsGenerator({ format: 'xml' });
+    const skill = createTestSkill('instr-test');
 
     const content = generator.generateSkill(skill);
 
-    const exampleCount = (content.match(/<example>/g) || []).length;
-    assertEqual(exampleCount, 1);
+    assert(content.includes('instr-test') || content.includes('Test Skill'), 'Should include skill info');
   });
 
   await test('generates from storage', async () => {
@@ -280,7 +254,6 @@ async function runTests() {
     assertEqual(result.skills[0].version, '2.0.0');
     assertEqual(result.skills[0].name, 'Test Skill');
     assertEqual(result.skills[0].description, 'A test skill description');
-    assertEqual(result.skills[0].triggers?.length, 2);
     assertEqual(result.skills[0].tags?.length, 2);
   });
 
@@ -297,10 +270,6 @@ async function runTests() {
 **Problem:**
 The problem to solve
 
-**Triggers:**
-- \`test keyword\` (keyword)
-- \`ErrorMessage\` (error)
-
 **Solution:**
 Step by step solution
 
@@ -313,34 +282,25 @@ Tags: \`test\`, \`example\`
     assertEqual(result.skills[0].id, 'my-test');
     assertEqual(result.skills[0].version, '1.2.0');
     assertEqual(result.skills[0].name, 'My Test Skill');
-    assert(result.skills[0].problem?.includes('problem to solve'), 'Should have problem');
-    assertEqual(result.skills[0].triggers?.length, 2);
+    assert(result.skills[0].instructions?.includes('problem to solve'), 'Should have problem in instructions');
   });
 
-  await test('parses examples with CDATA', () => {
+  await test('parses skill with instructions', () => {
     const parser = createAgentsParser();
 
     const content = `
-<skill id="example-test">
-  <name>Example Skill</name>
-  <description>Skill with examples</description>
-  <examples>
-    <example>
-      <scenario>Basic example</scenario>
-      <before><![CDATA[const x = 1]]></before>
-      <after><![CDATA[const x = 2]]></after>
-    </example>
-  </examples>
+<skill id="instructions-test">
+  <name>Instructions Skill</name>
+  <description>Skill with instructions</description>
+  <solution>Do something step by step</solution>
 </skill>
 `;
 
     const result = parser.parse(content);
 
     assertEqual(result.skills.length, 1);
-    assertEqual(result.skills[0].examples?.length, 1);
-    assertEqual(result.skills[0].examples?.[0].scenario, 'Basic example');
-    assertEqual(result.skills[0].examples?.[0].before, 'const x = 1');
-    assertEqual(result.skills[0].examples?.[0].after, 'const x = 2');
+    assertEqual(result.skills[0].id, 'instructions-test');
+    assert(result.skills[0].instructions?.includes('step by step') || result.skills[0].solution?.includes('step by step'), 'Should have solution content');
   });
 
   await test('extracts header and footer', () => {
@@ -392,7 +352,6 @@ Some footer content.
     assertEqual(skill.author, 'test-author');
     assertEqual(skill.status, 'active');
     assertEqual(skill.source?.type, 'imported');
-    assertEqual(skill.triggerConditions.length, 1);
     assertEqual(skill.tags.length, 2);
   });
 

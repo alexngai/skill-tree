@@ -113,9 +113,9 @@ export function createSaveValidationHook(options: {
       );
     }
 
-    // Check triggers requirement
-    if (options.requireTriggers && skill.triggerConditions.length === 0) {
-      errors.push('Skill must have at least one trigger condition');
+    // Check instructions requirement
+    if (options.requireTriggers && (!skill.instructions || skill.instructions.trim() === '')) {
+      errors.push('Skill must have instructions');
     }
 
     if (errors.length > 0) {

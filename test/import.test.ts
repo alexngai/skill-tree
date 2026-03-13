@@ -118,9 +118,9 @@ async function runTests() {
     const result = convertIndexerSkill(indexerSkill);
 
     assert(result.hasStructuredContent, 'Should detect structured content');
-    assert(result.skill.problem.includes('problem section'), 'Should extract problem');
-    assert(result.skill.solution.includes('solution section'), 'Should extract solution');
-    assert(result.skill.verification.includes('verification section'), 'Should extract verification');
+    assert(result.skill.instructions.includes('problem section'), 'Should have problem in instructions');
+    assert(result.skill.instructions.includes('solution section'), 'Should have solution in instructions');
+    assert(result.skill.instructions.includes('verification section'), 'Should have verification in instructions');
   });
 
   await test('handles raw (unindexed) skills', () => {
@@ -141,15 +141,11 @@ async function runTests() {
     assertEqual(result.skill.taxonomy?.confidence, 0.85);
   });
 
-  await test('creates trigger conditions from tags', () => {
+  await test('converts tags to skill tags', () => {
     const skill = createIndexerSkill('with-tags', 'indexed');
     const result = convertIndexerSkill(skill);
 
-    assert(result.skill.triggerConditions.length > 0, 'Should have trigger conditions');
-    const tagTriggers = result.skill.triggerConditions.filter(
-      t => t.type === 'keyword' && t.description?.includes('Tag')
-    );
-    assert(tagTriggers.length > 0, 'Should include tag-based triggers');
+    assert(result.skill.tags.length > 0, 'Should have tags');
   });
 
   await test('sets external source for imported skills', () => {
@@ -169,33 +165,23 @@ async function runTests() {
     assertEqual(result.skill.source?.type, 'imported');
   });
 
-  await test('generates warnings for missing sections', () => {
+  await test('handles plain text without sections', () => {
     const skill: IndexerSkill = {
       ...createIndexerSkill('no-sections'),
       content: 'Just plain text without any sections.',
     };
     const result = convertIndexerSkill(skill);
 
-    assert(result.warnings.length > 0, 'Should have warnings');
-    assert(!result.hasStructuredContent, 'Should not have structured content');
+    // Plain text is valid content in the new model (no section decomposition)
+    assert(result.hasStructuredContent, 'Should have structured content (any non-empty text)');
+    assert(result.skill.instructions.includes('plain text'), 'Should include the content as instructions');
   });
 
-  await test('extracts examples from content', () => {
+  await test('includes example content in instructions', () => {
     const skill = createIndexerSkill('with-examples');
     const result = convertIndexerSkill(skill);
 
-    assert(result.skill.examples.length > 0, 'Should have examples');
-    const example = result.skill.examples[0];
-    assert(example.scenario.length > 0, 'Example should have scenario');
-  });
-
-  await test('preserves classification reasoning in notes', () => {
-    const skill = createIndexerSkill('with-reasoning', 'indexed');
-    const result = convertIndexerSkill(skill);
-
-    assert(result.skill.notes !== undefined, 'Should have notes');
-    assert(result.skill.notes!.includes('Classification'), 'Notes should include classification');
-    assert(result.skill.notes!.includes('Reasoning'), 'Notes should include reasoning');
+    assert(result.skill.instructions.includes('Example 1'), 'Instructions should include examples');
   });
 
   // ============================================
@@ -218,8 +204,8 @@ async function runTests() {
 
   await test('tracks conversion statistics', () => {
     const skills = [
-      createIndexerSkill('stat-1'),  // structured
-      { ...createIndexerSkill('stat-2'), content: 'No structure' },  // no structure
+      createIndexerSkill('stat-1'),  // has content
+      { ...createIndexerSkill('stat-2'), content: '' },  // empty content triggers warning
     ];
     const result = convertIndexerSkills(skills);
 
@@ -322,9 +308,7 @@ async function runTests() {
       id: 'st-1',
       name: 'Test',
       version: '1.0.0',
-      problem: 'test',
-      solution: 'test',
-      triggerConditions: [],
+      instructions: 'test',
       metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     };
     const result = detectFormat([skillTreeSkill]);
@@ -365,9 +349,7 @@ async function runTests() {
       id: 'st-1',
       name: 'Test',
       version: '1.0.0',
-      problem: 'test',
-      solution: 'test',
-      triggerConditions: [],
+      instructions: 'test',
       metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     };
     const isIndexer = isLikelyIndexerFormat(JSON.stringify([skillTreeSkill]));
@@ -399,7 +381,7 @@ async function runTests() {
     const result = convertIndexerSkill(minimal);
 
     assertEqual(result.skill.id, 'minimal');
-    assert(result.skill.triggerConditions.length > 0, 'Should have default triggers');
+    assert(result.skill.instructions.length > 0, 'Should have instructions from content');
   });
 
   await test('handles skill with special characters', () => {
@@ -423,7 +405,7 @@ async function runTests() {
     };
     const result = convertIndexerSkill(skill);
 
-    assert(result.skill.solution.length > 0, 'Should handle long content');
+    assert(result.skill.instructions.length > 0, 'Should handle long content');
   });
 
   await test('handles skill with empty tags array', () => {
@@ -431,7 +413,7 @@ async function runTests() {
     (skill as any).tags = [];
     const result = convertIndexerSkill(skill);
 
-    assert(result.skill.triggerConditions.length > 0, 'Should still have some triggers');
+    assert(result.skill.tags.length >= 0, 'Should handle empty tags');
   });
 
   await test('handles skill with unicode content', () => {

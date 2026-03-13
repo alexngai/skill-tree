@@ -3,7 +3,7 @@
  * Advanced merge capabilities with conflict detection, preview, and smart strategies
  */
 
-import type { Skill, TriggerCondition, SkillExample, StorageAdapter } from '../types.js';
+import type { Skill, StorageAdapter } from '../types.js';
 import { bumpVersion, type BumpType } from './semver.js';
 
 // =============================================================================
@@ -28,10 +28,6 @@ export type MergeStrategy =
 export interface MergeConfig {
   /** Default strategy for text fields */
   textStrategy?: MergeStrategy;
-  /** Strategy for trigger conditions */
-  triggerStrategy?: MergeStrategy;
-  /** Strategy for examples */
-  exampleStrategy?: MergeStrategy;
   /** Strategy for tags */
   tagStrategy?: MergeStrategy;
   /** Fields to include in merge (defaults to all) */
@@ -135,10 +131,8 @@ export interface MergeSuggestion {
 
 const DEFAULT_MERGE_CONFIG: Required<Omit<MergeConfig, 'changelog'>> & { changelog?: string } = {
   textStrategy: 'combine',
-  triggerStrategy: 'union',
-  exampleStrategy: 'union',
   tagStrategy: 'union',
-  includeFields: ['solution', 'problem', 'triggerConditions', 'examples', 'tags', 'notes'],
+  includeFields: ['instructions', 'tags'],
   excludeFields: ['id', 'version', 'createdAt', 'updatedAt', 'metrics', 'source'],
   bumpType: 'minor',
 };
@@ -537,10 +531,6 @@ export class SkillMerger {
     config: typeof DEFAULT_MERGE_CONFIG
   ): MergeStrategy {
     switch (field) {
-      case 'triggerConditions':
-        return config.triggerStrategy;
-      case 'examples':
-        return config.exampleStrategy;
       case 'tags':
         return config.tagStrategy;
       default:
@@ -593,15 +583,6 @@ export class SkillMerger {
       case 'union':
       case 'combine': {
         // Deduplicate based on field type
-        if (field === 'triggerConditions') {
-          return this.mergeTriggerConditions(
-            target as TriggerCondition[],
-            source as TriggerCondition[]
-          );
-        }
-        if (field === 'examples') {
-          return this.mergeExamples(target as SkillExample[], source as SkillExample[]);
-        }
         if (field === 'tags') {
           return [...new Set([...(target as string[]), ...(source as string[])])];
         }
@@ -624,41 +605,6 @@ export class SkillMerger {
       default:
         return target;
     }
-  }
-
-  private mergeTriggerConditions(
-    target: TriggerCondition[],
-    source: TriggerCondition[]
-  ): TriggerCondition[] {
-    const seen = new Set(target.map((t) => `${t.type}:${t.value}`));
-    const merged = [...target];
-
-    for (const trigger of source) {
-      const key = `${trigger.type}:${trigger.value}`;
-      if (!seen.has(key)) {
-        merged.push(trigger);
-        seen.add(key);
-      }
-    }
-
-    return merged;
-  }
-
-  private mergeExamples(
-    target: SkillExample[],
-    source: SkillExample[]
-  ): SkillExample[] {
-    const seen = new Set(target.map((e) => e.scenario));
-    const merged = [...target];
-
-    for (const example of source) {
-      if (!seen.has(example.scenario)) {
-        merged.push(example);
-        seen.add(example.scenario);
-      }
-    }
-
-    return merged;
   }
 
   private mergeStrings(
@@ -696,28 +642,18 @@ export class SkillMerger {
       weights += 3;
     }
 
-    // Trigger type overlap (weight: 2)
-    const triggersA = new Set(skillA.triggerConditions.map((t) => t.type));
-    const triggersB = new Set(skillB.triggerConditions.map((t) => t.type));
-    const triggerUnion = new Set([...triggersA, ...triggersB]);
-    const triggerIntersection = [...triggersA].filter((t) => triggersB.has(t));
-    if (triggerUnion.size > 0) {
-      score += (triggerIntersection.length / triggerUnion.size) * 2;
-      weights += 2;
-    }
-
-    // Problem similarity via word overlap (weight: 2)
+    // Instructions similarity via word overlap (weight: 4)
     const wordsA = new Set(
-      (skillA.problem || '').toLowerCase().split(/\s+/).filter((w) => w.length > 3)
+      (skillA.instructions || '').toLowerCase().split(/\s+/).filter((w) => w.length > 3)
     );
     const wordsB = new Set(
-      (skillB.problem || '').toLowerCase().split(/\s+/).filter((w) => w.length > 3)
+      (skillB.instructions || '').toLowerCase().split(/\s+/).filter((w) => w.length > 3)
     );
     const wordUnion = new Set([...wordsA, ...wordsB]);
     const wordIntersection = [...wordsA].filter((w) => wordsB.has(w));
     if (wordUnion.size > 0) {
-      score += (wordIntersection.length / wordUnion.size) * 2;
-      weights += 2;
+      score += (wordIntersection.length / wordUnion.size) * 4;
+      weights += 4;
     }
 
     return weights > 0 ? score / weights : 0;
@@ -732,22 +668,16 @@ export class SkillMerger {
     const potentialConflicts: string[] = [];
 
     // Check which fields could benefit from merging
-    if (skillA.triggerConditions.length !== skillB.triggerConditions.length) {
-      beneficialFields.push('triggerConditions');
-    }
-    if (skillA.examples.length !== skillB.examples.length) {
-      beneficialFields.push('examples');
+    if (skillA.instructions !== skillB.instructions) {
+      beneficialFields.push('instructions');
     }
     if (skillA.tags.length !== skillB.tags.length) {
       beneficialFields.push('tags');
     }
 
     // Check for potential conflicts
-    if (skillA.solution && skillB.solution && skillA.solution !== skillB.solution) {
-      potentialConflicts.push('Different solutions - manual review needed');
-    }
-    if (skillA.problem && skillB.problem && skillA.problem !== skillB.problem) {
-      potentialConflicts.push('Different problem descriptions');
+    if (skillA.instructions && skillB.instructions && skillA.instructions !== skillB.instructions) {
+      potentialConflicts.push('Different instructions - manual review needed');
     }
 
     // Determine merge direction (newer/more complete should be target)
@@ -761,11 +691,8 @@ export class SkillMerger {
     if (tagOverlap.length > 0) {
       reasons.push(`Share tags: ${tagOverlap.join(', ')}`);
     }
-    if (beneficialFields.includes('examples')) {
-      reasons.push('Could combine examples');
-    }
-    if (beneficialFields.includes('triggerConditions')) {
-      reasons.push('Could combine trigger conditions');
+    if (beneficialFields.includes('instructions')) {
+      reasons.push('Could combine instructions');
     }
 
     return {
@@ -780,12 +707,7 @@ export class SkillMerger {
 
   private calculateCompleteness(skill: Skill): number {
     let score = 0;
-    if (skill.problem) score += 1;
-    if (skill.solution) score += 2;
-    if (skill.verification) score += 1;
-    if (skill.notes) score += 0.5;
-    score += skill.triggerConditions.length * 0.5;
-    score += skill.examples.length;
+    if (skill.instructions) score += 3;
     score += skill.tags.length * 0.2;
     return score;
   }

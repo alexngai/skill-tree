@@ -145,52 +145,9 @@ export class AgentsGenerator {
       lines.push(`  <description>${this.escapeXml(skill.description)}</description>`);
     }
 
-    // Problem
-    if (skill.problem) {
-      lines.push(`  <problem>${this.escapeXml(skill.problem)}</problem>`);
-    }
-
-    // Triggers
-    if (this.config.includeTriggers && skill.triggerConditions.length > 0) {
-      lines.push('  <triggers>');
-      for (const trigger of skill.triggerConditions) {
-        const desc = trigger.description ? ` description="${this.escapeXml(trigger.description)}"` : '';
-        lines.push(`    <trigger type="${trigger.type}"${desc}>${this.escapeXml(trigger.value)}</trigger>`);
-      }
-      lines.push('  </triggers>');
-    }
-
-    // Solution
-    if (skill.solution) {
-      lines.push(`  <solution>\n${this.indentContent(skill.solution, 4)}\n  </solution>`);
-    }
-
-    // Verification
-    if (skill.verification) {
-      lines.push(`  <verification>${this.escapeXml(skill.verification)}</verification>`);
-    }
-
-    // Examples
-    if (this.config.includeExamples && skill.examples.length > 0) {
-      const examples = skill.examples.slice(0, this.config.maxExamples);
-      lines.push('  <examples>');
-      for (const example of examples) {
-        lines.push('    <example>');
-        lines.push(`      <scenario>${this.escapeXml(example.scenario)}</scenario>`);
-        if (example.before) {
-          lines.push(`      <before><![CDATA[${example.before}]]></before>`);
-        }
-        if (example.after) {
-          lines.push(`      <after><![CDATA[${example.after}]]></after>`);
-        }
-        lines.push('    </example>');
-      }
-      lines.push('  </examples>');
-    }
-
-    // Notes
-    if (skill.notes) {
-      lines.push(`  <notes>${this.escapeXml(skill.notes)}</notes>`);
+    // Instructions (content)
+    if (skill.instructions) {
+      lines.push(`  <content>\n${this.indentContent(skill.instructions, 4)}\n  </content>`);
     }
 
     // Tags (as metadata)
@@ -221,63 +178,9 @@ export class AgentsGenerator {
       lines.push('');
     }
 
-    // Problem
-    if (skill.problem) {
-      lines.push('**Problem:**');
-      lines.push(skill.problem);
-      lines.push('');
-    }
-
-    // Triggers
-    if (this.config.includeTriggers && skill.triggerConditions.length > 0) {
-      lines.push('**Triggers:**');
-      for (const trigger of skill.triggerConditions) {
-        const desc = trigger.description ? ` - ${trigger.description}` : '';
-        lines.push(`- \`${trigger.value}\` (${trigger.type})${desc}`);
-      }
-      lines.push('');
-    }
-
-    // Solution
-    if (skill.solution) {
-      lines.push('**Solution:**');
-      lines.push(skill.solution);
-      lines.push('');
-    }
-
-    // Verification
-    if (skill.verification) {
-      lines.push('**Verification:**');
-      lines.push(skill.verification);
-      lines.push('');
-    }
-
-    // Examples
-    if (this.config.includeExamples && skill.examples.length > 0) {
-      const examples = skill.examples.slice(0, this.config.maxExamples);
-      lines.push('**Examples:**');
-      for (const example of examples) {
-        lines.push(`- *${example.scenario}*`);
-        if (example.before) {
-          lines.push('  Before:');
-          lines.push('  ```');
-          lines.push(`  ${example.before}`);
-          lines.push('  ```');
-        }
-        if (example.after) {
-          lines.push('  After:');
-          lines.push('  ```');
-          lines.push(`  ${example.after}`);
-          lines.push('  ```');
-        }
-      }
-      lines.push('');
-    }
-
-    // Notes
-    if (skill.notes) {
-      lines.push('**Notes:**');
-      lines.push(skill.notes);
+    // Instructions
+    if (skill.instructions) {
+      lines.push(skill.instructions);
       lines.push('');
     }
 
@@ -306,28 +209,8 @@ export class AgentsGenerator {
       obj.version = skill.version;
     }
 
-    if (skill.problem) {
-      obj.problem = skill.problem;
-    }
-
-    if (this.config.includeTriggers && skill.triggerConditions.length > 0) {
-      obj.triggers = skill.triggerConditions;
-    }
-
-    if (skill.solution) {
-      obj.solution = skill.solution;
-    }
-
-    if (skill.verification) {
-      obj.verification = skill.verification;
-    }
-
-    if (this.config.includeExamples && skill.examples.length > 0) {
-      obj.examples = skill.examples.slice(0, this.config.maxExamples);
-    }
-
-    if (skill.notes) {
-      obj.notes = skill.notes;
+    if (skill.instructions) {
+      obj.instructions = skill.instructions;
     }
 
     if (skill.tags.length > 0) {

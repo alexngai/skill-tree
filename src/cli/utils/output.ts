@@ -73,42 +73,11 @@ export function formatSkillDetail(skill: Skill): string {
   lines.push(skill.description);
   lines.push('');
 
-  // Problem
-  lines.push(chalk.dim('Problem'));
-  lines.push(chalk.dim('─'.repeat(50)));
-  lines.push(skill.problem);
-  lines.push('');
-
-  // Trigger conditions
-  if (skill.triggerConditions.length > 0) {
-    lines.push(chalk.dim('Trigger Conditions'));
+  // Instructions
+  if (skill.instructions) {
+    lines.push(chalk.dim('Instructions'));
     lines.push(chalk.dim('─'.repeat(50)));
-    for (const trigger of skill.triggerConditions) {
-      const desc = trigger.description ? ` - ${trigger.description}` : '';
-      lines.push(`  ${chalk.cyan(trigger.type)}: ${trigger.value}${chalk.dim(desc)}`);
-    }
-    lines.push('');
-  }
-
-  // Solution
-  lines.push(chalk.dim('Solution'));
-  lines.push(chalk.dim('─'.repeat(50)));
-  lines.push(skill.solution);
-  lines.push('');
-
-  // Verification
-  if (skill.verification) {
-    lines.push(chalk.dim('Verification'));
-    lines.push(chalk.dim('─'.repeat(50)));
-    lines.push(skill.verification);
-    lines.push('');
-  }
-
-  // Notes
-  if (skill.notes) {
-    lines.push(chalk.dim('Notes'));
-    lines.push(chalk.dim('─'.repeat(50)));
-    lines.push(skill.notes);
+    lines.push(skill.instructions);
   }
 
   return lines.join('\n');

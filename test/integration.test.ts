@@ -61,11 +61,7 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     name: overrides.name || 'Test Skill',
     version: '1.0.0',
     description: 'A test skill',
-    problem: 'Test problem description',
-    triggerConditions: [],
-    solution: 'Test solution',
-    verification: 'Test verification',
-    examples: [],
+    instructions: 'Test problem description\n\nTest solution\n\nTest verification',
     author: 'test-author',
     tags: ['test'],
     createdAt: new Date(),
@@ -713,9 +709,9 @@ A complex problem description with special characters: "quotes", 'apostrophes', 
 
     // Verify data integrity
     assertEqual(retrieved!.name, 'Integrity Test Skill');
-    assert(retrieved!.problem.includes('complex problem'), 'Should have problem content');
-    assert(retrieved!.solution.includes('Step one'), 'Should have solution content');
-    assert(retrieved!.verification.includes('Check A'), 'Should have verification content');
+    assert(retrieved!.instructions.includes('complex problem'), 'Should have problem content');
+    assert(retrieved!.instructions.includes('Step one'), 'Should have solution content');
+    assert(retrieved!.instructions.includes('Check A'), 'Should have verification content');
     // Tags include original 3 plus repo name added by converter
     assert(retrieved!.tags.includes('integrity'), 'Should have integrity tag');
     assert(retrieved!.tags.includes('testing'), 'Should have testing tag');

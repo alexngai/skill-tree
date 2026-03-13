@@ -54,11 +54,7 @@ function createMockSkill(id: string, overrides?: Partial<Skill>): Skill {
     name: `Test Skill: ${id}`,
     version: '1.0.0',
     description: `Description for ${id}`,
-    problem: `Problem statement for ${id}`,
-    solution: `Solution for ${id}`,
-    verification: `Verification steps for ${id}`,
-    triggerConditions: [],
-    examples: [],
+    instructions: `Problem statement for ${id}\n\nSolution for ${id}\n\nVerification steps for ${id}`,
     author: 'test-author',
     tags: ['test'],
     createdAt: new Date(),
@@ -99,17 +95,7 @@ updated: ${skill.updatedAt.toISOString()}
 
 ${skill.description}
 
-## Problem
-
-${skill.problem}
-
-## Solution
-
-${skill.solution}
-
-## Verification
-
-${skill.verification}
+${skill.instructions}
 `;
 
     fs.writeFileSync(path.join(skillDir, 'SKILL.md'), content);
@@ -971,17 +957,7 @@ updated: ${item.skill.updatedAt.toISOString()}
 
 ${item.skill.description}
 
-## Problem
-
-${item.skill.problem}
-
-## Solution
-
-${item.skill.solution}
-
-## Verification
-
-${item.skill.verification}
+${item.skill.instructions}
 `;
 
     fs.writeFileSync(skillPath, content);

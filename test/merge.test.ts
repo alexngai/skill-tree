@@ -24,10 +24,7 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     name: 'Test Skill',
     description: 'A test skill',
     version: '1.0.0',
-    problem: 'The problem',
-    solution: 'The solution',
-    triggerConditions: [{ type: 'keyword', value: 'test' }],
-    examples: [{ scenario: 'Test scenario', application: 'Test application' }],
+    instructions: 'The problem\n\nThe solution',
     tags: ['test'],
     status: 'active',
     createdAt: new Date(),
@@ -51,18 +48,14 @@ async function runTests() {
   const skillA = createTestSkill({
     id: 'skill-a',
     name: 'Skill A',
-    problem: 'Problem A',
-    solution: 'Solution A',
-    triggerConditions: [{ type: 'keyword', value: 'alpha' }],
+    instructions: 'Instructions A',
     tags: ['tag-a', 'shared'],
   });
 
   const skillB = createTestSkill({
     id: 'skill-b',
     name: 'Skill B',
-    problem: 'Problem B',
-    solution: 'Solution B',
-    triggerConditions: [{ type: 'keyword', value: 'beta' }],
+    instructions: 'Instructions B',
     tags: ['tag-b', 'shared'],
   });
 
@@ -74,42 +67,38 @@ async function runTests() {
   await test('detects conflicts in text fields', () => {
     const conflicts = merger.detectConflicts(skillA, skillB);
 
-    // Should detect conflicts in problem and solution
-    const problemConflict = conflicts.find((c) => c.field === 'problem');
-    const solutionConflict = conflicts.find((c) => c.field === 'solution');
+    // Should detect conflict in instructions
+    const instructionsConflict = conflicts.find((c) => c.field === 'instructions');
 
-    assertNotNull(problemConflict);
-    assertNotNull(solutionConflict);
-    assertEqual(problemConflict!.targetValue, 'Problem A');
-    assertEqual(problemConflict!.sourceValue, 'Problem B');
+    assertNotNull(instructionsConflict);
+    assertEqual(instructionsConflict!.targetValue, 'Instructions A');
+    assertEqual(instructionsConflict!.sourceValue, 'Instructions B');
   });
 
   await test('does not flag empty values as conflicts', () => {
     const skillWithEmpty = createTestSkill({
       id: 'skill-empty',
-      problem: '',
-      solution: 'Has solution',
+      instructions: '',
     });
     const skillWithContent = createTestSkill({
       id: 'skill-content',
-      problem: 'Has problem',
-      solution: 'Different solution',
+      instructions: 'Has instructions',
     });
 
     const conflicts = merger.detectConflicts(skillWithEmpty, skillWithContent);
-    const problemConflict = conflicts.find((c) => c.field === 'problem');
+    const instructionsConflict = conflicts.find((c) => c.field === 'instructions');
 
     // Empty target should not conflict with source
-    assertEqual(problemConflict, undefined);
+    assertEqual(instructionsConflict, undefined);
   });
 
   await test('suggests resolution based on content', () => {
     const conflicts = merger.detectConflicts(skillA, skillB);
-    const solutionConflict = conflicts.find((c) => c.field === 'solution');
+    const instructionsConflict = conflicts.find((c) => c.field === 'instructions');
 
-    assertNotNull(solutionConflict);
-    assertTrue(['source', 'target', 'combine'].includes(solutionConflict!.suggestion));
-    assertNotNull(solutionConflict!.reason);
+    assertNotNull(instructionsConflict);
+    assertTrue(['source', 'target', 'combine'].includes(instructionsConflict!.suggestion));
+    assertNotNull(instructionsConflict!.reason);
   });
 
   // ==========================================================================
@@ -193,33 +182,33 @@ async function runTests() {
   await test('combine strategy for text fields', async () => {
     const mergerCombine = new SkillMerger(storage, { textStrategy: 'combine' });
     const preview = await mergerCombine.preview('skill-a', 'skill-b');
-    const solutionMod = preview.modifications.find((m) => m.field === 'solution');
+    const instructionsMod = preview.modifications.find((m) => m.field === 'instructions');
 
-    if (solutionMod) {
-      const newSolution = solutionMod.newValue as string;
-      assertTrue(newSolution.includes('Solution A'));
-      assertTrue(newSolution.includes('Solution B'));
-      assertTrue(newSolution.includes('---'));
+    if (instructionsMod) {
+      const newInstructions = instructionsMod.newValue as string;
+      assertTrue(newInstructions.includes('Instructions A'));
+      assertTrue(newInstructions.includes('Instructions B'));
+      assertTrue(newInstructions.includes('---'));
     }
   });
 
   await test('source strategy uses source value', async () => {
     const mergerSource = new SkillMerger(storage, { textStrategy: 'source' });
     const preview = await mergerSource.preview('skill-a', 'skill-b');
-    const solutionMod = preview.modifications.find((m) => m.field === 'solution');
+    const instructionsMod = preview.modifications.find((m) => m.field === 'instructions');
 
-    if (solutionMod) {
-      assertEqual(solutionMod.newValue, 'Solution B');
+    if (instructionsMod) {
+      assertEqual(instructionsMod.newValue, 'Instructions B');
     }
   });
 
   await test('target strategy keeps target value', async () => {
     const mergerTarget = new SkillMerger(storage, { textStrategy: 'target' });
     const preview = await mergerTarget.preview('skill-a', 'skill-b');
-    const solutionMod = preview.modifications.find((m) => m.field === 'solution');
+    const instructionsMod = preview.modifications.find((m) => m.field === 'instructions');
 
-    // Solution should not be modified (staying as target)
-    assertEqual(solutionMod, undefined);
+    // Instructions should not be modified (staying as target)
+    assertEqual(instructionsMod, undefined);
   });
 
   // ==========================================================================
@@ -235,12 +224,12 @@ async function runTests() {
 
     const target = createTestSkill({
       id: 'merge-target',
-      solution: 'Target solution',
+      instructions: 'Target instructions',
       tags: ['target-tag'],
     });
     const source = createTestSkill({
       id: 'merge-source',
-      solution: 'Source solution',
+      instructions: 'Source instructions',
       tags: ['source-tag'],
     });
 
@@ -268,11 +257,11 @@ async function runTests() {
 
     const target = createTestSkill({
       id: 'resolve-target',
-      solution: 'Target solution',
+      instructions: 'Target instructions',
     });
     const source = createTestSkill({
       id: 'resolve-source',
-      solution: 'Source solution',
+      instructions: 'Source instructions',
     });
 
     await freshStorage.saveSkill(target);
@@ -281,11 +270,11 @@ async function runTests() {
     const freshMerger = new SkillMerger(freshStorage);
     const result = await freshMerger.merge('resolve-target', 'resolve-source', {
       resolutions: [
-        { field: 'solution', resolution: 'custom', customValue: 'Custom merged solution' },
+        { field: 'instructions', resolution: 'custom', customValue: 'Custom merged instructions' },
       ],
     });
 
-    assertEqual(result.skill.solution, 'Custom merged solution');
+    assertEqual(result.skill.instructions, 'Custom merged instructions');
   });
 
   await test('merge generates changelog', async () => {
@@ -314,20 +303,17 @@ async function runTests() {
     const similarA = createTestSkill({
       id: 'similar-a',
       tags: ['typescript', 'testing'],
-      problem: 'How to test TypeScript code',
-      triggerConditions: [{ type: 'keyword', value: 'jest' }],
+      instructions: 'How to test TypeScript code',
     });
     const similarB = createTestSkill({
       id: 'similar-b',
       tags: ['typescript', 'testing', 'vitest'],
-      problem: 'Testing TypeScript applications',
-      triggerConditions: [{ type: 'keyword', value: 'vitest' }],
+      instructions: 'Testing TypeScript applications',
     });
     const unrelated = createTestSkill({
       id: 'unrelated',
       tags: ['python', 'machine-learning'],
-      problem: 'Train ML models',
-      triggerConditions: [{ type: 'keyword', value: 'tensorflow' }],
+      instructions: 'Train ML models',
     });
 
     const suggestions = await merger.suggestMerges([similarA, similarB, unrelated], {
@@ -365,26 +351,22 @@ async function runTests() {
   });
 
   await test('identifies beneficial fields', async () => {
-    const fewExamples = createTestSkill({
-      id: 'few-examples',
+    const shortInstructions = createTestSkill({
+      id: 'short-instructions',
       tags: ['shared-tag'],
-      examples: [{ scenario: 'One', application: 'One' }],
+      instructions: 'Short',
     });
-    const manyExamples = createTestSkill({
-      id: 'many-examples',
+    const longInstructions = createTestSkill({
+      id: 'long-instructions',
       tags: ['shared-tag'],
-      examples: [
-        { scenario: 'One', application: 'One' },
-        { scenario: 'Two', application: 'Two' },
-        { scenario: 'Three', application: 'Three' },
-      ],
+      instructions: 'Much longer and more detailed instructions that cover many topics',
     });
 
-    const suggestions = await merger.suggestMerges([fewExamples, manyExamples]);
+    const suggestions = await merger.suggestMerges([shortInstructions, longInstructions]);
 
     if (suggestions.length > 0) {
       const suggestion = suggestions[0];
-      assertTrue(suggestion.beneficialFields.includes('examples'));
+      assertTrue(suggestion.beneficialFields.includes('instructions'));
     }
   });
 
@@ -427,25 +409,25 @@ async function runTests() {
 
     const target = createTestSkill({
       id: 'exclude-target',
-      notes: 'Target notes',
+      instructions: 'Target instructions',
     });
     const source = createTestSkill({
       id: 'exclude-source',
-      notes: 'Source notes',
+      instructions: 'Source instructions',
     });
 
     await freshStorage.saveSkill(target);
     await freshStorage.saveSkill(source);
 
     const excludeMerger = new SkillMerger(freshStorage, {
-      excludeFields: ['notes', 'id', 'version', 'createdAt', 'updatedAt', 'metrics', 'source'],
+      excludeFields: ['instructions', 'id', 'version', 'createdAt', 'updatedAt', 'metrics', 'source'],
     });
 
     const preview = await excludeMerger.preview('exclude-target', 'exclude-source');
-    const notesMod = preview.modifications.find((m) => m.field === 'notes');
+    const instructionsMod = preview.modifications.find((m) => m.field === 'instructions');
 
-    // notes should not be in modifications since it's excluded
-    assertEqual(notesMod, undefined);
+    // instructions should not be in modifications since it's excluded
+    assertEqual(instructionsMod, undefined);
   });
 
   // ==========================================================================
@@ -496,82 +478,48 @@ async function runTests() {
     const freshStorage = new MemoryStorageAdapter();
     await freshStorage.initialize();
 
-    const shortSolution = createTestSkill({
-      id: 'short-solution',
-      solution: 'Short',
+    const shortInstructions = createTestSkill({
+      id: 'short-instructions',
+      instructions: 'Short',
     });
-    const longSolution = createTestSkill({
-      id: 'long-solution',
-      solution: 'This is a much longer and more detailed solution that should be preferred',
+    const longInstructions = createTestSkill({
+      id: 'long-instructions',
+      instructions: 'This is a much longer and more detailed set of instructions that should be preferred',
     });
 
-    await freshStorage.saveSkill(shortSolution);
-    await freshStorage.saveSkill(longSolution);
+    await freshStorage.saveSkill(shortInstructions);
+    await freshStorage.saveSkill(longInstructions);
 
     const longestMerger = new SkillMerger(freshStorage, { textStrategy: 'longest' });
-    const preview = await longestMerger.preview('short-solution', 'long-solution');
-    const solutionMod = preview.modifications.find((m) => m.field === 'solution');
+    const preview = await longestMerger.preview('short-instructions', 'long-instructions');
+    const instructionsMod = preview.modifications.find((m) => m.field === 'instructions');
 
-    if (solutionMod) {
-      assertTrue((solutionMod.newValue as string).length > 10);
+    if (instructionsMod) {
+      assertTrue((instructionsMod.newValue as string).length > 10);
     }
   });
 
-  await test('merges trigger conditions correctly', async () => {
+  await test('merges tags correctly', async () => {
     const freshStorage = new MemoryStorageAdapter();
     await freshStorage.initialize();
 
     const skill1 = createTestSkill({
-      id: 'trigger-skill-1',
-      triggerConditions: [
-        { type: 'keyword', value: 'error' },
-        { type: 'pattern', value: 'TypeError' },
-      ],
+      id: 'tag-skill-1',
+      tags: ['error', 'typescript'],
     });
     const skill2 = createTestSkill({
-      id: 'trigger-skill-2',
-      triggerConditions: [
-        { type: 'keyword', value: 'error' }, // Duplicate
-        { type: 'keyword', value: 'warning' },
-      ],
+      id: 'tag-skill-2',
+      tags: ['error', 'warning'],
     });
 
     await freshStorage.saveSkill(skill1);
     await freshStorage.saveSkill(skill2);
 
     const freshMerger = new SkillMerger(freshStorage);
-    const result = await freshMerger.merge('trigger-skill-1', 'trigger-skill-2');
+    const result = await freshMerger.merge('tag-skill-1', 'tag-skill-2');
 
-    // Should have 3 unique triggers (error, TypeError, warning)
-    assertEqual(result.skill.triggerConditions.length, 3);
-  });
-
-  await test('merges examples correctly', async () => {
-    const freshStorage = new MemoryStorageAdapter();
-    await freshStorage.initialize();
-
-    const skill1 = createTestSkill({
-      id: 'example-skill-1',
-      examples: [
-        { scenario: 'Scenario A', application: 'App A' },
-      ],
-    });
-    const skill2 = createTestSkill({
-      id: 'example-skill-2',
-      examples: [
-        { scenario: 'Scenario A', application: 'App A' }, // Duplicate
-        { scenario: 'Scenario B', application: 'App B' },
-      ],
-    });
-
-    await freshStorage.saveSkill(skill1);
-    await freshStorage.saveSkill(skill2);
-
-    const freshMerger = new SkillMerger(freshStorage);
-    const result = await freshMerger.merge('example-skill-1', 'example-skill-2');
-
-    // Should have 2 unique examples (A and B)
-    assertEqual(result.skill.examples.length, 2);
+    // Should have 3 unique tags (error, typescript, warning)
+    assertEqual(result.skill.tags.length, 3);
   });
 
   // ==========================================================================
@@ -584,14 +532,12 @@ async function runTests() {
     const identical1 = createTestSkill({
       id: 'identical-1',
       tags: ['typescript', 'testing', 'jest'],
-      problem: 'Testing TypeScript code',
-      triggerConditions: [{ type: 'keyword', value: 'test' }],
+      instructions: 'Testing TypeScript code',
     });
     const identical2 = createTestSkill({
       id: 'identical-2',
       tags: ['typescript', 'testing', 'jest'],
-      problem: 'Testing TypeScript code',
-      triggerConditions: [{ type: 'keyword', value: 'test' }],
+      instructions: 'Testing TypeScript code',
     });
 
     const suggestions = await merger.suggestMerges([identical1, identical2], {
@@ -607,12 +553,12 @@ async function runTests() {
     const conflicting1 = createTestSkill({
       id: 'conflicting-1',
       tags: ['shared'],
-      solution: 'Solution approach A',
+      instructions: 'Instructions approach A',
     });
     const conflicting2 = createTestSkill({
       id: 'conflicting-2',
       tags: ['shared'],
-      solution: 'Solution approach B - completely different',
+      instructions: 'Instructions approach B - completely different',
     });
 
     const suggestions = await merger.suggestMerges([conflicting1, conflicting2], {
@@ -647,11 +593,11 @@ async function runTests() {
 
     const target = createTestSkill({
       id: 'res-target',
-      problem: 'Target problem',
+      instructions: 'Target instructions',
     });
     const source = createTestSkill({
       id: 'res-source',
-      problem: 'Source problem',
+      instructions: 'Source instructions',
     });
 
     await freshStorage.saveSkill(target);
@@ -660,11 +606,11 @@ async function runTests() {
     const freshMerger = new SkillMerger(freshStorage);
     const result = await freshMerger.merge('res-target', 'res-source', {
       resolutions: [
-        { field: 'problem', resolution: 'source' },
+        { field: 'instructions', resolution: 'source' },
       ],
     });
 
-    assertEqual(result.skill.problem, 'Source problem');
+    assertEqual(result.skill.instructions, 'Source instructions');
   });
 
   await test('applies target resolution for conflicts', async () => {
@@ -673,11 +619,11 @@ async function runTests() {
 
     const target = createTestSkill({
       id: 'res-target-2',
-      problem: 'Target problem',
+      instructions: 'Target instructions',
     });
     const source = createTestSkill({
       id: 'res-source-2',
-      problem: 'Source problem',
+      instructions: 'Source instructions',
     });
 
     await freshStorage.saveSkill(target);
@@ -686,11 +632,11 @@ async function runTests() {
     const freshMerger = new SkillMerger(freshStorage);
     const result = await freshMerger.merge('res-target-2', 'res-source-2', {
       resolutions: [
-        { field: 'problem', resolution: 'target' },
+        { field: 'instructions', resolution: 'target' },
       ],
     });
 
-    assertEqual(result.skill.problem, 'Target problem');
+    assertEqual(result.skill.instructions, 'Target instructions');
   });
 
   await test('tracks applied strategies', async () => {
@@ -706,7 +652,7 @@ async function runTests() {
     const freshMerger = new SkillMerger(freshStorage);
     const result = await freshMerger.merge('strat-target', 'strat-source', {
       resolutions: [
-        { field: 'solution', resolution: 'combine' },
+        { field: 'instructions', resolution: 'combine' },
       ],
     });
 

@@ -33,17 +33,13 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     name: 'Test Skill',
     description: 'A test skill',
     version: '1.0.0',
-    problem: 'The problem',
-    solution: 'The solution',
-    triggerConditions: [{ type: 'keyword', value: 'test' }],
-    examples: [],
+    instructions: 'The problem\n\nThe solution\n\nTest verification',
     tags: ['test'],
     status: 'active',
     createdAt: new Date(),
     updatedAt: new Date(),
     metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     source: { type: 'manual', importedAt: new Date() },
-    verification: 'Test verification',
     author: 'test',
     ...overrides,
   };
@@ -324,12 +320,12 @@ async function runTests() {
 
   await test('createSaveValidationHook checks required fields', async () => {
     const validationHook = createSaveValidationHook({
-      requiredFields: ['problem', 'solution'] as (keyof Skill)[],
+      requiredFields: ['instructions'] as (keyof Skill)[],
     });
     const testRegistry = new HookRegistry();
     testRegistry.register(validationHook);
 
-    const incompleteSkill = createTestSkill({ problem: '', solution: '' });
+    const incompleteSkill = createTestSkill({ instructions: '' });
 
     const result = await testRegistry.execute('storage:before-save', {
       event: 'storage:before-save',
@@ -338,23 +334,6 @@ async function runTests() {
     });
 
     assertTrue(result.aborted);
-  });
-
-  await test('createSaveValidationHook checks triggers requirement', async () => {
-    const validationHook = createSaveValidationHook({ requireTriggers: true });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(validationHook);
-
-    const noTriggersSkill = createTestSkill({ triggerConditions: [] });
-
-    const result = await testRegistry.execute('storage:before-save', {
-      event: 'storage:before-save',
-      skill: noTriggersSkill,
-      operation: 'save',
-    });
-
-    assertTrue(result.aborted);
-    assertTrue(result.results[0].result.message!.includes('trigger condition'));
   });
 
   await test('createSaveValidationHook checks max description length', async () => {

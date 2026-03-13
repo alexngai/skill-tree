@@ -28,7 +28,7 @@ export interface SQLiteStorageConfig {
 }
 
 // Schema version for migrations
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /**
  * SQLite storage adapter for skill-tree
@@ -90,12 +90,8 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
         version TEXT NOT NULL,
         name TEXT NOT NULL,
         description TEXT NOT NULL,
-        problem TEXT NOT NULL,
-        trigger_conditions TEXT NOT NULL,
-        solution TEXT NOT NULL,
-        verification TEXT NOT NULL,
-        examples TEXT NOT NULL,
-        notes TEXT,
+        instructions TEXT NOT NULL DEFAULT '',
+        related TEXT,
         author TEXT NOT NULL,
         tags TEXT NOT NULL,
         created_at TEXT NOT NULL,
@@ -160,10 +156,8 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
           skill_id,
           name,
           description,
-          problem,
-          solution,
-          tags,
-          trigger_values
+          instructions,
+          tags
         )
       `);
     }
@@ -258,6 +252,52 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
         }
       }
 
+      // Migration to version 3: Replace structured fields with instructions
+      if (currentVersion < 3) {
+        try {
+          db.exec('ALTER TABLE skills ADD COLUMN instructions TEXT NOT NULL DEFAULT \'\'');
+        } catch {
+          // Column already exists
+        }
+        try {
+          db.exec('ALTER TABLE skills ADD COLUMN related TEXT');
+        } catch {
+          // Column already exists
+        }
+        // Migrate existing data: concatenate old fields into instructions
+        try {
+          db.exec(`
+            UPDATE skills SET instructions =
+              COALESCE(problem, '') || CHAR(10) || CHAR(10) ||
+              COALESCE(solution, '') || CHAR(10) || CHAR(10) ||
+              COALESCE(verification, '')
+            WHERE instructions = ''
+          `);
+        } catch {
+          // Best-effort migration
+        }
+        // Rebuild FTS table with new schema
+        if (this.config.enableFTS) {
+          try {
+            db.exec('DROP TABLE IF EXISTS skills_fts');
+            db.exec(`
+              CREATE VIRTUAL TABLE skills_fts USING fts5(
+                skill_id, name, description, instructions, tags
+              )
+            `);
+            // Re-index existing skills
+            const rows = db.prepare('SELECT id, name, description, instructions, tags FROM skills').all() as Array<{id: string; name: string; description: string; instructions: string; tags: string}>;
+            const insertFts = db.prepare('INSERT INTO skills_fts (skill_id, name, description, instructions, tags) VALUES (?, ?, ?, ?, ?)');
+            for (const row of rows) {
+              const tags = (() => { try { return JSON.parse(row.tags).join(' '); } catch { return row.tags; } })();
+              insertFts.run(row.id, row.name, row.description, row.instructions, tags);
+            }
+          } catch {
+            // FTS rebuild is best-effort
+          }
+        }
+      }
+
       db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
     }
   }
@@ -275,11 +315,11 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
 
     const stmt = db.prepare(`
       INSERT OR REPLACE INTO skills (
-        id, version, name, description, problem, trigger_conditions, solution,
-        verification, examples, notes, author, tags, created_at, updated_at,
-        status, parent_version, derived_from, metrics, source, taxonomy, external_source
+        id, version, name, description, instructions, related, author, tags,
+        created_at, updated_at, status, parent_version, derived_from, metrics,
+        source, taxonomy, external_source
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )
     `);
 
@@ -288,12 +328,8 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       skill.version,
       skill.name,
       skill.description,
-      skill.problem,
-      JSON.stringify(skill.triggerConditions),
-      skill.solution,
-      skill.verification,
-      JSON.stringify(skill.examples),
-      skill.notes || null,
+      skill.instructions,
+      skill.related ? JSON.stringify(skill.related) : null,
       skill.author,
       JSON.stringify(skill.tags),
       skill.createdAt.toISOString(),
@@ -334,13 +370,12 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
     db.prepare('DELETE FROM skills_fts WHERE skill_id = ?').run(skill.id);
 
     // Insert new FTS entry
-    const triggerValues = skill.triggerConditions.map(t => t.value).join(' ');
     const tags = skill.tags.join(' ');
 
     db.prepare(`
-      INSERT INTO skills_fts (skill_id, name, description, problem, solution, tags, trigger_values)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(skill.id, skill.name, skill.description, skill.problem, skill.solution, tags, triggerValues);
+      INSERT INTO skills_fts (skill_id, name, description, instructions, tags)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(skill.id, skill.name, skill.description, skill.instructions, tags);
   }
 
   private async saveVersionSnapshot(skill: Skill): Promise<void> {
@@ -936,12 +971,8 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       version: row.version,
       name: row.name,
       description: row.description,
-      problem: row.problem,
-      triggerConditions: JSON.parse(row.trigger_conditions),
-      solution: row.solution,
-      verification: row.verification,
-      examples: JSON.parse(row.examples),
-      notes: row.notes || undefined,
+      instructions: row.instructions,
+      related: row.related ? JSON.parse(row.related) : undefined,
       author: row.author,
       tags: JSON.parse(row.tags),
       createdAt: new Date(row.created_at),
@@ -999,9 +1030,7 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
 
   private hashSkill(skill: Skill): string {
     const content = JSON.stringify({
-      problem: skill.problem,
-      solution: skill.solution,
-      triggerConditions: skill.triggerConditions,
+      instructions: skill.instructions,
     });
     let hash = 0;
     for (let i = 0; i < content.length; i++) {
@@ -1019,12 +1048,8 @@ interface SkillRow {
   version: string;
   name: string;
   description: string;
-  problem: string;
-  trigger_conditions: string;
-  solution: string;
-  verification: string;
-  examples: string;
-  notes: string | null;
+  instructions: string;
+  related: string | null;
   author: string;
   tags: string;
   created_at: string;

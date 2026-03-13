@@ -20,11 +20,7 @@ function createSkill(overrides?: Partial<Skill>): Skill {
     name: 'Test Skill',
     version: '1.0.0',
     description: 'A test skill',
-    problem: 'Test problem',
-    triggerConditions: [{ type: 'error', value: 'test error' }],
-    solution: 'Test solution',
-    verification: 'Test verification',
-    examples: [],
+    instructions: 'Test problem\n\nTest solution\n\nTest verification',
     author: 'test',
     tags: ['test'],
     createdAt: new Date(),
@@ -177,7 +173,7 @@ async function runTests() {
     await bank.saveSkill(createSkill({ version: '1.0.0' }));
 
     const updated = await bank.createVersion('test-skill', {
-      solution: 'Updated solution',
+      instructions: 'Updated instructions',
     }, { bumpType: 'minor' });
 
     assertEqual(updated.version, '1.1.0');
@@ -217,12 +213,12 @@ async function runTests() {
     const bank = createSkillBank();
     await bank.initialize();
 
-    await bank.saveSkill(createSkill({ version: '1.0.0', solution: 'V1' }));
-    await bank.createVersion('test-skill', { solution: 'V2' }, { bumpType: 'major' });
+    await bank.saveSkill(createSkill({ version: '1.0.0', instructions: 'V1' }));
+    await bank.createVersion('test-skill', { instructions: 'V2' }, { bumpType: 'major' });
 
     const rolledBack = await bank.rollbackSkill('test-skill', '1.0.0');
 
-    assertEqual(rolledBack.solution, 'V1');
+    assertTrue(rolledBack.instructions.startsWith('V1'));
     assertEqual(rolledBack.version, '2.0.1');
   });
 
@@ -230,8 +226,8 @@ async function runTests() {
     const bank = createSkillBank();
     await bank.initialize();
 
-    await bank.saveSkill(createSkill({ version: '1.0.0', solution: 'Old' }));
-    await bank.createVersion('test-skill', { solution: 'New' }, { bumpType: 'major' });
+    await bank.saveSkill(createSkill({ version: '1.0.0', instructions: 'Old' }));
+    await bank.createVersion('test-skill', { instructions: 'New' }, { bumpType: 'major' });
 
     const diff = await bank.compareVersions('test-skill', '1.0.0', '2.0.0');
 

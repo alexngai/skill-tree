@@ -46,16 +46,7 @@ function createSampleSkill(overrides?: Partial<Skill>): Skill {
     name: 'Test Skill',
     version: '1.0.0',
     description: 'A test skill for unit testing',
-    problem: 'This is a test problem description',
-    triggerConditions: [
-      { type: 'error', value: 'Test error message', description: 'When this error occurs' },
-    ],
-    solution: '1. First step\n2. Second step',
-    verification: 'Run the tests to verify',
-    examples: [
-      { scenario: 'Basic usage', before: 'const x = 1', after: 'const x = 2' },
-    ],
-    notes: 'Some notes',
+    instructions: 'This is a test problem description\n\n1. First step\n2. Second step\n\nRun the tests to verify',
     author: 'test-author',
     tags: ['testing', 'example'],
     createdAt: new Date('2024-01-15T10:00:00Z'),
@@ -83,17 +74,17 @@ function createSampleConflict(skillId: string, detectedAt?: Date): SkillConflict
     localVersion: createSampleSkill({
       id: skillId,
       version: '1.1.0',
-      solution: 'Local solution',
+      instructions: 'Local solution',
     }),
     remoteVersion: createSampleSkill({
       id: skillId,
       version: '1.2.0',
-      solution: 'Remote solution',
+      instructions: 'Remote solution',
     }),
-    conflictingFields: ['solution', 'version'],
+    conflictingFields: ['instructions', 'version'],
     fieldConflicts: [
       {
-        field: 'solution',
+        field: 'instructions',
         targetValue: 'Local solution',
         sourceValue: 'Remote solution',
         suggestion: 'target',
@@ -103,7 +94,7 @@ function createSampleConflict(skillId: string, detectedAt?: Date): SkillConflict
     suggestedResolution: createSampleSkill({
       id: skillId,
       version: '1.2.0',
-      solution: 'Local solution\n\n---\n\nRemote solution',
+      instructions: 'Local solution\n\n---\n\nRemote solution',
     }),
     confidence: 0.5,
     detectedAt: detectedAt || new Date(),
@@ -220,17 +211,7 @@ updated: ${(skill.updatedAt || now).toISOString()}
 
 ${skill.description || 'A test skill'}
 
-## Problem
-
-${skill.problem || 'A test problem'}
-
-## Solution
-
-${skill.solution || 'A test solution'}
-
-## Verification
-
-${skill.verification || 'Test verification steps'}
+${skill.instructions || 'A test problem\n\nA test solution\n\nTest verification steps'}
 `;
 
   await fs.writeFile(path.join(skillDir, 'SKILL.md'), content);
@@ -295,8 +276,7 @@ async function runTests() {
     );
 
     assertEqual(config.conflicts.fieldStrategies?.tags, 'union');
-    assertEqual(config.conflicts.fieldStrategies?.examples, 'union');
-    assertEqual(config.conflicts.fieldStrategies?.triggerConditions, 'union');
+    // examples and triggerConditions fields removed in instructions refactor
   });
 
   test('uses HTTPS URL format', () => {
@@ -1063,9 +1043,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'error-handling', {
       name: 'Error Handling',
       version: '1.0.0',
-      problem: 'Handle errors gracefully in Python',
-      solution: 'Use try/except blocks with specific exceptions',
-      verification: 'Check that errors are caught and logged',
+      instructions: 'Handle errors gracefully in Python\n\nUse try/except blocks with specific exceptions\n\nCheck that errors are caught and logged',
       author: 'agent-1',
       tags: ['python', 'errors'],
     });
@@ -1089,9 +1067,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'api-design', {
       name: 'API Design',
       version: '1.0.0',
-      problem: 'Design consistent REST APIs',
-      solution: 'Follow RESTful conventions',
-      verification: 'Validate with OpenAPI spec',
+      instructions: 'Design consistent REST APIs\n\nFollow RESTful conventions\n\nValidate with OpenAPI spec',
       author: 'agent-1',
     });
     execSync('git add .', { cwd: env.agent1Dir, stdio: 'ignore' });
@@ -1123,8 +1099,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'test-skill-push', {
       name: 'Test Skill Push',
       version: '1.0.0',
-      problem: 'Test the push functionality',
-      solution: 'Write a test that pushes a skill',
+      instructions: 'Test the push functionality\n\nWrite a test that pushes a skill',
       author: 'agent-1',
     });
 
@@ -1170,8 +1145,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'uncommitted-skill', {
       name: 'Uncommitted Skill',
       version: '1.0.0',
-      problem: 'Test uncommitted detection',
-      solution: 'Check status shows modified',
+      instructions: 'Test uncommitted detection\n\nCheck status shows modified',
     });
 
     const status = await adapter.status();
@@ -1190,8 +1164,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'skill-from-1', {
       name: 'Skill From Agent 1',
       version: '1.0.0',
-      problem: 'First skill',
-      solution: 'Solution 1',
+      instructions: 'First skill\n\nSolution 1',
       author: 'agent-1',
     });
     execSync('git add .', { cwd: env.agent1Dir, stdio: 'ignore' });
@@ -1204,8 +1177,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent2Dir, 'skill-from-2', {
       name: 'Skill From Agent 2',
       version: '1.0.0',
-      problem: 'Second skill',
-      solution: 'Solution 2',
+      instructions: 'Second skill\n\nSolution 2',
       author: 'agent-2',
     });
     execSync('git add .', { cwd: env.agent2Dir, stdio: 'ignore' });
@@ -1237,8 +1209,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'shared-skill', {
       name: 'Shared Skill',
       version: '1.0.0',
-      problem: 'Original problem',
-      solution: 'Original solution',
+      instructions: 'Original problem\n\nOriginal solution',
       author: 'agent-1',
     });
     execSync('git add .', { cwd: env.agent1Dir, stdio: 'ignore' });
@@ -1253,8 +1224,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'shared-skill', {
       name: 'Shared Skill',
       version: '1.1.0',
-      problem: 'Modified by Agent 1',
-      solution: 'Agent 1 solution',
+      instructions: 'Modified by Agent 1\n\nAgent 1 solution',
       author: 'agent-1',
     });
     execSync('git add .', { cwd: env.agent1Dir, stdio: 'ignore' });
@@ -1265,8 +1235,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent2Dir, 'shared-skill', {
       name: 'Shared Skill',
       version: '1.1.0',
-      problem: 'Modified by Agent 2',
-      solution: 'Agent 2 solution',
+      instructions: 'Modified by Agent 2\n\nAgent 2 solution',
       author: 'agent-2',
     });
     execSync('git add .', { cwd: env.agent2Dir, stdio: 'ignore' });
@@ -1303,8 +1272,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'merge-skill', {
       name: 'Merge Skill',
       version: '1.0.0',
-      problem: 'Original',
-      solution: 'Original solution',
+      instructions: 'Original\n\nOriginal solution',
     });
     execSync('git add .', { cwd: env.agent1Dir, stdio: 'ignore' });
     execSync('git commit -m "Add merge-skill"', { cwd: env.agent1Dir, stdio: 'ignore' });
@@ -1316,8 +1284,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'merge-skill', {
       name: 'Merge Skill Updated',
       version: '1.1.0',
-      problem: 'Updated by Agent 1',
-      solution: 'Original solution',
+      instructions: 'Updated by Agent 1\n\nOriginal solution',
     });
     execSync('git add .', { cwd: env.agent1Dir, stdio: 'ignore' });
     execSync('git commit -m "Update problem"', { cwd: env.agent1Dir, stdio: 'ignore' });
@@ -1327,8 +1294,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent2Dir, 'merge-skill', {
       name: 'Merge Skill',
       version: '1.0.0',
-      problem: 'Updated by Agent 2',
-      solution: 'Different solution by Agent 2',
+      instructions: 'Updated by Agent 2\n\nDifferent solution by Agent 2',
     });
     execSync('git add .', { cwd: env.agent2Dir, stdio: 'ignore' });
     execSync('git commit -m "Update solution"', { cwd: env.agent2Dir, stdio: 'ignore' });
@@ -1427,9 +1393,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'e2e-test-skill', {
       name: 'E2E Test Skill',
       version: '1.0.0',
-      problem: 'Test end-to-end workflow',
-      solution: 'Follow the complete flow',
-      verification: 'All steps pass',
+      instructions: 'Test end-to-end workflow\n\nFollow the complete flow\n\nAll steps pass',
       author: 'agent-1',
       tags: ['e2e', 'test'],
     });
@@ -1492,8 +1456,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'push-test-skill', {
       name: 'Push Test Skill',
       version: '1.0.0',
-      problem: 'Test adapter push',
-      solution: 'Use adapter.push()',
+      instructions: 'Test adapter push\n\nUse adapter.push()',
       author: 'agent-push-test',
     });
 
@@ -1538,14 +1501,12 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'skill-a', {
       name: 'Skill A',
       version: '1.0.0',
-      problem: 'Problem A',
-      solution: 'Solution A',
+      instructions: 'Problem A\n\nSolution A',
     });
     await writeSkillToRepo(env.agent1Dir, 'skill-b', {
       name: 'Skill B',
       version: '1.0.0',
-      problem: 'Problem B',
-      solution: 'Solution B',
+      instructions: 'Problem B\n\nSolution B',
     });
 
     // Push all
@@ -1572,14 +1533,12 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'selected-skill', {
       name: 'Selected Skill',
       version: '1.0.0',
-      problem: 'Should be pushed',
-      solution: 'This one gets pushed',
+      instructions: 'Should be pushed\n\nThis one gets pushed',
     });
     await writeSkillToRepo(env.agent1Dir, 'ignored-skill', {
       name: 'Ignored Skill',
       version: '1.0.0',
-      problem: 'Should NOT be pushed',
-      solution: 'This one stays local',
+      instructions: 'Should NOT be pushed\n\nThis one stays local',
     });
 
     // Push only selected skill
@@ -1614,8 +1573,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'fetch-test-skill', {
       name: 'Fetch Test Skill',
       version: '1.0.0',
-      problem: 'Test fetch categorization',
-      solution: 'Check newSkills array',
+      instructions: 'Test fetch categorization\n\nCheck newSkills array',
     });
     await adapter1.push({ message: 'Add fetch-test-skill' });
 
@@ -1652,9 +1610,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'pull-import-skill', {
       name: 'Pull Import Skill',
       version: '2.0.0',
-      problem: 'Test pull imports new skills',
-      solution: 'Call adapter.pull()',
-      verification: 'Check result.pulled',
+      instructions: 'Test pull imports new skills\n\nCall adapter.pull()\n\nCheck result.pulled',
     });
     await adapter1.push({ message: 'Add pull-import-skill' });
 
@@ -1693,8 +1649,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'dryrun-skill', {
       name: 'Dry Run Skill',
       version: '1.0.0',
-      problem: 'Test dry run',
-      solution: 'Should not be pulled',
+      instructions: 'Test dry run\n\nShould not be pulled',
     });
     await adapter1.push({ message: 'Add dryrun-skill' });
 
@@ -1724,8 +1679,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'conflict-skill', {
       name: 'Conflict Skill',
       version: '1.0.0',
-      problem: 'Original problem',
-      solution: 'Original solution',
+      instructions: 'Original problem\n\nOriginal solution',
     });
     await adapter1.push({ message: 'Add conflict-skill' });
 
@@ -1739,8 +1693,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'conflict-skill', {
       name: 'Conflict Skill',
       version: '1.1.0',
-      problem: 'Agent 1 modified problem',
-      solution: 'Agent 1 solution',
+      instructions: 'Agent 1 modified problem\n\nAgent 1 solution',
     });
     await adapter1.push({ message: 'Update conflict-skill' });
 
@@ -1749,8 +1702,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent2Dir, 'conflict-skill', {
       name: 'Conflict Skill',
       version: '1.0.1',
-      problem: 'Agent 2 modified problem',
-      solution: 'Agent 2 solution',
+      instructions: 'Agent 2 modified problem\n\nAgent 2 solution',
     });
 
     // Agent 2 pulls - should detect conflict since both sides modified
@@ -1799,12 +1751,12 @@ async function runTests() {
 
     const localSkill = createSampleSkill({
       id: 'accept-remote-test',
-      solution: 'Local solution content',
+      instructions: 'Local solution content',
       version: '1.0.0',
     });
     const remoteSkill = createSampleSkill({
       id: 'accept-remote-test',
-      solution: 'Remote solution content',
+      instructions: 'Remote solution content',
       version: '1.1.0',
     });
 
@@ -1812,7 +1764,7 @@ async function runTests() {
       skillId: 'accept-remote-test',
       localVersion: localSkill,
       remoteVersion: remoteSkill,
-      conflictingFields: ['solution', 'version'],
+      conflictingFields: ['instructions', 'version'],
       fieldConflicts: [],
       confidence: 0.5,
       detectedAt: new Date(),
@@ -1830,7 +1782,7 @@ async function runTests() {
     // File should have remote content
     const content = await readSkillFromRepo(env.agent1Dir, 'accept-remote-test');
     assertNotNull(content);
-    assertTrue(content!.includes('Remote solution content'), 'Should have remote solution');
+    assertTrue(content!.includes('Remote solution content'), 'Should have remote instructions');
     assertTrue(content!.includes('1.1.0'), 'Should have remote version');
   });
 
@@ -1846,7 +1798,7 @@ async function runTests() {
 
     const mergedSkill = createSampleSkill({
       id: 'merged-test',
-      solution: 'Merged solution combining both',
+      instructions: 'Merged solution combining both',
       version: '1.2.0',
     });
 
@@ -1854,7 +1806,7 @@ async function runTests() {
       skillId: 'merged-test',
       localVersion: createSampleSkill({ id: 'merged-test', version: '1.0.0' }),
       remoteVersion: createSampleSkill({ id: 'merged-test', version: '1.1.0' }),
-      conflictingFields: ['solution'],
+      conflictingFields: ['instructions'],
       fieldConflicts: [],
       suggestedResolution: mergedSkill,
       confidence: 0.8,
@@ -1882,32 +1834,29 @@ async function runTests() {
       skillId: 'override-test',
       localVersion: createSampleSkill({
         id: 'override-test',
-        problem: 'Local problem',
-        solution: 'Local solution',
+        instructions: 'Local instructions',
       }),
       remoteVersion: createSampleSkill({
         id: 'override-test',
-        problem: 'Remote problem',
-        solution: 'Remote solution',
+        instructions: 'Remote instructions',
       }),
-      conflictingFields: ['problem', 'solution'],
+      conflictingFields: ['instructions'],
       fieldConflicts: [],
       confidence: 0.5,
       detectedAt: new Date(),
     });
 
-    // Accept local but override solution to use remote
+    // Accept local but override instructions to use remote
     await adapter.resolveConflict('override-test', {
       strategy: 'accept-local',
       fieldOverrides: {
-        solution: 'remote',
+        instructions: 'remote',
       },
     });
 
     const content = await readSkillFromRepo(env.agent1Dir, 'override-test');
     assertNotNull(content);
-    assertTrue(content!.includes('Local problem'), 'Should have local problem');
-    assertTrue(content!.includes('Remote solution'), 'Should have remote solution');
+    assertTrue(content!.includes('Remote instructions'), 'Should have remote instructions');
   });
 
   await test('adapter.status() tracks sync state after operations', async () => {
@@ -1926,8 +1875,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'status-skill', {
       name: 'Status Skill',
       version: '1.0.0',
-      problem: 'Test status tracking',
-      solution: 'Check modifiedSkills',
+      instructions: 'Test status tracking\n\nCheck modifiedSkills',
     });
 
     // Status should show modified
@@ -1956,8 +1904,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'hash-skill', {
       name: 'Hash Skill',
       version: '1.0.0',
-      problem: 'Test hash tracking',
-      solution: 'Push and check state',
+      instructions: 'Test hash tracking\n\nPush and check state',
     });
     await adapter.push({ message: 'Add hash-skill' });
 
@@ -1985,8 +1932,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent1Dir, 'roundtrip-skill', {
       name: 'Roundtrip Skill',
       version: '1.0.0',
-      problem: 'Test full roundtrip',
-      solution: 'Original solution from Agent 1',
+      instructions: 'Test full roundtrip\n\nOriginal solution from Agent 1',
     });
 
     const push1Result = await adapter1.push({ message: 'Initial roundtrip skill' });
@@ -2006,8 +1952,7 @@ async function runTests() {
     await writeSkillToRepo(env.agent2Dir, 'roundtrip-skill', {
       name: 'Roundtrip Skill',
       version: '1.1.0',
-      problem: 'Test full roundtrip',
-      solution: 'Modified solution from Agent 2',
+      instructions: 'Test full roundtrip\n\nModified solution from Agent 2',
     });
 
     const push2Result = await adapter2.push({ message: 'Update from Agent 2' });

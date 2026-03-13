@@ -393,7 +393,7 @@ export class SkillGraphServer {
         (skill) =>
           skill.name.toLowerCase().includes(queryLower) ||
           skill.description.toLowerCase().includes(queryLower) ||
-          skill.problem.toLowerCase().includes(queryLower) ||
+          skill.instructions.toLowerCase().includes(queryLower) ||
           skill.tags.some((tag) => tag.toLowerCase().includes(queryLower))
       )
       .slice(0, limit);

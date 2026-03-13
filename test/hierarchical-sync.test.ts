@@ -46,15 +46,7 @@ function createSampleSkill(
     name: `Test Skill ${id}`,
     version: '1.0.0',
     description: `A ${scope} skill for testing`,
-    problem: 'Test problem description',
-    triggerConditions: [
-      { type: 'pattern', value: 'test pattern', description: 'When this pattern occurs' },
-    ],
-    solution: '1. First step\n2. Second step',
-    verification: 'Verify the skill works',
-    examples: [
-      { scenario: 'Basic usage', before: 'before', after: 'after' },
-    ],
+    instructions: 'Test problem description\n\n1. First step\n2. Second step\n\nVerify the skill works',
     author: owner,
     tags: ['testing', scope],
     createdAt: new Date('2024-01-15T10:00:00Z'),
@@ -284,11 +276,7 @@ async function runTests() {
       name: 'New Skill',
       version: '1.0.0',
       description: 'Test',
-      problem: 'Problem',
-      triggerConditions: [],
-      solution: 'Solution',
-      verification: 'Verify',
-      examples: [],
+      instructions: 'Problem\n\nSolution\n\nVerify',
       author: 'author',
       tags: [],
       createdAt: new Date(),
@@ -740,11 +728,13 @@ async function runTests() {
     const adapter = createHierarchicalSyncAdapter({ basePath, config });
     await adapter.initialize();
 
-    // Create nearly identical skills
+    // Create nearly identical skills (same description and instructions)
     const personalSkill = createSampleSkill('similar-skill', 'personal', 'test-agent');
+    personalSkill.description = 'A shared skill for testing';
     await adapter.saveSkill(personalSkill);
 
     const teamSkill = createSampleSkill('similar-skill', 'team', 'test-team', 'team-only');
+    teamSkill.description = 'A shared skill for testing';
     teamSkill.namespace!.team = 'test-team';
     await adapter.saveSkill(teamSkill);
 
