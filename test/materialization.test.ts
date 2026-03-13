@@ -33,7 +33,11 @@ function createTestSkill(id: string, name: string = `Test Skill ${id}`): Skill {
   };
 }
 
-describe('Materializer', () => {
+// ===========================================================================
+// Symlink mode (original tests)
+// ===========================================================================
+
+describe('Materializer (symlink mode)', () => {
   let tmpDir: string;
 
   beforeEach(() => {
@@ -56,8 +60,6 @@ describe('Materializer', () => {
   it('creates symlinks in configured paths on initialize', async () => {
     const { basePath, storage } = setupStorage();
     await storage.initialize();
-
-    // Save a skill so it exists on disk
     await storage.saveSkill(createTestSkill('my-skill'));
 
     const symlinkDir = path.join(tmpDir, '.claude', 'skills');
@@ -69,14 +71,12 @@ describe('Materializer', () => {
     const mat = new Materializer(storage, basePath, config);
     await mat.initialize();
 
-    // Verify symlink was created
     const symlinkPath = path.join(symlinkDir, 'my-skill');
     expect(fs.existsSync(symlinkPath)).toBe(true);
 
     const stat = fs.lstatSync(symlinkPath);
     expect(stat.isSymbolicLink()).toBe(true);
 
-    // Verify it points to the right place
     const target = fs.readlinkSync(symlinkPath);
     expect(path.resolve(target)).toBe(
       path.resolve(path.join(basePath, '.skilltree', 'skills', 'my-skill'))
@@ -97,14 +97,11 @@ describe('Materializer', () => {
     const mat = new Materializer(storage, basePath, config);
     await mat.initialize();
 
-    // Symlink exists
     expect(fs.existsSync(path.join(symlinkDir, 'delete-me'))).toBe(true);
 
-    // Delete skill and notify materializer
     await storage.deleteSkill('delete-me');
     await mat.onSkillDeleted('delete-me');
 
-    // Symlink should be gone
     expect(fs.existsSync(path.join(symlinkDir, 'delete-me'))).toBe(false);
   });
 
@@ -123,7 +120,6 @@ describe('Materializer', () => {
     const mat = new Materializer(storage, basePath, config);
     await mat.initialize();
 
-    // AGENTS.md should exist with markers
     expect(fs.existsSync(agentsMdPath)).toBe(true);
     const content = fs.readFileSync(agentsMdPath, 'utf-8');
     expect(content).toContain('<!-- SKILLTREE_START -->');
@@ -137,8 +133,6 @@ describe('Materializer', () => {
     await storage.saveSkill(createTestSkill('preserve-test'));
 
     const agentsMdPath = path.join(tmpDir, 'AGENTS.md');
-
-    // Pre-existing content
     fs.writeFileSync(agentsMdPath, '# My Project\n\nSome existing content.\n');
 
     const config: MaterializationConfig = {
@@ -172,7 +166,6 @@ describe('Materializer', () => {
     const mat = new Materializer(storage, basePath, config);
     await mat.initialize();
 
-    // Add another skill and regenerate
     await storage.saveSkill(createTestSkill('regen-test-2'));
     await mat.regenerateAgentsMd();
 
@@ -180,7 +173,6 @@ describe('Materializer', () => {
     expect(content).toContain('regen-test');
     expect(content).toContain('regen-test-2');
 
-    // Should have exactly one pair of markers
     const startCount = (content.match(/<!-- SKILLTREE_START -->/g) || []).length;
     const endCount = (content.match(/<!-- SKILLTREE_END -->/g) || []).length;
     expect(startCount).toBe(1);
@@ -195,7 +187,6 @@ describe('Materializer', () => {
     const symlinkDir = path.join(tmpDir, '.claude', 'skills');
     fs.mkdirSync(symlinkDir, { recursive: true });
 
-    // Create a stale symlink pointing into our .skilltree
     const staleTarget = path.join(basePath, '.skilltree', 'skills', 'dead-skill');
     fs.mkdirSync(staleTarget, { recursive: true });
     fs.symlinkSync(staleTarget, path.join(symlinkDir, 'dead-skill'), 'dir');
@@ -208,9 +199,7 @@ describe('Materializer', () => {
     const mat = new Materializer(storage, basePath, config);
     await mat.initialize();
 
-    // Stale symlink should be removed
     expect(fs.existsSync(path.join(symlinkDir, 'dead-skill'))).toBe(false);
-    // Live symlink should exist
     expect(fs.existsSync(path.join(symlinkDir, 'alive'))).toBe(true);
   });
 
@@ -261,19 +250,17 @@ describe('Materializer', () => {
       enabled: true,
       agentsMdPath,
       agentsMdFormat: 'xml',
-      debounceMs: 10000, // long debounce
+      debounceMs: 10000,
     };
 
     const mat = new Materializer(storage, basePath, config);
     await mat.initialize();
 
-    // Save two skills rapidly
     await storage.saveSkill(createTestSkill('debounce-1'));
     await mat.onSkillChanged('debounce-1');
     await storage.saveSkill(createTestSkill('debounce-2'));
     await mat.onSkillChanged('debounce-2');
 
-    // Flush pending writes
     await mat.flush();
 
     const content = fs.readFileSync(agentsMdPath, 'utf-8');
@@ -283,6 +270,221 @@ describe('Materializer', () => {
     mat.shutdown();
   });
 });
+
+// ===========================================================================
+// Copy mode
+// ===========================================================================
+
+describe('Materializer (copy mode)', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-tree-mat-copy-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function setupStorage() {
+    const basePath = tmpDir;
+    const storage = new CachedStorageAdapter({
+      basePath,
+      openSkillsCompatible: true,
+    });
+    return { basePath, storage };
+  }
+
+  it('copies skill directories instead of symlinking', async () => {
+    const { basePath, storage } = setupStorage();
+    await storage.initialize();
+    await storage.saveSkill(createTestSkill('copy-skill'));
+
+    const targetDir = path.join(tmpDir, '.claude', 'skills');
+    const config: MaterializationConfig = {
+      enabled: true,
+      mode: 'copy',
+      symlinkPaths: [targetDir],
+    };
+
+    const mat = new Materializer(storage, basePath, config);
+    await mat.initialize();
+
+    const copiedPath = path.join(targetDir, 'copy-skill');
+    expect(fs.existsSync(copiedPath)).toBe(true);
+
+    // Should NOT be a symlink
+    const stat = fs.lstatSync(copiedPath);
+    expect(stat.isSymbolicLink()).toBe(false);
+    expect(stat.isDirectory()).toBe(true);
+
+    // Should have SKILL.md
+    expect(fs.existsSync(path.join(copiedPath, 'SKILL.md'))).toBe(true);
+
+    // Should have management marker
+    expect(fs.existsSync(path.join(copiedPath, '.skilltree-managed'))).toBe(true);
+  });
+
+  it('refreshes copies on skill update', async () => {
+    const { basePath, storage } = setupStorage();
+    await storage.initialize();
+    await storage.saveSkill(createTestSkill('update-copy'));
+
+    const targetDir = path.join(tmpDir, '.agent', 'skills');
+    const config: MaterializationConfig = {
+      enabled: true,
+      mode: 'copy',
+      symlinkPaths: [targetDir],
+    };
+
+    const mat = new Materializer(storage, basePath, config);
+    await mat.initialize();
+
+    // Update the skill
+    const updated = createTestSkill('update-copy');
+    updated.instructions = 'Updated instructions!';
+    await storage.saveSkill(updated);
+    await mat.onSkillChanged('update-copy');
+
+    // The copy should be refreshed (has marker)
+    const copiedPath = path.join(targetDir, 'update-copy');
+    expect(fs.existsSync(path.join(copiedPath, '.skilltree-managed'))).toBe(true);
+  });
+
+  it('removes copies on skill delete', async () => {
+    const { basePath, storage } = setupStorage();
+    await storage.initialize();
+    await storage.saveSkill(createTestSkill('delete-copy'));
+
+    const targetDir = path.join(tmpDir, '.claude', 'skills');
+    const config: MaterializationConfig = {
+      enabled: true,
+      mode: 'copy',
+      symlinkPaths: [targetDir],
+    };
+
+    const mat = new Materializer(storage, basePath, config);
+    await mat.initialize();
+
+    expect(fs.existsSync(path.join(targetDir, 'delete-copy'))).toBe(true);
+
+    await storage.deleteSkill('delete-copy');
+    await mat.onSkillDeleted('delete-copy');
+
+    expect(fs.existsSync(path.join(targetDir, 'delete-copy'))).toBe(false);
+  });
+
+  it('does not remove unmanaged directories', async () => {
+    const { basePath, storage } = setupStorage();
+    await storage.initialize();
+
+    const targetDir = path.join(tmpDir, '.claude', 'skills');
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    // Create a manual (unmanaged) skill directory
+    const manualDir = path.join(targetDir, 'manual-skill');
+    fs.mkdirSync(manualDir, { recursive: true });
+    fs.writeFileSync(path.join(manualDir, 'SKILL.md'), '---\nname: manual\n---\n');
+
+    const config: MaterializationConfig = {
+      enabled: true,
+      mode: 'copy',
+      symlinkPaths: [targetDir],
+    };
+
+    const mat = new Materializer(storage, basePath, config);
+    await mat.initialize();
+
+    // Manual directory should not be touched
+    expect(fs.existsSync(manualDir)).toBe(true);
+  });
+
+  it('cleans up stale copies with marker on initialize', async () => {
+    const { basePath, storage } = setupStorage();
+    await storage.initialize();
+    await storage.saveSkill(createTestSkill('alive'));
+
+    const targetDir = path.join(tmpDir, '.claude', 'skills');
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    // Create a stale managed copy
+    const staleDir = path.join(targetDir, 'dead-skill');
+    fs.mkdirSync(staleDir, { recursive: true });
+    fs.writeFileSync(path.join(staleDir, '.skilltree-managed'), '{}');
+
+    const config: MaterializationConfig = {
+      enabled: true,
+      mode: 'copy',
+      symlinkPaths: [targetDir],
+    };
+
+    const mat = new Materializer(storage, basePath, config);
+    await mat.initialize();
+
+    // Stale managed copy should be removed
+    expect(fs.existsSync(staleDir)).toBe(false);
+    // Live skill should be copied
+    expect(fs.existsSync(path.join(targetDir, 'alive'))).toBe(true);
+  });
+});
+
+// ===========================================================================
+// File watcher
+// ===========================================================================
+
+describe('Materializer (watcher)', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-tree-mat-watch-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('watch() and unwatch() lifecycle works without errors', async () => {
+    const basePath = tmpDir;
+    const storage = new CachedStorageAdapter({
+      basePath,
+      openSkillsCompatible: true,
+    });
+    await storage.initialize();
+    await storage.saveSkill(createTestSkill('watch-test'));
+
+    const targetDir = path.join(tmpDir, '.claude', 'skills');
+    const config: MaterializationConfig = {
+      enabled: true,
+      symlinkPaths: [targetDir],
+      debounceMs: 50,
+    };
+
+    const mat = new Materializer(storage, basePath, config);
+    await mat.initialize();
+
+    // Should not throw
+    mat.watch();
+    mat.unwatch();
+    mat.shutdown();
+  });
+
+  it('watch does nothing when disabled', () => {
+    const storage = new MemoryStorageAdapter();
+    const config: MaterializationConfig = {
+      enabled: false,
+      symlinkPaths: [],
+    };
+
+    const mat = new Materializer(storage, tmpDir, config);
+    // Should not throw
+    mat.watch();
+    mat.unwatch();
+  });
+});
+
+// ===========================================================================
+// SkillBank integration
+// ===========================================================================
 
 describe('SkillBank materialization integration', () => {
   let tmpDir: string;
@@ -305,22 +507,47 @@ describe('SkillBank materialization integration', () => {
         symlinkPaths: [symlinkDir],
         agentsMdPath: path.join(tmpDir, 'AGENTS.md'),
         agentsMdFormat: 'xml',
-        debounceMs: 0, // immediate for testing
+        debounceMs: 0,
       },
     });
 
     await bank.initialize();
     await bank.saveSkill(createTestSkill('integrated'));
 
-    // Give async materialization a tick to complete
     await new Promise((r) => setTimeout(r, 50));
 
-    // Symlink should exist
     expect(fs.existsSync(path.join(symlinkDir, 'integrated'))).toBe(true);
 
-    // AGENTS.md should be generated (may need a small delay for debounce=0)
     await new Promise((r) => setTimeout(r, 50));
     expect(fs.existsSync(path.join(tmpDir, 'AGENTS.md'))).toBe(true);
+
+    await bank.shutdown();
+  });
+
+  it('materializes in copy mode via SkillBank', async () => {
+    const targetDir = path.join(tmpDir, '.agent', 'skills');
+
+    const bank = new SkillBank({
+      storage: { basePath: tmpDir, openSkillsCompatible: true },
+      materialization: {
+        enabled: true,
+        mode: 'copy',
+        symlinkPaths: [targetDir],
+        debounceMs: 0,
+      },
+    });
+
+    await bank.initialize();
+    await bank.saveSkill(createTestSkill('copy-integrated'));
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    const copiedPath = path.join(targetDir, 'copy-integrated');
+    expect(fs.existsSync(copiedPath)).toBe(true);
+
+    const stat = fs.lstatSync(copiedPath);
+    expect(stat.isSymbolicLink()).toBe(false);
+    expect(stat.isDirectory()).toBe(true);
 
     await bank.shutdown();
   });
@@ -337,7 +564,6 @@ describe('SkillBank materialization integration', () => {
     await bank.initialize();
     await bank.saveSkill(createTestSkill('mem-test'));
 
-    // No crash, no symlinks (no basePath)
     expect(fs.existsSync(path.join(tmpDir, '.claude', 'skills'))).toBe(false);
 
     await bank.shutdown();

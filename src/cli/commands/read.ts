@@ -4,12 +4,14 @@
  * Follows the OpenSkills/Agent Skills convention:
  *   npx skill-tree read <name>
  * Outputs the skill's base directory and full SKILL.md content.
+ *
+ * Falls back to fuzzy search when exact ID match fails.
  */
 
 import { Command } from 'commander';
-import { createSkillBankFromOptions, type GlobalOptions } from '../utils/skillbank.js';
+import { createSkillBankFromOptions, getSkillPath, type GlobalOptions } from '../utils/skillbank.js';
 import { printError } from '../utils/output.js';
-import type { Skill } from '../../types.js';
+import type { Skill, SkillBank } from '../../index.js';
 
 /**
  * Serialize a skill to YAML frontmatter + Markdown body (SKILL.md format)
@@ -35,6 +37,26 @@ function serializeSkillMd(skill: Skill): string {
   return lines.join('\n');
 }
 
+/**
+ * Resolve a skill by exact ID, then fall back to search
+ */
+async function resolveSkill(
+  bank: SkillBank,
+  query: string
+): Promise<{ skill: Skill; fuzzy: boolean } | null> {
+  // 1. Exact ID match
+  const exact = await bank.getSkill(query);
+  if (exact) return { skill: exact, fuzzy: false };
+
+  // 2. Search fallback — use first result
+  const results = await bank.searchSkills(query);
+  if (results.length > 0) {
+    return { skill: results[0], fuzzy: true };
+  }
+
+  return null;
+}
+
 export const readCommand = new Command('read')
   .description('Read skill(s) to stdout (for agent activation)')
   .argument('<names>', 'Skill name(s), comma-separated')
@@ -43,26 +65,29 @@ export const readCommand = new Command('read')
 
     try {
       const skillBank = await createSkillBankFromOptions(globalOpts);
+      const basePath = getSkillPath(globalOpts);
 
       const nameList = names.split(',').map((n: string) => n.trim()).filter(Boolean);
 
       for (const name of nameList) {
-        const skill = await skillBank.getSkill(name);
+        const result = await resolveSkill(skillBank, name);
 
-        if (!skill) {
+        if (!result) {
           printError(`Skill not found: ${name}`);
           process.exit(1);
         }
 
-        // Output in OpenSkills-compatible format
-        console.log(`Reading: ${skill.name}`);
+        const { skill, fuzzy } = result;
 
-        // Show base directory if filesystem storage is in use
-        const skillPath = globalOpts.path;
-        if (skillPath) {
-          const basePath = `${skillPath}/.skilltree/skills/${skill.id}`;
-          console.log(`Base directory: ${basePath}`);
+        // Output in OpenSkills-compatible format
+        if (fuzzy) {
+          console.log(`Reading: ${skill.name} (matched: ${skill.id})`);
+        } else {
+          console.log(`Reading: ${skill.name}`);
         }
+
+        const skillDir = `${basePath}/.skilltree/skills/${skill.id}`;
+        console.log(`Base directory: ${skillDir}`);
 
         console.log('');
         console.log(serializeSkillMd(skill));

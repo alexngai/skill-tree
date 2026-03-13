@@ -391,6 +391,20 @@ cli:
   output_format: table
   color: true
   quiet: false
+
+materialization:
+  # Enable automatic materialization to agent-discoverable paths
+  enabled: false
+  # Mode: 'symlink' (default) or 'copy'
+  mode: symlink
+  # Directories to expose skills in (e.g. .claude/skills, .agent/skills)
+  symlink_paths: []
+  # Path to auto-generate AGENTS.md (empty = disabled)
+  agents_md_path: ""
+  # Format for AGENTS.md: xml, markdown, json
+  agents_md_format: xml
+  # Debounce interval in ms for batch updates
+  debounce_ms: 500
 `;
 
     fs.writeFileSync(expandPath(this.configPath), configContent);

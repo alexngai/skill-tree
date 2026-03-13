@@ -406,7 +406,9 @@ export type SkillTreeEventHandler = (event: SkillTreeEvent) => void | Promise<vo
 export interface MaterializationConfig {
   /** Enable automatic materialization on skill changes (default: false) */
   enabled: boolean;
-  /** Additional directories to symlink skill dirs into (e.g. ['.claude/skills', '.agent/skills']) */
+  /** Materialization mode: 'symlink' creates symlinks, 'copy' copies directories (default: 'symlink') */
+  mode?: 'symlink' | 'copy';
+  /** Additional directories to symlink/copy skill dirs into (e.g. ['.claude/skills', '.agent/skills']) */
   symlinkPaths?: string[];
   /** Path to write AGENTS.md (e.g. './AGENTS.md'). If set, auto-regenerates on changes */
   agentsMdPath?: string;

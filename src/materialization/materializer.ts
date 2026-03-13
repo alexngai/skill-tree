@@ -2,14 +2,16 @@
  * Materializer - Keeps agent-discoverable filesystem representations
  * in sync with the skill bank.
  *
- * Creates symlinks from standard discovery paths (.claude/skills/, .agent/skills/)
- * into .skilltree/skills/, and auto-regenerates AGENTS.md on skill changes.
+ * Supports two modes:
+ * - 'symlink': Creates symlinks from discovery paths into .skilltree/skills/
+ * - 'copy': Copies skill directories to discovery paths
+ *
+ * Also auto-regenerates AGENTS.md on skill changes with marker-based sections.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import type { StorageAdapter, MaterializationConfig } from '../types.js';
-import { writeAgentsMd } from '../agents/sync.js';
 import type { AgentsGeneratorConfig } from '../agents/types.js';
 
 const SKILLTREE_MARKER_START = '<!-- SKILLTREE_START -->';
@@ -18,6 +20,8 @@ const SKILLTREE_MARKER_END = '<!-- SKILLTREE_END -->';
 export class Materializer {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingRegen = false;
+  private watcher: fs.FSWatcher | null = null;
+  private watchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private storage: StorageAdapter,
@@ -25,25 +29,33 @@ export class Materializer {
     private config: MaterializationConfig
   ) {}
 
+  private get mode(): 'symlink' | 'copy' {
+    return this.config.mode ?? 'symlink';
+  }
+
+  private get skillsSourceDir(): string {
+    return path.join(this.basePath, '.skilltree', 'skills');
+  }
+
   /**
-   * Initial materialization: create all symlinks + generate AGENTS.md
+   * Initial materialization: create all symlinks/copies + generate AGENTS.md
    */
   async initialize(): Promise<void> {
     if (!this.config.enabled) return;
 
-    // Ensure symlink target directories exist
-    for (const symlinkPath of this.config.symlinkPaths ?? []) {
-      const resolved = this.resolvePath(symlinkPath);
+    // Ensure target directories exist
+    for (const targetPath of this.config.symlinkPaths ?? []) {
+      const resolved = this.resolvePath(targetPath);
       fs.mkdirSync(resolved, { recursive: true });
     }
 
-    // Create symlinks for all existing skills
+    // Materialize all existing skills
     const skills = await this.storage.listSkills();
     for (const skill of skills) {
-      await this.ensureSymlinks(skill.id);
+      await this.ensureMaterialized(skill.id);
     }
 
-    // Clean up stale symlinks
+    // Clean up stale entries
     await this.cleanup();
 
     // Generate AGENTS.md if configured
@@ -58,7 +70,7 @@ export class Materializer {
   async onSkillChanged(skillId: string): Promise<void> {
     if (!this.config.enabled) return;
 
-    await this.ensureSymlinks(skillId);
+    await this.ensureMaterialized(skillId);
     this.scheduleAgentsMdRegen();
   }
 
@@ -68,75 +80,118 @@ export class Materializer {
   async onSkillDeleted(skillId: string): Promise<void> {
     if (!this.config.enabled) return;
 
-    await this.removeSymlinks(skillId);
+    await this.removeMaterialized(skillId);
     this.scheduleAgentsMdRegen();
   }
 
-  /**
-   * Create or verify symlinks for a skill in all configured paths
-   */
-  private async ensureSymlinks(skillId: string): Promise<void> {
-    const sourcePath = path.join(this.basePath, '.skilltree', 'skills', skillId);
+  // ===========================================================================
+  // Symlink / Copy operations
+  // ===========================================================================
 
-    // Source must exist (skill dir in .skilltree)
+  /**
+   * Materialize a skill to all configured paths (symlink or copy)
+   */
+  private async ensureMaterialized(skillId: string): Promise<void> {
+    const sourcePath = path.join(this.skillsSourceDir, skillId);
     if (!fs.existsSync(sourcePath)) return;
 
-    for (const symlinkPath of this.config.symlinkPaths ?? []) {
-      const targetDir = this.resolvePath(symlinkPath);
+    for (const targetBase of this.config.symlinkPaths ?? []) {
+      const targetDir = this.resolvePath(targetBase);
       const targetPath = path.join(targetDir, skillId);
 
-      // Skip if symlink already points to correct source
-      if (fs.existsSync(targetPath)) {
-        try {
-          const existing = fs.readlinkSync(targetPath);
-          if (path.resolve(existing) === path.resolve(sourcePath)) continue;
-          // Wrong target — remove and recreate
-          fs.unlinkSync(targetPath);
-        } catch {
-          // Not a symlink (manual dir?) — skip to avoid clobbering
-          continue;
-        }
+      if (this.mode === 'copy') {
+        this.copyDir(sourcePath, targetPath);
+      } else {
+        this.ensureSymlink(sourcePath, targetPath);
       }
+    }
+  }
 
-      try {
-        fs.symlinkSync(sourcePath, targetPath, 'dir');
-      } catch (err) {
-        // On Windows, try junction fallback
-        if ((err as NodeJS.ErrnoException).code === 'EPERM') {
-          try {
-            fs.symlinkSync(sourcePath, targetPath, 'junction');
-          } catch {
-            // Can't create symlinks — skip silently
+  /**
+   * Remove a materialized skill from all configured paths
+   */
+  private async removeMaterialized(skillId: string): Promise<void> {
+    const sourcePath = path.resolve(path.join(this.skillsSourceDir, skillId));
+
+    for (const targetBase of this.config.symlinkPaths ?? []) {
+      const targetPath = path.join(this.resolvePath(targetBase), skillId);
+      if (!fs.existsSync(targetPath)) continue;
+
+      if (this.mode === 'copy') {
+        // Only remove if it has our marker file
+        const markerPath = path.join(targetPath, '.skilltree-managed');
+        if (fs.existsSync(markerPath)) {
+          fs.rmSync(targetPath, { recursive: true, force: true });
+        }
+      } else {
+        try {
+          const linkTarget = fs.readlinkSync(targetPath);
+          if (path.resolve(linkTarget) === sourcePath) {
+            fs.unlinkSync(targetPath);
           }
+        } catch {
+          // Not a symlink — don't touch
         }
       }
     }
   }
 
   /**
-   * Remove symlinks for a skill from all configured paths
+   * Create or verify a symlink
    */
-  private async removeSymlinks(skillId: string): Promise<void> {
-    const sourcePath = path.resolve(
-      path.join(this.basePath, '.skilltree', 'skills', skillId)
-    );
-
-    for (const symlinkPath of this.config.symlinkPaths ?? []) {
-      const targetPath = path.join(this.resolvePath(symlinkPath), skillId);
-
-      if (!fs.existsSync(targetPath)) continue;
-
+  private ensureSymlink(sourcePath: string, targetPath: string): void {
+    if (fs.existsSync(targetPath)) {
       try {
-        const linkTarget = fs.readlinkSync(targetPath);
-        // Only remove if it's our symlink
-        if (path.resolve(linkTarget) === sourcePath) {
-          fs.unlinkSync(targetPath);
-        }
+        const existing = fs.readlinkSync(targetPath);
+        if (path.resolve(existing) === path.resolve(sourcePath)) return;
+        // Wrong target — remove and recreate
+        fs.unlinkSync(targetPath);
       } catch {
-        // Not a symlink — don't touch
+        // Not a symlink (manual dir?) — skip to avoid clobbering
+        return;
+      }
+    }
+
+    try {
+      fs.symlinkSync(sourcePath, targetPath, 'dir');
+    } catch (err) {
+      // On Windows, try junction fallback
+      if ((err as NodeJS.ErrnoException).code === 'EPERM') {
+        try {
+          fs.symlinkSync(sourcePath, targetPath, 'junction');
+        } catch {
+          // Can't create symlinks — skip silently
+        }
       }
     }
   }
+
+  /**
+   * Copy a skill directory, adding a marker file so we know we manage it
+   */
+  private copyDir(sourcePath: string, targetPath: string): void {
+    // Remove existing copy if managed by us
+    if (fs.existsSync(targetPath)) {
+      const markerPath = path.join(targetPath, '.skilltree-managed');
+      if (fs.existsSync(markerPath)) {
+        fs.rmSync(targetPath, { recursive: true, force: true });
+      } else {
+        // Not our directory — skip
+        return;
+      }
+    }
+
+    fs.cpSync(sourcePath, targetPath, { recursive: true });
+    // Add marker so we know this copy is ours
+    fs.writeFileSync(
+      path.join(targetPath, '.skilltree-managed'),
+      JSON.stringify({ source: sourcePath, copiedAt: new Date().toISOString() })
+    );
+  }
+
+  // ===========================================================================
+  // AGENTS.md generation
+  // ===========================================================================
 
   /**
    * Schedule debounced AGENTS.md regeneration
@@ -206,37 +261,105 @@ export class Materializer {
     fs.writeFileSync(resolvedPath, markedContent + '\n');
   }
 
+  // ===========================================================================
+  // Cleanup
+  // ===========================================================================
+
   /**
-   * Remove stale symlinks that point to non-existent skills
+   * Remove stale entries (symlinks or copies) that point to non-existent skills
    */
   async cleanup(): Promise<void> {
     const skills = await this.storage.listSkills();
     const skillIds = new Set(skills.map((s) => s.id));
 
-    for (const symlinkPath of this.config.symlinkPaths ?? []) {
-      const resolved = this.resolvePath(symlinkPath);
+    for (const targetBase of this.config.symlinkPaths ?? []) {
+      const resolved = this.resolvePath(targetBase);
       if (!fs.existsSync(resolved)) continue;
 
       const entries = fs.readdirSync(resolved);
       for (const entry of entries) {
         const entryPath = path.join(resolved, entry);
-        try {
-          const linkTarget = fs.readlinkSync(entryPath);
-          // Only clean up symlinks that point into our .skilltree
-          if (
-            path.resolve(linkTarget).includes(
-              path.join(this.basePath, '.skilltree', 'skills')
-            ) &&
-            !skillIds.has(entry)
-          ) {
-            fs.unlinkSync(entryPath);
+        if (skillIds.has(entry)) continue;
+
+        if (this.mode === 'copy') {
+          // Only remove copies we manage
+          const markerPath = path.join(entryPath, '.skilltree-managed');
+          if (fs.existsSync(markerPath)) {
+            fs.rmSync(entryPath, { recursive: true, force: true });
           }
-        } catch {
-          // Not a symlink — skip
+        } else {
+          try {
+            const linkTarget = fs.readlinkSync(entryPath);
+            // Only clean up symlinks pointing into our .skilltree
+            if (path.resolve(linkTarget).includes(this.skillsSourceDir)) {
+              fs.unlinkSync(entryPath);
+            }
+          } catch {
+            // Not a symlink — skip
+          }
         }
       }
     }
   }
+
+  // ===========================================================================
+  // File watcher
+  // ===========================================================================
+
+  /**
+   * Start watching .skilltree/skills/ for external changes.
+   * Re-materializes when files are added/changed/removed outside the SkillBank API.
+   */
+  watch(): void {
+    if (this.watcher) return;
+    if (!this.config.enabled) return;
+
+    const watchDir = this.skillsSourceDir;
+    if (!fs.existsSync(watchDir)) return;
+
+    this.watcher = fs.watch(watchDir, { recursive: true }, (_eventType, filename) => {
+      if (!filename) return;
+
+      // Debounce watch events (fs.watch fires many events per change)
+      if (this.watchDebounceTimer) {
+        clearTimeout(this.watchDebounceTimer);
+      }
+      this.watchDebounceTimer = setTimeout(async () => {
+        this.watchDebounceTimer = null;
+        try {
+          // Re-run full materialization (simpler than tracking individual changes)
+          const skills = await this.storage.listSkills();
+          for (const skill of skills) {
+            await this.ensureMaterialized(skill.id);
+          }
+          await this.cleanup();
+          if (this.config.agentsMdPath) {
+            await this.regenerateAgentsMd();
+          }
+        } catch {
+          // Watcher errors are non-fatal
+        }
+      }, this.config.debounceMs ?? 500);
+    });
+  }
+
+  /**
+   * Stop watching for file changes
+   */
+  unwatch(): void {
+    if (this.watcher) {
+      this.watcher.close();
+      this.watcher = null;
+    }
+    if (this.watchDebounceTimer) {
+      clearTimeout(this.watchDebounceTimer);
+      this.watchDebounceTimer = null;
+    }
+  }
+
+  // ===========================================================================
+  // Lifecycle
+  // ===========================================================================
 
   /**
    * Flush any pending debounced operations (useful for testing)
@@ -253,7 +376,7 @@ export class Materializer {
   }
 
   /**
-   * Tear down: cancel pending timers
+   * Tear down: cancel pending timers and stop watcher
    */
   shutdown(): void {
     if (this.debounceTimer) {
@@ -261,6 +384,7 @@ export class Materializer {
       this.debounceTimer = null;
     }
     this.pendingRegen = false;
+    this.unwatch();
   }
 
   /**

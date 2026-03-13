@@ -3,6 +3,8 @@
  */
 
 import { SkillBank } from '../../skill-bank.js';
+import type { MaterializationConfig } from '../../types.js';
+import { loadConfig } from '../../config/index.js';
 import { resolveSkillPath, ensureDir } from './paths.js';
 
 /**
@@ -12,6 +14,24 @@ export interface GlobalOptions {
   path?: string;
   json?: boolean;
   quiet?: boolean;
+}
+
+/**
+ * Build MaterializationConfig from the global config file settings
+ */
+function getMaterializationConfig(): MaterializationConfig | undefined {
+  const config = loadConfig();
+  const mat = config.materialization;
+  if (!mat?.enabled) return undefined;
+
+  return {
+    enabled: true,
+    mode: mat.mode ?? 'symlink',
+    symlinkPaths: mat.symlink_paths?.length ? mat.symlink_paths : undefined,
+    agentsMdPath: mat.agents_md_path || undefined,
+    agentsMdFormat: mat.agents_md_format ?? 'xml',
+    debounceMs: mat.debounce_ms ?? 500,
+  };
 }
 
 /**
@@ -28,6 +48,7 @@ export async function createSkillBankFromOptions(options: GlobalOptions): Promis
       basePath: skillPath,
       openSkillsCompatible: true,
     },
+    materialization: getMaterializationConfig(),
   });
 
   await skillBank.initialize();
