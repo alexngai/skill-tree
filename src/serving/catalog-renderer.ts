@@ -14,6 +14,7 @@
 
 import type { Skill, StorageAdapter } from '../types.js';
 import type { CatalogRendererConfig } from './types.js';
+import { escapeXml, getSkillSummary } from './xml-utils.js';
 
 /**
  * Taxonomy tree node shape (compatible with SQLiteStorageAdapter.getTaxonomyTree)
@@ -43,10 +44,18 @@ function hasCatalogSupport(storage: StorageAdapter): storage is CatalogStorage {
   return typeof s.getTaxonomyTree === 'function' && typeof s.getSkillsInTaxonomyNode === 'function';
 }
 
+const UNTAGGED_CATEGORY = 'other';
+
+const CATALOG_USAGE_LINES = [
+  '  Use skill_browse to explore categories.',
+  '  Use skill_search to find by keyword.',
+  '  Use skill_expand to load a skill into your context.',
+];
+
 /**
  * Default configuration
  */
-const DEFAULT_CONFIG: CatalogRendererConfig = {
+const DEFAULT_CONFIG: Omit<CatalogRendererConfig, 'format'> & { format: string } = {
   maxCategoriesPerLevel: 12,
   maxSkillsAtLeaf: 8,
   maxSummaryLength: 80,
@@ -58,6 +67,8 @@ const DEFAULT_CONFIG: CatalogRendererConfig = {
  */
 export class CatalogRenderer {
   private config: CatalogRendererConfig;
+  private overviewCache: { value: string; timestamp: number } | null = null;
+  private static readonly CACHE_TTL_MS = 60_000;
 
   constructor(
     private storage: StorageAdapter,
@@ -70,17 +81,28 @@ export class CatalogRenderer {
    * Render level-0 catalog overview for system prompt injection.
    * Shows top-level categories with counts. ~200 tokens.
    * Returns empty string if no skills exist.
+   * Results are cached for 60 seconds to avoid repeated storage queries.
    */
   async renderOverview(): Promise<string> {
+    // Return cached overview if fresh
+    if (this.overviewCache && (Date.now() - this.overviewCache.timestamp) < CatalogRenderer.CACHE_TTL_MS) {
+      return this.overviewCache.value;
+    }
+
+    let result: string;
+
     if (hasCatalogSupport(this.storage)) {
       const tree = await this.storage.getTaxonomyTree();
       if (tree.length > 0) {
-        return this.renderOverviewFromTree(tree);
+        result = this.renderOverviewFromNodes(tree);
+        this.overviewCache = { value: result, timestamp: Date.now() };
+        return result;
       }
     }
 
-    // Fallback: group by primary tag
-    return this.renderOverviewFromTags();
+    result = await this.renderOverviewFromTags();
+    this.overviewCache = { value: result, timestamp: Date.now() };
+    return result;
   }
 
   /**
@@ -89,65 +111,79 @@ export class CatalogRenderer {
    */
   async renderCategory(path: string[]): Promise<string> {
     if (hasCatalogSupport(this.storage)) {
-      return this.renderCategoryFromTaxonomy(path);
+      return this.renderCategoryFromTaxonomy(this.storage, path);
     }
 
-    // Fallback: tag-based browsing
     return this.renderCategoryFromTags(path);
+  }
+
+  /**
+   * Invalidate the overview cache (e.g., after skill changes).
+   */
+  invalidateCache(): void {
+    this.overviewCache = null;
+  }
+
+  // ===========================================================================
+  // OVERVIEW RENDERING (shared structure)
+  // ===========================================================================
+
+  /**
+   * Render the overview XML shell with a list of categories.
+   * Used by both taxonomy-based and tag-based paths.
+   */
+  private renderOverviewXml(totalSkills: number, categories: Array<{ name: string; count: number }>): string {
+    const lines: string[] = [];
+    lines.push(`<skill_catalog total="${totalSkills}">`);
+    lines.push('  <usage>');
+    lines.push(...CATALOG_USAGE_LINES);
+    lines.push('  </usage>');
+    lines.push('  <categories>');
+
+    for (const cat of categories) {
+      lines.push(`    <category path="${escapeXml(cat.name)}" count="${cat.count}" />`);
+    }
+
+    lines.push('  </categories>');
+    lines.push('</skill_catalog>');
+    return lines.join('\n');
   }
 
   // ===========================================================================
   // TAXONOMY-BASED RENDERING
   // ===========================================================================
 
-  private renderOverviewFromTree(roots: TaxonomyTreeNode[]): string {
-    const totalSkills = this.countTreeSkills(roots);
-    const categories = roots
-      .sort((a, b) => this.countNodeSkills(b) - this.countNodeSkills(a))
-      .slice(0, this.config.maxCategoriesPerLevel);
+  private renderOverviewFromNodes(roots: TaxonomyTreeNode[]): string {
+    const counted = this.withCounts(roots);
+    const totalSkills = counted.reduce((sum, c) => sum + c.count, 0);
+    const categories = counted
+      .sort((a, b) => b.count - a.count)
+      .slice(0, this.config.maxCategoriesPerLevel)
+      .map(c => ({ name: c.node.name, count: c.count }));
 
-    const lines: string[] = [];
-    lines.push(`<skill_catalog total="${totalSkills}">`);
-    lines.push('  <usage>');
-    lines.push('  Use skill_browse to explore categories.');
-    lines.push('  Use skill_search to find by keyword.');
-    lines.push('  Use skill_expand to load a skill into your context.');
-    lines.push('  </usage>');
-    lines.push('  <categories>');
-
-    for (const node of categories) {
-      const count = this.countNodeSkills(node);
-      lines.push(`    <category path="${this.escapeXml(node.name)}" count="${count}" />`);
-    }
-
-    lines.push('  </categories>');
-    lines.push('</skill_catalog>');
-
-    return lines.join('\n');
+    return this.renderOverviewXml(totalSkills, categories);
   }
 
-  private async renderCategoryFromTaxonomy(path: string[]): Promise<string> {
-    const storage = this.storage as CatalogStorage;
+  private async renderCategoryFromTaxonomy(storage: CatalogStorage, path: string[]): Promise<string> {
     const tree = await storage.getTaxonomyTree(path);
     const pathStr = path.join('/');
 
     // If tree has nodes with children, render as subcategories
     if (tree.length > 0 && tree.some(n => n.children.length > 0)) {
-      // We got a subtree rooted at path — show immediate children
       const root = tree[0];
-      const children = root.children
-        .sort((a, b) => this.countNodeSkills(b) - this.countNodeSkills(a))
+      const rootCount = this.countNodeSkills(root);
+      const counted = this.withCounts(root.children);
+      const children = counted
+        .sort((a, b) => b.count - a.count)
         .slice(0, this.config.maxCategoriesPerLevel);
 
-      const totalCount = this.countNodeSkills(root);
       const lines: string[] = [];
-      lines.push(`<catalog_browse path="${this.escapeXml(pathStr)}" count="${totalCount}">`);
+      lines.push(`<catalog_browse path="${escapeXml(pathStr)}" count="${rootCount}">`);
       lines.push('  <subcategories>');
 
-      for (const child of children) {
+      for (const { node: child, count } of children) {
         const childPath = [...path, child.name].join('/');
-        const count = this.countNodeSkills(child);
-        lines.push(`    <category path="${this.escapeXml(childPath)}" count="${count}" />`);
+        lines.push(`    <category path="${escapeXml(childPath)}" count="${count}" />`);
       }
 
       lines.push('  </subcategories>');
@@ -163,7 +199,7 @@ export class CatalogRenderer {
     }
 
     // No results
-    return `<catalog_browse path="${this.escapeXml(pathStr)}" count="0" />`;
+    return `<catalog_browse path="${escapeXml(pathStr)}" count="0" />`;
   }
 
   // ===========================================================================
@@ -175,27 +211,12 @@ export class CatalogRenderer {
     if (skills.length === 0) return '';
 
     const tagCounts = this.groupByPrimaryTag(skills);
-    const sorted = Array.from(tagCounts.entries())
+    const categories = Array.from(tagCounts.entries())
       .sort((a, b) => b[1] - a[1])
-      .slice(0, this.config.maxCategoriesPerLevel);
+      .slice(0, this.config.maxCategoriesPerLevel)
+      .map(([name, count]) => ({ name, count }));
 
-    const lines: string[] = [];
-    lines.push(`<skill_catalog total="${skills.length}">`);
-    lines.push('  <usage>');
-    lines.push('  Use skill_browse to explore categories.');
-    lines.push('  Use skill_search to find by keyword.');
-    lines.push('  Use skill_expand to load a skill into your context.');
-    lines.push('  </usage>');
-    lines.push('  <categories>');
-
-    for (const [tag, count] of sorted) {
-      lines.push(`    <category path="${this.escapeXml(tag)}" count="${count}" />`);
-    }
-
-    lines.push('  </categories>');
-    lines.push('</skill_catalog>');
-
-    return lines.join('\n');
+    return this.renderOverviewXml(skills.length, categories);
   }
 
   private async renderCategoryFromTags(path: string[]): Promise<string> {
@@ -204,10 +225,8 @@ export class CatalogRenderer {
     }
 
     const tag = path[0];
-    const skills = await this.storage.listSkills({ status: ['active'] });
-    const matching = skills.filter(s =>
-      s.tags.some(t => t.toLowerCase() === tag.toLowerCase())
-    );
+    // Use storage-level tag filtering instead of loading all skills
+    const matching = await this.storage.listSkills({ status: ['active'], tags: [tag] });
 
     const pathStr = path.join('/');
     return this.renderLeafSkills(matching, pathStr, matching.length);
@@ -222,14 +241,14 @@ export class CatalogRenderer {
     const remaining = totalCount - displayed.length;
 
     const lines: string[] = [];
-    lines.push(`<catalog_browse path="${this.escapeXml(pathStr)}" count="${totalCount}">`);
+    lines.push(`<catalog_browse path="${escapeXml(pathStr)}" count="${totalCount}">`);
     lines.push('  <skills>');
 
     for (const skill of displayed) {
-      const tags = skill.tags.length > 0 ? ` tags="${this.escapeXml(skill.tags.join(', '))}"` : '';
-      const desc = this.truncate(skill.description, this.config.maxSummaryLength);
-      lines.push(`    <skill id="${this.escapeXml(skill.id)}"${tags}>`);
-      lines.push(`      ${this.escapeXml(desc)}`);
+      const tags = skill.tags.length > 0 ? ` tags="${escapeXml(skill.tags.join(', '))}"` : '';
+      const desc = getSkillSummary(skill, this.config.maxSummaryLength);
+      lines.push(`    <skill id="${escapeXml(skill.id)}"${tags}>`);
+      lines.push(`      ${escapeXml(desc)}`);
       lines.push('    </skill>');
     }
 
@@ -237,7 +256,7 @@ export class CatalogRenderer {
 
     if (remaining > 0) {
       lines.push(`  <more remaining="${remaining}">`);
-      lines.push('    Use skill_search for more, or skill_expand &lt;id&gt; to load.');
+      lines.push('    Use skill_search for more, or skill_expand {id} to load.');
       lines.push('  </more>');
     }
 
@@ -252,14 +271,17 @@ export class CatalogRenderer {
   private groupByPrimaryTag(skills: Skill[]): Map<string, number> {
     const tagCounts = new Map<string, number>();
     for (const skill of skills) {
-      const tag = skill.tags[0] || 'other';
+      const tag = skill.tags[0] || UNTAGGED_CATEGORY;
       tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
     }
     return tagCounts;
   }
 
-  private countTreeSkills(nodes: TaxonomyTreeNode[]): number {
-    return nodes.reduce((sum, n) => sum + this.countNodeSkills(n), 0);
+  /**
+   * Pre-compute counts for a list of nodes, avoiding redundant recursive walks.
+   */
+  private withCounts(nodes: TaxonomyTreeNode[]): Array<{ node: TaxonomyTreeNode; count: number }> {
+    return nodes.map(node => ({ node, count: this.countNodeSkills(node) }));
   }
 
   private countNodeSkills(node: TaxonomyTreeNode): number {
@@ -268,19 +290,5 @@ export class CatalogRenderer {
       count += this.countNodeSkills(child);
     }
     return count;
-  }
-
-  private truncate(text: string, maxLen: number): string {
-    if (text.length <= maxLen) return text;
-    return text.substring(0, maxLen - 3) + '...';
-  }
-
-  private escapeXml(text: string): string {
-    return text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
   }
 }

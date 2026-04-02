@@ -39,6 +39,7 @@ export { ProjectDetector } from './project-detector.js';
 export { SkillGraphServer } from './graph-server.js';
 export { CatalogRenderer } from './catalog-renderer.js';
 export type { TaxonomyTreeNode } from './catalog-renderer.js';
+export { escapeXml, getSkillSummary } from './xml-utils.js';
 
 // Built-in profiles
 export {

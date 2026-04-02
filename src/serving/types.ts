@@ -199,8 +199,6 @@ export interface CatalogRendererConfig {
   maxSkillsAtLeaf: number;
   /** Max summary length for leaf-level skill descriptions (default: 80) */
   maxSummaryLength: number;
-  /** Output format (default: 'xml') */
-  format: 'xml' | 'markdown';
 }
 
 /**

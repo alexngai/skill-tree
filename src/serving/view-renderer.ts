@@ -11,6 +11,7 @@
 
 import type { Skill } from '../types.js';
 import type { LoadoutState, SkillSummary } from './types.js';
+import { escapeXml, getSkillSummary } from './xml-utils.js';
 
 /**
  * Configuration for ViewRenderer
@@ -83,7 +84,7 @@ export class ViewRenderer {
               const relatedSkill = state.available.get(rel.targetSkillId);
               const desc = relatedSkill
                 ? this.getSummary(relatedSkill)
-                : rel.reasoning || rel.targetSkillId;
+                : rel.targetSkillId;
               lines.push(`    <see_also id="${this.escapeXml(rel.targetSkillId)}" type="${rel.type}">${this.escapeXml(desc)}</see_also>`);
             }
             lines.push('  </related>');
@@ -238,34 +239,19 @@ export class ViewRenderer {
   // ===========================================================================
 
   /**
-   * Get summary for a skill (short description)
+   * Get summary for a skill (short description).
+   * Delegates to shared getSkillSummary utility.
    */
   private getSummary(skill: Skill): string {
-    // Use explicit summary if available
-    if (skill.serving?.summary) {
-      return skill.serving.summary;
-    }
-
-    // Fall back to first sentence of description
-    const firstSentence = skill.description.split(/[.!?]/)[0];
-    if (firstSentence.length <= this.config.maxSummaryLength) {
-      return firstSentence;
-    }
-
-    // Truncate if still too long
-    return skill.description.substring(0, this.config.maxSummaryLength - 3) + '...';
+    return getSkillSummary(skill, this.config.maxSummaryLength);
   }
 
   /**
-   * Escape special XML characters
+   * Escape special XML characters.
+   * Delegates to shared escapeXml utility.
    */
   private escapeXml(str: string): string {
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
+    return escapeXml(str);
   }
 
   /**

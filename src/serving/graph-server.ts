@@ -463,7 +463,9 @@ export class SkillGraphServer {
 
     if (!path || path.length === 0) {
       const result = await this.catalogRenderer.renderOverview();
-      this.emit({ type: 'catalog:browsed', path: [] });
+      if (result) {
+        this.emit({ type: 'catalog:browsed', path: [] });
+      }
       return result;
     }
 
