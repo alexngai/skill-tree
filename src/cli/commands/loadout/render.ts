@@ -26,7 +26,7 @@ export const renderSubcommand = new Command('render')
         return;
       }
 
-      const output = server.renderSystemPrompt();
+      const output = await server.renderSystemPrompt();
       console.log(output);
     } catch (error) {
       printError((error as Error).message);

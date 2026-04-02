@@ -125,7 +125,7 @@ async function main() {
   await server.setLoadoutForTask('Fix TypeScript import error in ESM project');
   const view = server.agentListLoadout();
   console.log(`   Loadout skills: ${view.available.length}`);
-  console.log(`   System prompt length: ${server.renderSystemPrompt().length} chars\n`);
+  console.log(`   System prompt length: ${(await server.renderSystemPrompt()).length} chars\n`);
 
   // ==========================================================================
   // 7. Event handling
