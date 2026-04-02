@@ -18,7 +18,9 @@ import type {
   ServingEvent,
   ServingEventHandler,
   EvictionStrategy,
+  CatalogRendererConfig,
 } from './types.js';
+import { CatalogRenderer } from './catalog-renderer.js';
 import { LoadoutCompiler } from './loadout-compiler.js';
 import { ProjectDetector } from './project-detector.js';
 import { ViewRenderer, type ViewRendererConfig } from './view-renderer.js';
@@ -27,7 +29,7 @@ import { builtInProfiles } from './profiles/index.js';
 /**
  * Default configuration for SkillGraphServer
  */
-const DEFAULT_CONFIG: Required<Omit<GraphServerConfig, 'initialLoadout' | 'profiles' | 'defaultProfile'>> & {
+const DEFAULT_CONFIG: Required<Omit<GraphServerConfig, 'initialLoadout' | 'profiles' | 'defaultProfile' | 'catalogConfig'>> & {
   profiles: Record<string, LoadoutCriteria>;
 } = {
   agentCanModify: true,
@@ -41,6 +43,7 @@ const DEFAULT_CONFIG: Required<Omit<GraphServerConfig, 'initialLoadout' | 'profi
   persistState: false,
   outputFormat: 'xml',
   includeTokenEstimates: false,
+  enableCatalog: true,
   profiles: {},
 };
 
@@ -54,13 +57,15 @@ const DEFAULT_CONFIG: Required<Omit<GraphServerConfig, 'initialLoadout' | 'profi
  * - Event emission for state changes
  */
 export class SkillGraphServer {
-  private config: Required<Omit<GraphServerConfig, 'initialLoadout' | 'defaultProfile'>> & {
+  private config: Required<Omit<GraphServerConfig, 'initialLoadout' | 'defaultProfile' | 'catalogConfig'>> & {
     profiles: Record<string, LoadoutCriteria>;
     defaultProfile?: string;
+    catalogConfig?: Partial<CatalogRendererConfig>;
   };
   private compiler: LoadoutCompiler;
   private projectDetector: ProjectDetector;
   private viewRenderer: ViewRenderer;
+  private catalogRenderer: CatalogRenderer | null = null;
   private state: LoadoutState;
   private handlers: Set<ServingEventHandler> = new Set();
   private lruOrder: string[] = []; // Track LRU for eviction
@@ -81,6 +86,11 @@ export class SkillGraphServer {
     this.viewRenderer = new ViewRenderer({
       includeTokenEstimates: this.config.includeTokenEstimates,
     });
+
+    // Initialize catalog renderer if enabled
+    if (this.config.enableCatalog !== false) {
+      this.catalogRenderer = new CatalogRenderer(storage, config?.catalogConfig);
+    }
 
     // Initialize empty state
     this.state = {
@@ -441,18 +451,82 @@ export class SkillGraphServer {
     };
   }
 
+  /**
+   * Agent browses the skill catalog at a given path.
+   * Returns rendered category view (subcategories or skill summaries at leaf).
+   * Pass no path for the top-level overview.
+   */
+  async agentBrowseCatalog(path?: string[]): Promise<string> {
+    if (!this.catalogRenderer) {
+      return '<error>Catalog browsing is not enabled</error>';
+    }
+
+    if (!path || path.length === 0) {
+      const result = await this.catalogRenderer.renderOverview();
+      this.emit({ type: 'catalog:browsed', path: [] });
+      return result;
+    }
+
+    const result = await this.catalogRenderer.renderCategory(path);
+    this.emit({ type: 'catalog:browsed', path });
+    return result;
+  }
+
+  /**
+   * Agent adds a skill discovered via browsing directly to loadout and expands it.
+   * Bridges browse → loadout: found it in catalog, now load it.
+   */
+  async agentAddFromCatalog(skillId: string): Promise<{ added: boolean; pending: boolean; expanded: boolean }> {
+    if (!this.config.agentCanModify) {
+      return { added: false, pending: false, expanded: false };
+    }
+
+    // Already in loadout — just expand it
+    if (this.state.available.has(skillId)) {
+      const expanded = this.expandSkill(skillId);
+      return { added: false, pending: false, expanded };
+    }
+
+    // Request the skill via existing approval flow
+    const result = await this.agentRequestSkills([skillId]);
+
+    if (result.added.length > 0) {
+      const expanded = this.expandSkill(skillId);
+      this.emit({ type: 'catalog:added', skillId });
+      return { added: true, pending: false, expanded };
+    }
+
+    if (result.pending.length > 0) {
+      return { added: false, pending: true, expanded: false };
+    }
+
+    return { added: false, pending: false, expanded: false };
+  }
+
   // ===========================================================================
   // RENDERING
   // ===========================================================================
 
   /**
-   * Render current state as system prompt content
+   * Render current state as system prompt content.
+   * Includes catalog overview when catalog is enabled.
    */
-  renderSystemPrompt(): string {
+  async renderSystemPrompt(): Promise<string> {
+    let prompt: string;
     if (this.config.outputFormat === 'markdown') {
-      return this.viewRenderer.renderMarkdown(this.state);
+      prompt = this.viewRenderer.renderMarkdown(this.state);
+    } else {
+      prompt = this.viewRenderer.renderXml(this.state);
     }
-    return this.viewRenderer.renderXml(this.state);
+
+    if (this.catalogRenderer) {
+      const overview = await this.catalogRenderer.renderOverview();
+      if (overview) {
+        prompt += '\n' + overview;
+      }
+    }
+
+    return prompt;
   }
 
   /**

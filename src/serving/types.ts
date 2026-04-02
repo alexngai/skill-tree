@@ -190,6 +190,20 @@ export interface LoadoutCompilerConfig {
 }
 
 /**
+ * Configuration for CatalogRenderer (browsable skill catalog)
+ */
+export interface CatalogRendererConfig {
+  /** Max categories to show at each level (default: 12) */
+  maxCategoriesPerLevel: number;
+  /** Max skills to list at leaf nodes (default: 8) */
+  maxSkillsAtLeaf: number;
+  /** Max summary length for leaf-level skill descriptions (default: 80) */
+  maxSummaryLength: number;
+  /** Output format (default: 'xml') */
+  format: 'xml' | 'markdown';
+}
+
+/**
  * Eviction strategy when maxExpanded is reached
  */
 export type EvictionStrategy = 'lru' | 'priority' | 'manual';
@@ -237,6 +251,12 @@ export interface GraphServerConfig {
   outputFormat?: 'xml' | 'markdown';
   /** Include token estimates in output (default: false) */
   includeTokenEstimates?: boolean;
+
+  // === Catalog ===
+  /** Enable catalog browsing for large libraries (default: true) */
+  enableCatalog?: boolean;
+  /** Catalog renderer config overrides */
+  catalogConfig?: Partial<CatalogRendererConfig>;
 }
 
 // =============================================================================
@@ -252,7 +272,9 @@ export type ServingEvent =
   | { type: 'skill:collapsed'; skillId: string }
   | { type: 'pending:added'; skillIds: string[] }
   | { type: 'pending:approved'; skillIds: string[] }
-  | { type: 'pending:denied'; skillIds: string[] };
+  | { type: 'pending:denied'; skillIds: string[] }
+  | { type: 'catalog:browsed'; path: string[] }
+  | { type: 'catalog:added'; skillId: string };
 
 /**
  * Handler for serving events

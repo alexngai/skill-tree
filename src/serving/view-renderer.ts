@@ -69,6 +69,27 @@ export class ViewRenderer {
         lines.push('  <content>');
         lines.push(skill.instructions.split('\n').map(line => '    ' + line).join('\n'));
         lines.push('  </content>');
+
+        // Relationship hints for expanded skills
+        if (skill.relationships && skill.relationships.length > 0) {
+          const hints = skill.relationships
+            .filter(r => r.confidence >= 0.5)
+            .sort((a, b) => b.confidence - a.confidence)
+            .slice(0, 5);
+
+          if (hints.length > 0) {
+            lines.push('  <related>');
+            for (const rel of hints) {
+              const relatedSkill = state.available.get(rel.targetSkillId);
+              const desc = relatedSkill
+                ? this.getSummary(relatedSkill)
+                : rel.reasoning || rel.targetSkillId;
+              lines.push(`    <see_also id="${this.escapeXml(rel.targetSkillId)}" type="${rel.type}">${this.escapeXml(desc)}</see_also>`);
+            }
+            lines.push('  </related>');
+          }
+        }
+
         lines.push('</skill>');
       } else {
         const summary = this.getSummary(skill);

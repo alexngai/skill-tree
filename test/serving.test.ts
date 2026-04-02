@@ -1384,7 +1384,7 @@ async function runTests() {
     const server = new SkillGraphServer(storage);
     await server.addSkills(['skill-1']);
 
-    const output = server.renderSystemPrompt();
+    const output = await server.renderSystemPrompt();
 
     if (!output.includes('<skills_system>')) {
       throw new Error('Should render XML format');
@@ -1402,7 +1402,7 @@ async function runTests() {
     const server = new SkillGraphServer(storage, { outputFormat: 'markdown' });
     await server.addSkills(['skill-1']);
 
-    const output = server.renderSystemPrompt();
+    const output = await server.renderSystemPrompt();
 
     if (!output.includes('# Current Skill Loadout')) {
       throw new Error('Should render markdown format');
@@ -1668,7 +1668,7 @@ async function runTests() {
     const server = new SkillGraphServer(storage);
 
     // Render empty loadout
-    const xml = server.renderSystemPrompt();
+    const xml = await server.renderSystemPrompt();
     if (!xml.includes('<skills_system>')) throw new Error('Should render valid XML');
   });
 
@@ -1779,7 +1779,7 @@ async function runTests() {
     const server = new SkillGraphServer(storage);
     await server.addSkills(['skill-1']);
 
-    const xml = server.renderSystemPrompt();
+    const xml = await server.renderSystemPrompt();
 
     // Should escape special characters
     if (xml.includes('<Skill>') && !xml.includes('&lt;Skill&gt;')) {

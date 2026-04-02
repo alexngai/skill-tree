@@ -21,6 +21,7 @@ export type {
   LoadoutView,
   ProjectContext,
   LoadoutCompilerConfig,
+  CatalogRendererConfig,
   EvictionStrategy,
   GraphServerConfig,
   ServingEvent,
@@ -36,6 +37,8 @@ export { LoadoutCompiler } from './loadout-compiler.js';
 export { ViewRenderer, type ViewRendererConfig } from './view-renderer.js';
 export { ProjectDetector } from './project-detector.js';
 export { SkillGraphServer } from './graph-server.js';
+export { CatalogRenderer } from './catalog-renderer.js';
+export type { TaxonomyTreeNode } from './catalog-renderer.js';
 
 // Built-in profiles
 export {
