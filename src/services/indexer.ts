@@ -993,6 +993,8 @@ export class IndexerService {
       force?: boolean;
       autoClassify?: boolean;
       detectRelationships?: boolean;
+      /** Import all scraped skills into SkillBank regardless of classification status */
+      importAll?: boolean;
     },
   ): Promise<{
     scraped: ScrapeResult;
@@ -1029,7 +1031,7 @@ export class IndexerService {
       const skills =
         (await (this.db.getAllSkills?.() || this.db.listSkills?.())) || [];
       for (const skill of skills) {
-        if (skill.status !== "indexed" && !options?.force) continue;
+        if (skill.status !== "indexed" && !options?.force && !options?.importAll) continue;
 
         try {
           const converted = convertIndexerSkill(skill as IndexerSkill);
