@@ -15,6 +15,7 @@ import { useSubcommand } from './use.js';
 import { getSubcommand } from './get.js';
 import { renderSubcommand } from './render.js';
 import { clearSubcommand } from './clear.js';
+import { browseSubcommand } from './browse.js';
 
 export const loadoutCommand = new Command('loadout')
   .description('Manage skill loadouts for agent sessions')
@@ -29,4 +30,5 @@ export const loadoutCommand = new Command('loadout')
   .addCommand(useSubcommand)
   .addCommand(getSubcommand)
   .addCommand(renderSubcommand)
-  .addCommand(clearSubcommand);
+  .addCommand(clearSubcommand)
+  .addCommand(browseSubcommand);

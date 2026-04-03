@@ -19,11 +19,7 @@ function makeSkill(overrides: Partial<Skill> & { id: string; name: string }): Sk
   return {
     version: '1.0.0',
     description: '',
-    problem: '',
-    triggerConditions: [],
-    solution: '',
-    verification: '',
-    examples: [],
+    instructions: '',
     author: 'example',
     tags: [],
     createdAt: new Date(),
@@ -56,9 +52,7 @@ async function main() {
     id: 'typescript-esm-import-fix',
     name: 'TypeScript ESM Import Fix',
     description: 'Fix TypeScript ES module import errors by adding .js extension',
-    problem: 'TypeScript with ES modules requires explicit .js extensions in imports',
-    solution: 'Add .js extension to all relative imports, even for .ts files.',
-    verification: 'Run tsc --noEmit to verify no import errors',
+    instructions: 'TypeScript with ES modules requires explicit .js extensions in imports.\n\nAdd .js extension to all relative imports, even for .ts files.\n\nRun tsc --noEmit to verify no import errors.',
     tags: ['typescript', 'esm', 'imports'],
   }));
 
@@ -66,8 +60,7 @@ async function main() {
     id: 'git-rebase-conflict',
     name: 'Git Rebase Conflict Resolution',
     description: 'Resolve conflicts during git rebase',
-    problem: 'Merge conflicts during rebase',
-    solution: 'Fix conflicts file by file, then git add and git rebase --continue.',
+    instructions: 'Merge conflicts during rebase.\n\nFix conflicts file by file, then git add and git rebase --continue.',
     tags: ['git', 'rebase'],
   }));
 
@@ -92,7 +85,7 @@ async function main() {
   const updatedSkill = await skillBank.createVersion(
     'typescript-esm-import-fix',
     {
-      solution: 'Add .js extension to relative imports.\n\nAlternatively, configure tsconfig.json with "moduleResolution": "bundler".',
+      instructions: 'TypeScript with ES modules requires explicit .js extensions in imports.\n\nAdd .js extension to relative imports.\n\nAlternatively, configure tsconfig.json with "moduleResolution": "bundler".',
     },
     {
       bumpType: 'minor',
@@ -132,7 +125,7 @@ async function main() {
   await server.setLoadoutForTask('Fix TypeScript import error in ESM project');
   const view = server.agentListLoadout();
   console.log(`   Loadout skills: ${view.available.length}`);
-  console.log(`   System prompt length: ${server.renderSystemPrompt().length} chars\n`);
+  console.log(`   System prompt length: ${(await server.renderSystemPrompt()).length} chars\n`);
 
   // ==========================================================================
   // 7. Event handling

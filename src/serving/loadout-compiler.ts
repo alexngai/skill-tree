@@ -333,11 +333,7 @@ export class LoadoutCompiler {
     const text = [
       skill.name,
       skill.description,
-      skill.problem,
-      skill.solution,
-      skill.verification,
-      skill.notes ?? '',
-      ...skill.examples.map((e) => `${e.scenario} ${e.before} ${e.after}`),
+      skill.instructions,
     ].join(' ');
 
     // Rough estimate: 1 token ≈ 4 characters

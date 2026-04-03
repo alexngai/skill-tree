@@ -49,13 +49,7 @@ function createTestSkill(id: string, version: string = '1.0.0'): Skill {
     name: `Test Skill ${id}`,
     version,
     description: 'A test skill for unit testing',
-    problem: 'Test problem description',
-    triggerConditions: [
-      { type: 'keyword', value: 'test' },
-    ],
-    solution: 'Test solution steps',
-    verification: 'Test verification',
-    examples: [],
+    instructions: 'Test problem description\n\nTest solution steps\n\nTest verification',
     author: 'test-author',
     tags: ['test'],
     createdAt: new Date('2025-01-01T00:00:00Z'),
@@ -562,12 +556,7 @@ async function runTests() {
         version TEXT NOT NULL,
         name TEXT NOT NULL,
         description TEXT NOT NULL,
-        problem TEXT NOT NULL,
-        trigger_conditions TEXT NOT NULL,
-        solution TEXT NOT NULL,
-        verification TEXT NOT NULL,
-        examples TEXT NOT NULL,
-        notes TEXT,
+        instructions TEXT NOT NULL DEFAULT '',
         author TEXT NOT NULL,
         tags TEXT NOT NULL,
         created_at TEXT NOT NULL,
@@ -582,18 +571,13 @@ async function runTests() {
 
     // Insert a v1 skill
     db.prepare(`
-      INSERT INTO skills VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO skills VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       'v1-skill',
       '1.0.0',
       'V1 Skill',
       'Description',
-      'Problem',
-      '[]',
-      'Solution',
-      'Verification',
-      '[]',
-      null,
+      'Problem\n\nSolution\n\nVerification',
       'author',
       '[]',
       '2025-01-01T00:00:00Z',

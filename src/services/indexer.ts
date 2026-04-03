@@ -620,7 +620,7 @@ export class IndexerService {
     const relationships: SkillRelationship[] = [];
     const skillId = skill.id || skill.slug;
     const skillContent =
-      `${skill.name} ${skill.description} ${skill.problem || ""} ${skill.solution || ""} ${skill.content || ""}`.toLowerCase();
+      `${skill.name} ${skill.description} ${skill.instructions || ""} ${skill.content || ""}`.toLowerCase();
 
     for (const other of allSkills) {
       const otherId = other.id || other.slug;

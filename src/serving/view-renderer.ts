@@ -11,6 +11,7 @@
 
 import type { Skill } from '../types.js';
 import type { LoadoutState, SkillSummary } from './types.js';
+import { escapeXml, getSkillSummary } from './xml-utils.js';
 
 /**
  * Configuration for ViewRenderer
@@ -20,8 +21,6 @@ export interface ViewRendererConfig {
   includeTokenEstimates?: boolean;
   /** Maximum summary length (characters) */
   maxSummaryLength?: number;
-  /** Include examples in expanded content */
-  includeExamples?: boolean;
 }
 
 /**
@@ -30,7 +29,6 @@ export interface ViewRendererConfig {
 const DEFAULT_CONFIG: Required<ViewRendererConfig> = {
   includeTokenEstimates: false,
   maxSummaryLength: 150,
-  includeExamples: true,
 };
 
 /**
@@ -70,8 +68,29 @@ export class ViewRenderer {
           lines.push(`  <tokens>${tokens}</tokens>`);
         }
         lines.push('  <content>');
-        lines.push(this.renderSkillContent(skill));
+        lines.push(skill.instructions.split('\n').map(line => '    ' + line).join('\n'));
         lines.push('  </content>');
+
+        // Relationship hints for expanded skills
+        if (skill.relationships && skill.relationships.length > 0) {
+          const hints = skill.relationships
+            .filter(r => r.confidence >= 0.5)
+            .sort((a, b) => b.confidence - a.confidence)
+            .slice(0, 5);
+
+          if (hints.length > 0) {
+            lines.push('  <related>');
+            for (const rel of hints) {
+              const relatedSkill = state.available.get(rel.targetSkillId);
+              const desc = relatedSkill
+                ? this.getSummary(relatedSkill)
+                : rel.targetSkillId;
+              lines.push(`    <see_also id="${this.escapeXml(rel.targetSkillId)}" type="${rel.type}">${this.escapeXml(desc)}</see_also>`);
+            }
+            lines.push('  </related>');
+          }
+        }
+
         lines.push('</skill>');
       } else {
         const summary = this.getSummary(skill);
@@ -141,12 +160,7 @@ export class ViewRenderer {
       for (const [, skill] of expandedSkills) {
         lines.push(`### ${skill.name}`);
         lines.push('');
-        lines.push(`**Problem:** ${skill.problem}`);
-        lines.push('');
-        lines.push(`**Solution:**`);
-        lines.push(skill.solution);
-        lines.push('');
-        lines.push(`**Verification:** ${skill.verification}`);
+        lines.push(skill.instructions);
         lines.push('');
         lines.push('---');
         lines.push('');
@@ -173,49 +187,8 @@ export class ViewRenderer {
     lines.push('');
 
     // Content
-    lines.push(`# ${skill.name}`);
+    lines.push(skill.instructions);
     lines.push('');
-    lines.push('## Problem');
-    lines.push('');
-    lines.push(skill.problem);
-    lines.push('');
-    lines.push('## Solution');
-    lines.push('');
-    lines.push(skill.solution);
-    lines.push('');
-    lines.push('## Verification');
-    lines.push('');
-    lines.push(skill.verification);
-    lines.push('');
-
-    // Examples
-    if (this.config.includeExamples && skill.examples.length > 0) {
-      lines.push('## Examples');
-      lines.push('');
-
-      for (const example of skill.examples) {
-        lines.push(`### ${example.scenario}`);
-        lines.push('');
-        lines.push('**Before:**');
-        lines.push('```');
-        lines.push(example.before);
-        lines.push('```');
-        lines.push('');
-        lines.push('**After:**');
-        lines.push('```');
-        lines.push(example.after);
-        lines.push('```');
-        lines.push('');
-      }
-    }
-
-    // Notes
-    if (skill.notes) {
-      lines.push('## Notes');
-      lines.push('');
-      lines.push(skill.notes);
-      lines.push('');
-    }
 
     return lines.join('\n');
   }
@@ -266,69 +239,19 @@ export class ViewRenderer {
   // ===========================================================================
 
   /**
-   * Get summary for a skill (short description)
+   * Get summary for a skill (short description).
+   * Delegates to shared getSkillSummary utility.
    */
   private getSummary(skill: Skill): string {
-    // Use explicit summary if available
-    if (skill.serving?.summary) {
-      return skill.serving.summary;
-    }
-
-    // Fall back to first sentence of description
-    const firstSentence = skill.description.split(/[.!?]/)[0];
-    if (firstSentence.length <= this.config.maxSummaryLength) {
-      return firstSentence;
-    }
-
-    // Truncate if still too long
-    return skill.description.substring(0, this.config.maxSummaryLength - 3) + '...';
+    return getSkillSummary(skill, this.config.maxSummaryLength);
   }
 
   /**
-   * Render skill content for expanded view
-   */
-  private renderSkillContent(skill: Skill): string {
-    const lines: string[] = [];
-
-    lines.push('## Problem');
-    lines.push(skill.problem);
-    lines.push('');
-    lines.push('## Solution');
-    lines.push(skill.solution);
-    lines.push('');
-    lines.push('## Verification');
-    lines.push(skill.verification);
-
-    if (skill.notes) {
-      lines.push('');
-      lines.push('## Notes');
-      lines.push(skill.notes);
-    }
-
-    if (this.config.includeExamples && skill.examples.length > 0) {
-      lines.push('');
-      lines.push('## Examples');
-      for (const ex of skill.examples) {
-        lines.push(`### ${ex.scenario}`);
-        lines.push(`Before: ${ex.before}`);
-        lines.push(`After: ${ex.after}`);
-      }
-    }
-
-    // Indent all content
-    return lines.map(line => '    ' + line).join('\n');
-  }
-
-  /**
-   * Escape special XML characters
+   * Escape special XML characters.
+   * Delegates to shared escapeXml utility.
    */
   private escapeXml(str: string): string {
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
+    return escapeXml(str);
   }
 
   /**
@@ -344,11 +267,7 @@ export class ViewRenderer {
     const content = [
       skill.name,
       skill.description,
-      skill.problem,
-      skill.solution,
-      skill.verification,
-      skill.notes ?? '',
-      ...skill.examples.map(e => `${e.scenario} ${e.before} ${e.after}`),
+      skill.instructions,
     ].join(' ');
 
     // Rough estimate: 1 token ≈ 4 characters

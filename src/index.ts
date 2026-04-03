@@ -25,8 +25,6 @@ export type {
   // Core skill types
   Skill,
   SkillStatus,
-  TriggerCondition,
-  SkillExample,
   SkillMetrics,
   SkillSource,
 
@@ -56,6 +54,9 @@ export type {
 
   // Federation types
   SkillUpstream,
+
+  // Materialization types
+  MaterializationConfig,
 } from "./types.js";
 
 // Storage
@@ -158,7 +159,7 @@ export {
   type HookPriority,
   type BaseHookContext,
   type StorageHookContext,
-  type SkillHookContext,
+  type SkillCrudHookContext,
   type HookContext,
   type HookResult,
   type HookHandler,
@@ -174,7 +175,6 @@ export {
   createLoggingHook,
   createBackupHook,
   createSaveValidationHook,
-  createMetricsHook,
   combineHandlers,
   conditionalHook,
 } from "./hooks/index.js";
@@ -185,6 +185,7 @@ export {
   ViewRenderer,
   ProjectDetector,
   SkillGraphServer,
+  CatalogRenderer,
   builtInProfiles,
   getBuiltInProfile,
   listBuiltInProfiles,
@@ -205,12 +206,18 @@ export {
   type LoadoutView,
   type ProjectContext,
   type LoadoutCompilerConfig,
+  type CatalogRendererConfig,
   type EvictionStrategy,
   type GraphServerConfig,
   type ServingEvent,
   type ServingEventHandler,
   type ViewRendererConfig,
 } from "./serving/index.js";
+
+// Materialization
+export {
+  Materializer,
+} from "./materialization/index.js";
 
 // MCP Integration
 export {

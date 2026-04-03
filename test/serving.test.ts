@@ -58,11 +58,7 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     name: overrides.name ?? `Test Skill ${id}`,
     version: '1.0.0',
     description: overrides.description ?? 'A test skill',
-    problem: overrides.problem ?? 'Test problem',
-    triggerConditions: overrides.triggerConditions ?? [],
-    solution: overrides.solution ?? 'Test solution',
-    verification: overrides.verification ?? 'Test verification',
-    examples: overrides.examples ?? [],
+    instructions: overrides.instructions ?? 'Test problem\n\nTest solution\n\nTest verification',
     author: overrides.author ?? 'test',
     tags: overrides.tags ?? [],
     createdAt: new Date(),
@@ -554,9 +550,7 @@ async function runTests() {
     const skill = createTestSkill({
       id: 'test-skill',
       name: 'Test Skill',
-      problem: 'The test problem',
-      solution: 'The test solution',
-      verification: 'The test verification',
+      instructions: 'The test problem\n\nThe test solution\n\nThe test verification',
     });
 
     const state: LoadoutState = {
@@ -570,11 +564,8 @@ async function runTests() {
     if (!xml.includes('state="expanded"')) {
       throw new Error('Should show expanded state');
     }
-    if (!xml.includes('## Problem')) {
-      throw new Error('Should include Problem section');
-    }
-    if (!xml.includes('## Solution')) {
-      throw new Error('Should include Solution section');
+    if (!xml.includes('## Instructions') && !xml.includes('The test problem')) {
+      throw new Error('Should include instructions content');
     }
   });
 
@@ -631,8 +622,7 @@ async function runTests() {
     const skill = createTestSkill({
       id: 'test-skill',
       name: 'Test Skill',
-      problem: 'The problem',
-      solution: 'The solution',
+      instructions: 'The problem\n\nThe solution',
     });
 
     const state: LoadoutState = {
@@ -646,8 +636,8 @@ async function runTests() {
     if (!md.includes('## Expanded Skills')) {
       throw new Error('Should include Expanded Skills section');
     }
-    if (!md.includes('**Problem:** The problem')) {
-      throw new Error('Should include problem');
+    if (!md.includes('The problem')) {
+      throw new Error('Should include instructions content');
     }
   });
 
@@ -660,9 +650,7 @@ async function runTests() {
       name: 'Test Skill',
       description: 'A test skill',
       tags: ['testing', 'example'],
-      problem: 'The problem',
-      solution: 'The solution',
-      verification: 'The verification',
+      instructions: 'The problem\n\nThe solution\n\nThe verification',
     });
 
     const md = renderer.renderSkillMd(skill);
@@ -676,11 +664,8 @@ async function runTests() {
     if (!md.includes('tags: [testing, example]')) {
       throw new Error('Should include tags in frontmatter');
     }
-    if (!md.includes('# Test Skill')) {
-      throw new Error('Should include skill name as title');
-    }
-    if (!md.includes('## Problem')) {
-      throw new Error('Should include Problem section');
+    if (!md.includes('The problem')) {
+      throw new Error('Should include instructions body');
     }
   });
 
@@ -691,8 +676,7 @@ async function runTests() {
     const skill = createTestSkill({
       id: 'test-skill',
       description: 'A fairly long description that should contribute to token count',
-      problem: 'A detailed problem statement',
-      solution: 'A comprehensive solution with multiple steps',
+      instructions: 'A detailed problem statement\n\nA comprehensive solution with multiple steps',
     });
 
     const state: LoadoutState = {
@@ -1400,7 +1384,7 @@ async function runTests() {
     const server = new SkillGraphServer(storage);
     await server.addSkills(['skill-1']);
 
-    const output = server.renderSystemPrompt();
+    const output = await server.renderSystemPrompt();
 
     if (!output.includes('<skills_system>')) {
       throw new Error('Should render XML format');
@@ -1418,7 +1402,7 @@ async function runTests() {
     const server = new SkillGraphServer(storage, { outputFormat: 'markdown' });
     await server.addSkills(['skill-1']);
 
-    const output = server.renderSystemPrompt();
+    const output = await server.renderSystemPrompt();
 
     if (!output.includes('# Current Skill Loadout')) {
       throw new Error('Should render markdown format');
@@ -1684,7 +1668,7 @@ async function runTests() {
     const server = new SkillGraphServer(storage);
 
     // Render empty loadout
-    const xml = server.renderSystemPrompt();
+    const xml = await server.renderSystemPrompt();
     if (!xml.includes('<skills_system>')) throw new Error('Should render valid XML');
   });
 
@@ -1795,7 +1779,7 @@ async function runTests() {
     const server = new SkillGraphServer(storage);
     await server.addSkills(['skill-1']);
 
-    const xml = server.renderSystemPrompt();
+    const xml = await server.renderSystemPrompt();
 
     // Should escape special characters
     if (xml.includes('<Skill>') && !xml.includes('&lt;Skill&gt;')) {

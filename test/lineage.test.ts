@@ -15,11 +15,7 @@ function createSampleSkill(overrides?: Partial<Skill>): Skill {
     name: 'Test Skill',
     version: '1.0.0',
     description: 'A test skill',
-    problem: 'Test problem',
-    triggerConditions: [{ type: 'error', value: 'test error' }],
-    solution: 'Test solution',
-    verification: 'Test verification',
-    examples: [],
+    instructions: 'Test problem\n\nTest solution\n\nTest verification',
     author: 'test',
     tags: ['test'],
     createdAt: new Date('2024-01-15T10:00:00Z'),
@@ -45,12 +41,12 @@ async function runTests() {
     await storage.saveSkill(createSampleSkill({ version: '1.0.0' }));
 
     const updated = await tracker.createVersion('test-skill', {
-      solution: 'Updated solution',
+      instructions: 'Updated instructions',
     }, { bumpType: 'patch' });
 
     assertEqual(updated.version, '1.0.1');
     assertEqual(updated.parentVersion, '1.0.0');
-    assertEqual(updated.solution, 'Updated solution');
+    assertEqual(updated.instructions, 'Updated instructions');
   });
 
   await test('creates new version with minor bump', async () => {
@@ -61,7 +57,7 @@ async function runTests() {
     await storage.saveSkill(createSampleSkill({ version: '1.0.0' }));
 
     const updated = await tracker.createVersion('test-skill', {
-      solution: 'New feature solution',
+      instructions: 'New feature instructions',
     }, { bumpType: 'minor' });
 
     assertEqual(updated.version, '1.1.0');
@@ -75,7 +71,7 @@ async function runTests() {
     await storage.saveSkill(createSampleSkill({ version: '1.5.3' }));
 
     const updated = await tracker.createVersion('test-skill', {
-      solution: 'Breaking change solution',
+      instructions: 'Breaking change instructions',
     }, { bumpType: 'major' });
 
     assertEqual(updated.version, '2.0.0');
@@ -113,7 +109,7 @@ async function runTests() {
     const tracker = new LineageTracker(storage);
 
     await assertThrowsAsync(async () => {
-      await tracker.createVersion('non-existent', { solution: 'test' });
+      await tracker.createVersion('non-existent', { instructions: 'test' });
     });
   });
 
@@ -130,7 +126,7 @@ async function runTests() {
     await storage.saveSkill(original);
 
     const updated = await tracker.createVersion('test-skill', {
-      solution: 'New solution',
+      instructions: 'New instructions',
     }, { bumpType: 'patch' });
 
     assertEqual(updated.tags, ['typescript', 'debugging']);
@@ -151,7 +147,7 @@ async function runTests() {
 
     await storage.saveSkill(createSampleSkill({
       version: '2.0.0',
-      solution: 'Original solution',
+      instructions: 'Original instructions',
     }));
 
     const forked = await tracker.forkSkill('test-skill', {
@@ -164,7 +160,7 @@ async function runTests() {
     assertEqual(forked.status, 'draft');
     assertNotNull(forked.derivedFrom);
     assertTrue(forked.derivedFrom!.includes('test-skill'));
-    assertEqual(forked.solution, 'Original solution');
+    assertEqual(forked.instructions, 'Original instructions');
   });
 
   await test('forks with custom name', async () => {
@@ -188,8 +184,8 @@ async function runTests() {
     await storage.initialize();
     const tracker = new LineageTracker(storage);
 
-    await storage.saveSkill(createSampleSkill({ version: '1.0.0', solution: 'V1 solution' }));
-    await storage.saveSkill(createSampleSkill({ version: '2.0.0', solution: 'V2 solution' }));
+    await storage.saveSkill(createSampleSkill({ version: '1.0.0', instructions: 'V1 instructions' }));
+    await storage.saveSkill(createSampleSkill({ version: '2.0.0', instructions: 'V2 instructions' }));
 
     const forked = await tracker.forkSkill('test-skill', {
       newId: 'forked-skill',
@@ -197,7 +193,7 @@ async function runTests() {
       reason: 'Fork from v1',
     });
 
-    assertEqual(forked.solution, 'V1 solution');
+    assertEqual(forked.instructions, 'V1 instructions');
   });
 
   await test('throws when forking non-existent skill', async () => {
@@ -243,12 +239,12 @@ async function runTests() {
     await storage.initialize();
     const tracker = new LineageTracker(storage);
 
-    await storage.saveSkill(createSampleSkill({ version: '1.0.0', solution: 'V1 solution' }));
-    await storage.saveSkill(createSampleSkill({ version: '2.0.0', solution: 'V2 solution' }));
+    await storage.saveSkill(createSampleSkill({ version: '1.0.0', instructions: 'V1 instructions' }));
+    await storage.saveSkill(createSampleSkill({ version: '2.0.0', instructions: 'V2 instructions' }));
 
     const rolledBack = await tracker.rollback('test-skill', '1.0.0');
 
-    assertEqual(rolledBack.solution, 'V1 solution');
+    assertTrue(rolledBack.instructions.startsWith('V1 instructions'));
     assertEqual(rolledBack.version, '2.0.1'); // New patch version
     assertEqual(rolledBack.parentVersion, '2.0.0');
   });
@@ -278,12 +274,12 @@ async function runTests() {
 
     await storage.saveSkill(createSampleSkill({
       version: '1.0.0',
-      solution: 'Original solution',
+      instructions: 'Original instructions',
       tags: ['tag1'],
     }));
     await storage.saveSkill(createSampleSkill({
       version: '2.0.0',
-      solution: 'Updated solution',
+      instructions: 'Updated instructions',
       tags: ['tag1', 'tag2'],
     }));
 
@@ -293,39 +289,36 @@ async function runTests() {
     assertEqual(diff.versionB, '2.0.0');
     assertNotNull(diff.changes);
 
-    // Should detect solution changed
-    const solutionChange = diff.changes.modified.find(m => m.field === 'solution');
-    assertNotNull(solutionChange);
-    assertEqual(solutionChange!.oldValue, 'Original solution');
-    assertEqual(solutionChange!.newValue, 'Updated solution');
+    // Should detect instructions changed
+    const instructionsChange = diff.changes.modified.find(m => m.field === 'instructions');
+    assertNotNull(instructionsChange);
+    assertEqual(instructionsChange!.oldValue, 'Original instructions');
+    assertEqual(instructionsChange!.newValue, 'Updated instructions');
 
     // Should detect tag added
     const tagAdded = diff.changes.added.find(a => a.type === 'tag' && a.value === 'tag2');
     assertNotNull(tagAdded);
   });
 
-  await test('detects trigger condition changes', async () => {
+  await test('detects instructions changes', async () => {
     const storage = new MemoryStorageAdapter();
     await storage.initialize();
     const tracker = new LineageTracker(storage);
 
     await storage.saveSkill(createSampleSkill({
       version: '1.0.0',
-      triggerConditions: [{ type: 'error', value: 'old error' }],
+      instructions: 'Old instructions',
     }));
     await storage.saveSkill(createSampleSkill({
       version: '2.0.0',
-      triggerConditions: [
-        { type: 'error', value: 'old error' },
-        { type: 'pattern', value: 'new pattern' },
-      ],
+      instructions: 'New instructions with more detail',
     }));
 
     const diff = await tracker.compareVersions('test-skill', '1.0.0', '2.0.0');
 
-    const added = diff.changes.added.find(a => a.type === 'triggerCondition');
-    assertNotNull(added);
-    assertTrue(added!.value.includes('pattern'));
+    const modified = diff.changes.modified.find(m => m.field === 'instructions');
+    assertNotNull(modified);
+    assertTrue(modified!.newValue.includes('more detail'));
   });
 
   await test('throws for non-existent versions in comparison', async () => {

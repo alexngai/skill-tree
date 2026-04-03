@@ -62,6 +62,25 @@ export interface CLIConfig {
 }
 
 /**
+ * Materialization configuration (config file schema)
+ * Controls how skills are materialized to agent-discoverable locations.
+ */
+export interface MaterializationFileConfig {
+  /** Enable automatic materialization on skill changes (default: false) */
+  enabled: boolean;
+  /** Materialization mode: 'symlink' creates symlinks, 'copy' copies directories */
+  mode: 'symlink' | 'copy';
+  /** Directories to symlink/copy skill dirs into (e.g. ['.claude/skills', '.agent/skills']) */
+  symlink_paths: string[];
+  /** Path to write AGENTS.md (e.g. './AGENTS.md'). Empty string means disabled */
+  agents_md_path: string;
+  /** Format for AGENTS.md generation */
+  agents_md_format: 'xml' | 'markdown' | 'json';
+  /** Debounce interval in ms for batch updates */
+  debounce_ms: number;
+}
+
+/**
  * Complete skill-tree configuration
  */
 export interface SkillTreeConfig {
@@ -75,6 +94,8 @@ export interface SkillTreeConfig {
   sync: SyncConfig;
   /** CLI settings */
   cli: CLIConfig;
+  /** Materialization settings */
+  materialization: MaterializationFileConfig;
 }
 
 /**
@@ -86,6 +107,7 @@ export type PartialSkillTreeConfig = {
   matching?: Partial<MatchingConfig>;
   sync?: Partial<SyncConfig>;
   cli?: Partial<CLIConfig>;
+  materialization?: Partial<MaterializationFileConfig>;
 };
 
 /**
@@ -113,5 +135,13 @@ export const DEFAULT_CONFIG: SkillTreeConfig = {
     output_format: 'table',
     color: true,
     quiet: false,
+  },
+  materialization: {
+    enabled: false,
+    mode: 'symlink',
+    symlink_paths: [],
+    agents_md_path: '',
+    agents_md_format: 'xml',
+    debounce_ms: 500,
   },
 };

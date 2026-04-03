@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 /**
- * Tests for hooks and activation system
+ * Tests for hooks system
+ *
+ * ActivationManager tests removed — session lifecycle tracking
+ * now belongs to sessionlog. Skill runtime hooks (matched/applied/feedback)
+ * belong to cognitive-core.
  */
 
 import {
@@ -15,44 +19,13 @@ import {
 } from './utils.js';
 import {
   HookRegistry,
-  ActivationManager,
-  createActivationManager,
   createLoggingHook,
   createSaveValidationHook,
   combineHandlers,
   conditionalHook,
-  DEFAULT_ACTIVATION_CONFIG,
 } from '../src/hooks/index.js';
-import type { Trajectory, Skill } from '../src/types.js';
+import type { Skill } from '../src/types.js';
 import type { StorageHookContext } from '../src/hooks/types.js';
-
-// Helper to create a test trajectory
-function createTestTrajectory(overrides: Partial<Trajectory> = {}): Trajectory {
-  return {
-    sessionId: 'test-session',
-    startedAt: new Date(),
-    turns: [
-      { index: 0, role: 'user', content: 'Help me fix this bug' },
-      { index: 1, role: 'assistant', content: 'I can help with that' },
-      {
-        index: 2,
-        role: 'assistant',
-        content: 'Let me look at the code',
-        toolCalls: [{ callId: 'call-1', name: 'Read', input: { path: 'src/index.ts' } }],
-      },
-      {
-        index: 3,
-        role: 'tool',
-        content: '',
-        toolResults: [{ callId: 'call-1', name: 'Read', output: 'code here', success: true }],
-      },
-      { index: 4, role: 'assistant', content: 'Fixed the bug!' },
-    ],
-    metadata: { agentType: 'test' },
-    outcome: { success: true, filesModified: ['src/index.ts'] },
-    ...overrides,
-  };
-}
 
 function createTestSkill(overrides: Partial<Skill> = {}): Skill {
   return {
@@ -60,17 +33,13 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     name: 'Test Skill',
     description: 'A test skill',
     version: '1.0.0',
-    problem: 'The problem',
-    solution: 'The solution',
-    triggerConditions: [{ type: 'keyword', value: 'test' }],
-    examples: [],
+    instructions: 'The problem\n\nThe solution\n\nTest verification',
     tags: ['test'],
     status: 'active',
     createdAt: new Date(),
     updatedAt: new Date(),
     metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     source: { type: 'manual', importedAt: new Date() },
-    verification: 'Test verification',
     author: 'test',
     ...overrides,
   };
@@ -326,158 +295,6 @@ async function runTests() {
   });
 
   // ==========================================================================
-  // ActivationManager Tests
-  // ==========================================================================
-
-  suite('ActivationManager - Session Lifecycle:');
-
-  const activationMgr = new ActivationManager();
-
-  await test('starts and ends sessions', async () => {
-    const sessionId = activationMgr.startSession('test-session');
-    assertEqual(sessionId, 'test-session');
-
-    const state = activationMgr.getState();
-    assertEqual(state.currentSessionId, 'test-session');
-    assertEqual(state.sessionActivations, 0);
-
-    await activationMgr.endSession();
-    const endState = activationMgr.getState();
-    assertEqual(endState.currentSessionId, undefined);
-  });
-
-  await test('auto-generates session ID if not provided', () => {
-    const sessionId = activationMgr.startSession();
-    assertNotNull(sessionId);
-    assertTrue(sessionId.length > 0);
-  });
-
-  suite('ActivationManager - Activation Checks:');
-
-  await test('checks minimum session length', () => {
-    const mgr = new ActivationManager({ minSessionLength: 5 });
-
-    const shortTrajectory = createTestTrajectory({
-      turns: [
-        { index: 0, role: 'user', content: 'Hi' },
-        { index: 1, role: 'assistant', content: 'Hello' },
-      ],
-    });
-
-    const result = mgr.checkActivation(shortTrajectory, 'session-end');
-    assertFalse(result.shouldActivate);
-    assertTrue(result.reason.includes('too short'));
-  });
-
-  await test('checks minimum confidence', () => {
-    const mgr = new ActivationManager({ minConfidence: 0.99, minSessionLength: 1 });
-
-    const lowConfidenceTrajectory = createTestTrajectory({
-      turns: [
-        { index: 0, role: 'user', content: 'Hi' },
-        { index: 1, role: 'assistant', content: 'Hello' },
-      ],
-      outcome: undefined,
-    });
-
-    const result = mgr.checkActivation(lowConfidenceTrajectory, 'session-end');
-    assertFalse(result.shouldActivate);
-    assertTrue(result.reason.includes('Confidence'));
-  });
-
-  await test('respects session activation limit', async () => {
-    const mgr = new ActivationManager({
-      maxExtractionsPerSession: 1,
-      minSessionLength: 1,
-      minConfidence: 0,
-      activationCooldown: 0, // Disable cooldown for test
-    });
-
-    mgr.startSession();
-    const trajectory = createTestTrajectory();
-
-    // First activation should work
-    const first = mgr.checkActivation(trajectory, 'manual');
-    assertTrue(first.shouldActivate);
-
-    // Simulate activation (this increments the counter)
-    await mgr.manualActivate(trajectory);
-
-    // Second should fail because we've hit the limit
-    const second = mgr.checkActivation(trajectory, 'manual');
-    assertFalse(second.shouldActivate);
-    assertTrue(second.reason.includes('limit reached'));
-  });
-
-  await test('calculates confidence based on trajectory quality', () => {
-    const goodTrajectory = createTestTrajectory({
-      outcome: { success: true, filesModified: ['file.ts'] },
-    });
-
-    const result = activationMgr.checkActivation(goodTrajectory, 'session-end');
-    assertTrue(result.confidence > 0);
-  });
-
-  suite('ActivationManager - Callbacks:');
-
-  await test('calls registered callbacks on activation', async () => {
-    const mgr = new ActivationManager({ minSessionLength: 1, minConfidence: 0 });
-    let callbackCalled = false;
-    let receivedTrigger: string | undefined;
-
-    mgr.onActivate(async (trajectory, trigger) => {
-      callbackCalled = true;
-      receivedTrigger = trigger;
-    });
-
-    mgr.startSession();
-    await mgr.manualActivate(createTestTrajectory());
-
-    assertTrue(callbackCalled);
-    assertEqual(receivedTrigger, 'manual');
-  });
-
-  await test('allows unsubscribing callbacks', async () => {
-    const mgr = new ActivationManager({ minSessionLength: 1, minConfidence: 0 });
-    let callCount = 0;
-
-    const unsubscribe = mgr.onActivate(async () => {
-      callCount++;
-    });
-
-    mgr.startSession();
-    await mgr.manualActivate(createTestTrajectory());
-    assertEqual(callCount, 1);
-
-    unsubscribe();
-    await mgr.manualActivate(createTestTrajectory());
-    assertEqual(callCount, 1); // Still 1, callback removed
-  });
-
-  suite('ActivationManager - Configuration:');
-
-  await test('uses default configuration', () => {
-    const mgr = new ActivationManager();
-    const config = mgr.getConfig();
-
-    assertEqual(config.autoExtractOnSessionEnd, DEFAULT_ACTIVATION_CONFIG.autoExtractOnSessionEnd);
-    assertEqual(config.minSessionLength, DEFAULT_ACTIVATION_CONFIG.minSessionLength);
-  });
-
-  await test('allows configuration updates', () => {
-    const mgr = new ActivationManager();
-    mgr.setConfig({ minSessionLength: 10 });
-
-    const config = mgr.getConfig();
-    assertEqual(config.minSessionLength, 10);
-  });
-
-  await test('createActivationManager factory', () => {
-    const mgr = createActivationManager({ autoExtractOnSessionEnd: true });
-    assertEqual(mgr.getConfig().autoExtractOnSessionEnd, true);
-  });
-
-  // ==========================================================================
   // Built-in Hooks Tests
   // ==========================================================================
 
@@ -503,12 +320,12 @@ async function runTests() {
 
   await test('createSaveValidationHook checks required fields', async () => {
     const validationHook = createSaveValidationHook({
-      requiredFields: ['problem', 'solution'] as (keyof Skill)[],
+      requiredFields: ['instructions'] as (keyof Skill)[],
     });
     const testRegistry = new HookRegistry();
     testRegistry.register(validationHook);
 
-    const incompleteSkill = createTestSkill({ problem: '', solution: '' });
+    const incompleteSkill = createTestSkill({ instructions: '' });
 
     const result = await testRegistry.execute('storage:before-save', {
       event: 'storage:before-save',
@@ -517,23 +334,6 @@ async function runTests() {
     });
 
     assertTrue(result.aborted);
-  });
-
-  await test('createSaveValidationHook checks triggers requirement', async () => {
-    const validationHook = createSaveValidationHook({ requireTriggers: true });
-    const testRegistry = new HookRegistry();
-    testRegistry.register(validationHook);
-
-    const noTriggersSkill = createTestSkill({ triggerConditions: [] });
-
-    const result = await testRegistry.execute('storage:before-save', {
-      event: 'storage:before-save',
-      skill: noTriggersSkill,
-      operation: 'save',
-    });
-
-    assertTrue(result.aborted);
-    assertTrue(result.results[0].result.message!.includes('trigger condition'));
   });
 
   await test('createSaveValidationHook checks max description length', async () => {
@@ -658,184 +458,6 @@ async function runTests() {
       timestamp: new Date(),
     } as StorageHookContext);
     assertTrue(executed);
-  });
-
-  // ==========================================================================
-  // ActivationManager - Additional Tests
-  // ==========================================================================
-
-  suite('ActivationManager - Pattern Matching:');
-
-  await test('processMessage detects trigger patterns', async () => {
-    const mgr = new ActivationManager({
-      minSessionLength: 1,
-      minConfidence: 0,
-      activationCooldown: 0,
-      triggerPatterns: ['fixed the issue', 'problem solved'],
-    });
-
-    let activated = false;
-    mgr.onActivate(async () => {
-      activated = true;
-    });
-
-    mgr.startSession();
-
-    // Should trigger on pattern match
-    await mgr.processMessage(
-      'assistant',
-      'I fixed the issue! The code should work now.',
-      createTestTrajectory()
-    );
-
-    assertTrue(activated);
-  });
-
-  await test('processMessage ignores non-matching content', async () => {
-    const mgr = new ActivationManager({
-      minSessionLength: 1,
-      minConfidence: 0,
-      triggerPatterns: ['fixed the issue'],
-    });
-
-    let activated = false;
-    mgr.onActivate(async () => {
-      activated = true;
-    });
-
-    mgr.startSession();
-
-    // Should not trigger - no matching pattern
-    await mgr.processMessage(
-      'assistant',
-      'Let me look at the code.',
-      createTestTrajectory()
-    );
-
-    assertFalse(activated);
-  });
-
-  await test('processMessage only triggers on assistant messages', async () => {
-    const mgr = new ActivationManager({
-      minSessionLength: 1,
-      minConfidence: 0,
-      activationCooldown: 0,
-      triggerPatterns: ['fixed the issue'],
-    });
-
-    let activated = false;
-    mgr.onActivate(async () => {
-      activated = true;
-    });
-
-    mgr.startSession();
-
-    // User message should not trigger even with matching pattern
-    await mgr.processMessage(
-      'user',
-      'I fixed the issue myself',
-      createTestTrajectory()
-    );
-
-    assertFalse(activated);
-  });
-
-  suite('ActivationManager - Cooldown:');
-
-  await test('enforces cooldown between activations', async () => {
-    const mgr = new ActivationManager({
-      minSessionLength: 1,
-      minConfidence: 0,
-      activationCooldown: 10000, // 10 seconds
-      maxExtractionsPerSession: 10,
-    });
-
-    mgr.startSession();
-    const trajectory = createTestTrajectory();
-
-    // First activation
-    await mgr.manualActivate(trajectory);
-
-    // Check should fail due to cooldown
-    const result = mgr.checkActivation(trajectory, 'manual');
-    assertFalse(result.shouldActivate);
-    assertTrue(result.reason.includes('Cooldown'));
-  });
-
-  suite('ActivationManager - Auto-Extract:');
-
-  await test('auto-extracts on session end when enabled', async () => {
-    const mgr = new ActivationManager({
-      autoExtractOnSessionEnd: true,
-      minSessionLength: 1,
-      minConfidence: 0,
-      activationCooldown: 0,
-    });
-
-    let activated = false;
-    mgr.onActivate(async () => {
-      activated = true;
-    });
-
-    mgr.startSession();
-    await mgr.endSession(createTestTrajectory());
-
-    assertTrue(activated);
-  });
-
-  await test('does not auto-extract when disabled', async () => {
-    const mgr = new ActivationManager({
-      autoExtractOnSessionEnd: false,
-      minSessionLength: 1,
-      minConfidence: 0,
-    });
-
-    let activated = false;
-    mgr.onActivate(async () => {
-      activated = true;
-    });
-
-    mgr.startSession();
-    await mgr.endSession(createTestTrajectory());
-
-    assertFalse(activated);
-  });
-
-  await test('does not auto-extract without trajectory', async () => {
-    const mgr = new ActivationManager({
-      autoExtractOnSessionEnd: true,
-    });
-
-    let activated = false;
-    mgr.onActivate(async () => {
-      activated = true;
-    });
-
-    mgr.startSession();
-    await mgr.endSession(); // No trajectory
-
-    assertFalse(activated);
-  });
-
-  suite('ActivationManager - State Management:');
-
-  await test('reset clears state', () => {
-    const mgr = new ActivationManager();
-    mgr.startSession();
-
-    mgr.reset();
-
-    const state = mgr.getState();
-    assertEqual(state.sessionActivations, 0);
-    assertEqual(state.pendingExtractions.length, 0);
-  });
-
-  await test('endSession without active session', async () => {
-    const mgr = new ActivationManager();
-
-    const result = await mgr.endSession();
-    assertFalse(result.shouldActivate);
-    assertTrue(result.reason.includes('No active session'));
   });
 
   // ==========================================================================

@@ -20,19 +20,11 @@ export interface Skill {
   /** Short description optimized for semantic matching (1-2 sentences) */
   description: string;
 
-  // Content (Claudeception-inspired structure)
-  /** What problem does this skill solve? */
-  problem: string;
-  /** When should this skill be triggered? */
-  triggerConditions: TriggerCondition[];
-  /** Step-by-step solution */
-  solution: string;
-  /** How to verify the skill worked */
-  verification: string;
-  /** Concrete examples of usage */
-  examples: SkillExample[];
-  /** Additional notes, caveats, edge cases */
-  notes?: string;
+  // Content
+  /** Free-form markdown instructions (the SKILL.md body) */
+  instructions: string;
+  /** Related skill IDs */
+  related?: string[];
 
   // Metadata
   author: string;
@@ -109,23 +101,6 @@ export interface ExpandTriggerConfig {
 
 export type SkillStatus = 'draft' | 'active' | 'deprecated' | 'experimental';
 
-export interface TriggerCondition {
-  /** Type of trigger */
-  type: 'error' | 'pattern' | 'context' | 'keyword' | 'custom';
-  /** The actual condition (regex, keyword, description) */
-  value: string;
-  /** Optional description of when this triggers */
-  description?: string;
-}
-
-export interface SkillExample {
-  /** Description of the scenario */
-  scenario: string;
-  /** Input/before state */
-  before: string;
-  /** Output/after state */
-  after: string;
-}
 
 export interface SkillMetrics {
   /** Number of times this skill was used */
@@ -311,93 +286,6 @@ export interface SkillFork {
 }
 
 // =============================================================================
-// TRAJECTORY / SESSION TYPES
-// =============================================================================
-
-/**
- * Represents a parsed agent session/trajectory
- */
-export interface Trajectory {
-  /** Unique session identifier */
-  sessionId: string;
-  /** When the session started */
-  startedAt: Date;
-  /** When the session ended */
-  endedAt?: Date;
-  /** The messages/turns in this session */
-  turns: Turn[];
-  /** Overall session metadata */
-  metadata: TrajectoryMetadata;
-  /** Session outcome */
-  outcome?: TrajectoryOutcome;
-}
-
-export interface Turn {
-  /** Turn index (0-based) */
-  index: number;
-  /** Role: user, assistant, system, tool */
-  role: 'user' | 'assistant' | 'system' | 'tool';
-  /** Content of the turn */
-  content: string;
-  /** Tool calls made in this turn */
-  toolCalls?: ToolCall[];
-  /** Tool results returned in this turn */
-  toolResults?: ToolResult[];
-  /** Timestamp of this turn */
-  timestamp?: Date;
-  /** Extension data from custom extractors */
-  [key: string]: unknown;
-}
-
-export interface ToolCall {
-  /** Tool name */
-  name: string;
-  /** Tool input/arguments */
-  input: Record<string, unknown>;
-  /** Unique call ID */
-  callId?: string;
-}
-
-export interface ToolResult {
-  /** Corresponding call ID */
-  callId?: string;
-  /** Tool name */
-  name: string;
-  /** Result content */
-  output: string;
-  /** Whether the tool succeeded */
-  success: boolean;
-  /** Error message if failed */
-  error?: string;
-}
-
-export interface TrajectoryMetadata {
-  /** Agent type (claude-code, custom, etc.) */
-  agentType: string;
-  /** Model used */
-  model?: string;
-  /** Working directory */
-  workingDirectory?: string;
-  /** Project/repo name */
-  projectName?: string;
-  /** Custom metadata */
-  custom?: Record<string, unknown>;
-}
-
-export interface TrajectoryOutcome {
-  /** Did the session succeed in its goal? */
-  success: boolean;
-  /** Summary of what was accomplished */
-  summary?: string;
-  /** Files modified */
-  filesModified?: string[];
-  /** Errors encountered */
-  errors?: string[];
-  /** User satisfaction signal if available */
-  userSatisfaction?: 'positive' | 'negative' | 'neutral';
-}
-
-// =============================================================================
 // STORAGE TYPES
 // =============================================================================
 
@@ -497,29 +385,6 @@ export interface StorageConfig {
 }
 
 // =============================================================================
-// SESSION ADAPTER TYPES
-// =============================================================================
-
-/**
- * Adapter for parsing different session formats
- */
-export interface SessionAdapter {
-  /** Adapter name */
-  name: string;
-  /** Supported file extensions */
-  supportedExtensions: string[];
-
-  /** Check if this adapter can handle the given input */
-  canHandle(input: string | Buffer): boolean;
-
-  /** Parse raw input into a Trajectory */
-  parse(input: string | Buffer): Promise<Trajectory>;
-
-  /** Parse multiple sessions from a directory or file */
-  parseMany(input: string): Promise<Trajectory[]>;
-}
-
-// =============================================================================
 // EVENT TYPES (for hooks/observers)
 // =============================================================================
 
@@ -530,3 +395,25 @@ export type SkillTreeEvent =
   | { type: 'skill:deleted'; skillId: string };
 
 export type SkillTreeEventHandler = (event: SkillTreeEvent) => void | Promise<void>;
+
+// =============================================================================
+// MATERIALIZATION TYPES
+// =============================================================================
+
+/**
+ * Configuration for materializing skills to agent-discoverable locations
+ */
+export interface MaterializationConfig {
+  /** Enable automatic materialization on skill changes (default: false) */
+  enabled: boolean;
+  /** Materialization mode: 'symlink' creates symlinks, 'copy' copies directories (default: 'symlink') */
+  mode?: 'symlink' | 'copy';
+  /** Additional directories to symlink/copy skill dirs into (e.g. ['.claude/skills', '.agent/skills']) */
+  symlinkPaths?: string[];
+  /** Path to write AGENTS.md (e.g. './AGENTS.md'). If set, auto-regenerates on changes */
+  agentsMdPath?: string;
+  /** Format for AGENTS.md generation (default: 'xml') */
+  agentsMdFormat?: 'xml' | 'markdown' | 'json';
+  /** Debounce interval in ms for batch updates (default: 500) */
+  debounceMs?: number;
+}

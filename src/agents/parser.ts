@@ -4,7 +4,7 @@
  * Parses AGENTS.md files to import skills into skill bank.
  */
 
-import type { Skill, TriggerCondition, SkillExample } from '../types.js';
+import type { Skill } from '../types.js';
 import type { ParsedAgentSkill, ParsedAgentsFile } from './types.js';
 
 /**
@@ -56,26 +56,17 @@ export class AgentsParser {
     const now = new Date();
     const id = parsed.id || this.generateId(parsed.name);
 
-    // Parse triggers
-    const triggerConditions: TriggerCondition[] = [];
-    if (parsed.triggers) {
-      for (const trigger of parsed.triggers) {
-        // Try to infer trigger type from content
-        const type = this.inferTriggerType(trigger);
-        triggerConditions.push({ type, value: trigger });
-      }
-    }
-
-    // Parse examples
-    const examples: SkillExample[] = [];
-    if (parsed.examples) {
-      for (const ex of parsed.examples) {
-        examples.push({
-          scenario: ex.scenario,
-          before: ex.before || '',
-          after: ex.after || '',
-        });
-      }
+    // Use instructions directly if available, otherwise build from legacy fields
+    let instructions = parsed.instructions || '';
+    if (!instructions) {
+      const instructionParts: string[] = [];
+      if (parsed.problem) instructionParts.push(parsed.problem);
+      if (parsed.solution) instructionParts.push(parsed.solution);
+      if (parsed.verification) instructionParts.push(parsed.verification);
+      if (parsed.notes) instructionParts.push(parsed.notes);
+      instructions = instructionParts.length > 0
+        ? instructionParts.join('\n\n')
+        : '';
     }
 
     return {
@@ -83,11 +74,7 @@ export class AgentsParser {
       name: parsed.name,
       version: parsed.version || '1.0.0',
       description: parsed.description || '',
-      problem: parsed.problem || '',
-      triggerConditions,
-      solution: parsed.solution || '',
-      verification: parsed.verification || '',
-      examples,
+      instructions,
       author: defaults?.author || 'imported',
       tags: parsed.tags || [],
       createdAt: defaults?.createdAt || now,
@@ -139,44 +126,22 @@ export class AgentsParser {
         skill.version = versionMatch[1];
       }
 
-      // Extract other fields
-      skill.problem = this.extractXmlTag(body, 'problem');
-      skill.solution = this.extractXmlTag(body, 'solution');
-      skill.verification = this.extractXmlTag(body, 'verification');
-      skill.notes = this.extractXmlTag(body, 'notes');
+      // Extract instructions from <content> tag (new format) or legacy fields
+      const contentTag = this.extractXmlTag(body, 'content');
+      if (contentTag) {
+        skill.instructions = contentTag;
+      } else {
+        // Legacy format: extract structured fields and combine
+        skill.problem = this.extractXmlTag(body, 'problem');
+        skill.solution = this.extractXmlTag(body, 'solution');
+        skill.verification = this.extractXmlTag(body, 'verification');
+        skill.notes = this.extractXmlTag(body, 'notes');
+      }
 
       // Extract tags
       const tagsStr = this.extractXmlTag(body, 'tags');
       if (tagsStr) {
         skill.tags = tagsStr.split(',').map((t) => t.trim()).filter((t) => t);
-      }
-
-      // Extract triggers
-      const triggersMatch = /<triggers>([\s\S]*?)<\/triggers>/i.exec(body);
-      if (triggersMatch) {
-        const triggers: string[] = [];
-        const triggerRegex = /<trigger[^>]*>([^<]+)<\/trigger>/gi;
-        let triggerMatch;
-        while ((triggerMatch = triggerRegex.exec(triggersMatch[1])) !== null) {
-          triggers.push(triggerMatch[1].trim());
-        }
-        skill.triggers = triggers;
-      }
-
-      // Extract examples
-      const examplesMatch = /<examples>([\s\S]*?)<\/examples>/i.exec(body);
-      if (examplesMatch) {
-        const examples: ParsedAgentSkill['examples'] = [];
-        const exampleRegex = /<example>([\s\S]*?)<\/example>/gi;
-        let exampleMatch;
-        while ((exampleMatch = exampleRegex.exec(examplesMatch[1])) !== null) {
-          const exBody = exampleMatch[1];
-          const scenario = this.extractXmlTag(exBody, 'scenario') || '';
-          const before = this.extractCData(exBody, 'before') || this.extractXmlTag(exBody, 'before');
-          const after = this.extractCData(exBody, 'after') || this.extractXmlTag(exBody, 'after');
-          examples.push({ scenario, before, after });
-        }
-        skill.examples = examples;
       }
 
       skills.push(skill);
@@ -222,26 +187,25 @@ export class AgentsParser {
         skill.description = descMatch[1];
       }
 
-      // Extract sections
-      skill.problem = this.extractMarkdownSection(section, 'Problem');
-      skill.solution = this.extractMarkdownSection(section, 'Solution');
-      skill.verification = this.extractMarkdownSection(section, 'Verification');
-      skill.notes = this.extractMarkdownSection(section, 'Notes');
-
-      // Extract triggers
-      const triggersSection = this.extractMarkdownSection(section, 'Triggers');
-      if (triggersSection) {
-        const triggers: string[] = [];
-        const triggerLines = triggersSection.match(/^-\s+`([^`]+)`/gm);
-        if (triggerLines) {
-          for (const line of triggerLines) {
-            const triggerMatch = /`([^`]+)`/.exec(line);
-            if (triggerMatch) {
-              triggers.push(triggerMatch[1]);
-            }
-          }
+      // Extract content as instructions (everything after description and before Tags)
+      const bodyStart = section.indexOf('\n', section.indexOf(headerMatch[0]) + headerMatch[0].length);
+      if (bodyStart >= 0) {
+        let bodyContent = section.slice(bodyStart).trim();
+        // Remove leading description italic
+        bodyContent = bodyContent.replace(/^\*[^*]+\*\s*\n?/, '').trim();
+        // Remove trailing Tags line
+        bodyContent = bodyContent.replace(/\nTags:\s*.+$/m, '').trim();
+        if (bodyContent) {
+          skill.instructions = bodyContent;
         }
-        skill.triggers = triggers;
+      }
+
+      // Also try legacy format extraction for backwards compat
+      if (!skill.instructions) {
+        skill.problem = this.extractMarkdownSection(section, 'Problem');
+        skill.solution = this.extractMarkdownSection(section, 'Solution');
+        skill.verification = this.extractMarkdownSection(section, 'Verification');
+        skill.notes = this.extractMarkdownSection(section, 'Notes');
       }
 
       // Extract tags
@@ -315,22 +279,6 @@ export class AgentsParser {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
-  }
-
-  /**
-   * Infer trigger type from content
-   */
-  private inferTriggerType(trigger: string): TriggerCondition['type'] {
-    // If it looks like a regex pattern
-    if (trigger.includes('*') || trigger.includes('?') || trigger.startsWith('^') || trigger.endsWith('$')) {
-      return 'pattern';
-    }
-    // If it looks like an error message
-    if (/error|exception|failed|cannot|unable/i.test(trigger)) {
-      return 'error';
-    }
-    // Default to keyword
-    return 'keyword';
   }
 
   /**

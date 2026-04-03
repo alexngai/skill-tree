@@ -567,8 +567,10 @@ export class FederationManager {
     return {
       ...remote,
       id: local.id,
-      // Preserve local notes if they were modified
-      notes: local.notes !== remote.notes ? `${local.notes}\n\n---\n\n${remote.notes}` : remote.notes,
+      // Preserve local instructions if they were modified
+      instructions: local.instructions !== remote.instructions
+        ? `${local.instructions}\n\n---\n\n${remote.instructions}`
+        : remote.instructions,
       // Update upstream tracking
       upstream: {
         remote: local.upstream!.remote,

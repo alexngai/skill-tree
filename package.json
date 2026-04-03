@@ -1,6 +1,6 @@
 {
   "name": "skill-tree",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Library for managing agent skill versions and evolution - extract, iterate, and adapt skills from agent trajectories",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -52,6 +52,7 @@
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^25.0.10",
+    "cognitive-core": "^0.2.1",
     "tsup": "^8.0.0",
     "tsx": "^4.21.0",
     "typescript": "^5.0.0",
