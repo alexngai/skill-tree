@@ -8,20 +8,28 @@
  * 2. Integrated mode: Uses SkillBank as the storage backend
  */
 
-import * as path from 'path';
-import * as fs from 'fs';
-import type { Skill, SkillRelationship, SkillTaxonomy, StorageAdapter } from '../types.js';
-import type { SkillBank } from '../skill-bank.js';
-import { loadConfig, SkillTreeConfig } from '../config/index.js';
-import { convertIndexerSkill, type IndexerSkill } from '../import/converter.js';
+import * as path from "path";
+import * as fs from "fs";
+import type {
+  Skill,
+  SkillRelationship,
+  SkillTaxonomy,
+  StorageAdapter,
+} from "../types.js";
+import type { SkillBank } from "../skill-bank.js";
+import { loadConfig, SkillTreeConfig } from "../config/index.js";
+import { convertIndexerSkill, type IndexerSkill } from "../import/converter.js";
 
 /**
  * Extended storage interface for indexer-specific operations (e.g., SQLite)
  */
 interface IndexerStorage extends StorageAdapter {
   addRelationship(
-    sourceId: string, targetId: string, type: string,
-    confidence: number, reasoning?: string
+    sourceId: string,
+    targetId: string,
+    type: string,
+    confidence: number,
+    reasoning?: string,
   ): Promise<void>;
   getTaxonomyTree(rootPath?: string[]): Promise<unknown[]>;
   getRelationships?(skillId: string): Promise<unknown[]>;
@@ -29,14 +37,17 @@ interface IndexerStorage extends StorageAdapter {
 
 function hasIndexerSupport(storage: StorageAdapter): storage is IndexerStorage {
   const s = storage as unknown as Record<string, unknown>;
-  return typeof s.addRelationship === 'function' && typeof s.getTaxonomyTree === 'function';
+  return (
+    typeof s.addRelationship === "function" &&
+    typeof s.getTaxonomyTree === "function"
+  );
 }
 
 /**
  * Skill source for scraping
  */
 export interface SkillSource {
-  type: 'awesome-list' | 'repository';
+  type: "awesome-list" | "repository";
   url: string;
 }
 
@@ -62,6 +73,8 @@ export interface IndexerServiceConfig {
   cacheDir?: string;
   /** Cache TTL in seconds */
   cacheTtlSeconds?: number;
+  /** Pre-loaded scraper module. When provided, skips filesystem-based module discovery entirely. */
+  scraperModules?: any;
 }
 
 /**
@@ -145,14 +158,17 @@ export class IndexerService {
     // Merge service config with global config
     this.serviceConfig = {
       githubToken: config.githubToken || this.globalConfig.indexer.github_token,
-      anthropicApiKey: config.anthropicApiKey || this.globalConfig.indexer.anthropic_key,
+      anthropicApiKey:
+        config.anthropicApiKey || this.globalConfig.indexer.anthropic_key,
       batchSize: config.batchSize || this.globalConfig.indexer.batch_size,
-      minConfidence: config.minConfidence || this.globalConfig.indexer.min_confidence,
+      minConfidence:
+        config.minConfidence || this.globalConfig.indexer.min_confidence,
       concurrency: config.concurrency || 3,
       cacheTtlSeconds: config.cacheTtlSeconds || 3600,
       databasePath: config.databasePath,
       cacheDir: config.cacheDir,
       claudeModel: config.claudeModel,
+      scraperModules: config.scraperModules,
     };
     this.skillBank = skillBank;
   }
@@ -171,20 +187,124 @@ export class IndexerService {
     if (this.initialized) return;
 
     try {
-      // Try to find scraper modules in various locations
+      // If pre-loaded modules were provided (e.g. from `skill-tree-indexer` package),
+      // use them directly. The barrel exports classes (ScraperService, SkillClassifier,
+      // createDatabase) which differ from the sub-module factory functions the filesystem
+      // discovery path expects. We adapt via createScraper/createIndexer wrappers so the
+      // rest of the class works unchanged.
+      if (this.serviceConfig.scraperModules) {
+        const mod = this.serviceConfig.scraperModules;
+
+        // Initialize database first — needed by ScraperService constructor
+        this.databaseModule = mod;
+        if (mod.createDatabase) {
+          const dbPath =
+            this.serviceConfig.databasePath ||
+            path.join(process.cwd(), "scraper/data/skills.db");
+          const dbDir = path.dirname(dbPath);
+          if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
+          this.db = mod.createDatabase({ type: "sqlite", path: dbPath });
+          // SQLiteAdapter requires connect() + migrate() before use
+          if (this.db.connect) await this.db.connect();
+          if (this.db.migrate) await this.db.migrate();
+        }
+
+        const localDb = this.db;
+
+        // Bridge ScraperService → createScraper factory.
+        // ScraperService(db, config) has .scrape(source, opts) which handles both
+        // awesome-list and repository types internally. We wrap it to match the
+        // expected factory interface: createScraper(config) → { scrapeAwesomeList, scrapeRepository }
+        if (mod.ScraperService) {
+          this.scraperModule = {
+            createScraper: (config: Record<string, unknown>) => {
+              // ScraperConfig requires specific fields with defaults
+              const scraperConfig = {
+                githubToken: (config.githubToken as string) || "",
+                cacheEnabled: true,
+                cacheDir:
+                  (config.cacheDir as string) ||
+                  path.join(process.cwd(), ".cache/scraper"),
+                cacheTtlSeconds: (config.cacheTtlSeconds as number) || 3600,
+                requestDelayMs: 100,
+                maxRetries: 3,
+              };
+              const svc = new mod.ScraperService(localDb, scraperConfig);
+              let initialized = false;
+              const ensureInit = async () => {
+                if (!initialized) {
+                  await svc.init();
+                  initialized = true;
+                }
+              };
+              return {
+                scrapeAwesomeList: async (
+                  url: string,
+                  opts?: { force?: boolean },
+                ) => {
+                  await ensureInit();
+                  await svc.scrape({ type: "awesome-list", url }, opts);
+                  return (await localDb.listSkills()) || [];
+                },
+                scrapeRepository: async (
+                  url: string,
+                  opts?: { force?: boolean },
+                ) => {
+                  await ensureInit();
+                  await svc.scrape({ type: "repository", url }, opts);
+                  return (await localDb.listSkills()) || [];
+                },
+              };
+            },
+          };
+        }
+
+        // Bridge SkillClassifier → createIndexer factory.
+        // SkillClassifier(config) has .classify(skill, taxonomyTree).
+        // The caller expects: createIndexer(config) → { classifySkill(skill) }
+        if (mod.SkillClassifier) {
+          this.indexerModule = {
+            createIndexer: (config: Record<string, unknown>) => {
+              const classifier = new mod.SkillClassifier(config);
+              return {
+                classifySkill: async (skill: unknown) => {
+                  // Get taxonomy tree if TaxonomyManager is available
+                  let tree: unknown = null;
+                  if (mod.TaxonomyManager && localDb) {
+                    try {
+                      const tm = new mod.TaxonomyManager(localDb);
+                      tree = await tm.getTree();
+                    } catch {
+                      /* no taxonomy yet */
+                    }
+                  }
+                  return classifier.classify(skill, tree);
+                },
+              };
+            },
+          };
+        }
+
+        this.initialized = true;
+        return;
+      }
+
+      // Filesystem-based module discovery (CLI / standalone usage)
       const possiblePaths = [
         // Relative to this file in dist
-        path.resolve(__dirname, '../../scraper/dist'),
+        path.resolve(__dirname, "../../scraper/dist"),
         // Relative to project root
-        path.resolve(process.cwd(), 'scraper/dist'),
+        path.resolve(process.cwd(), "scraper/dist"),
         // Absolute paths from config
-        this.serviceConfig.cacheDir ? path.resolve(this.serviceConfig.cacheDir, '../scraper/dist') : null,
+        this.serviceConfig.cacheDir
+          ? path.resolve(this.serviceConfig.cacheDir, "../scraper/dist")
+          : null,
       ].filter(Boolean) as string[];
 
       let scraperBasePath: string | null = null;
 
       for (const basePath of possiblePaths) {
-        const scraperIndex = path.join(basePath, 'scraper/index.js');
+        const scraperIndex = path.join(basePath, "scraper/index.js");
         if (fs.existsSync(scraperIndex)) {
           scraperBasePath = basePath;
           break;
@@ -192,22 +312,27 @@ export class IndexerService {
       }
 
       if (!scraperBasePath) {
-        throw new Error('Scraper modules not found. Run `cd scraper && npm run build` first.');
+        throw new Error(
+          "Scraper modules not found. Run `cd scraper && npm run build` first.",
+        );
       }
 
       // Import modules
-      const scraperPath = path.join(scraperBasePath, 'scraper/index.js');
-      const indexerPath = path.join(scraperBasePath, 'indexer/index.js');
-      const databasePath = path.join(scraperBasePath, 'database/index.js');
+      const scraperPath = path.join(scraperBasePath, "scraper/index.js");
+      const indexerPath = path.join(scraperBasePath, "indexer/index.js");
+      const databasePath = path.join(scraperBasePath, "database/index.js");
 
       this.scraperModule = await import(/* webpackIgnore: true */ scraperPath);
       this.indexerModule = await import(/* webpackIgnore: true */ indexerPath);
-      this.databaseModule = await import(/* webpackIgnore: true */ databasePath);
+      this.databaseModule = await import(
+        /* webpackIgnore: true */ databasePath
+      );
 
       // Initialize database connection
       if (this.databaseModule.createDatabase) {
-        const dbPath = this.serviceConfig.databasePath ||
-          path.join(process.cwd(), 'scraper/data/skills.db');
+        const dbPath =
+          this.serviceConfig.databasePath ||
+          path.join(process.cwd(), "scraper/data/skills.db");
         this.db = this.databaseModule.createDatabase(dbPath);
       }
 
@@ -215,7 +340,7 @@ export class IndexerService {
     } catch (err) {
       // If scraper modules aren't available, operate in degraded mode
       console.warn(`Scraper modules not available: ${(err as Error).message}`);
-      console.warn('Some indexer features will be limited.');
+      console.warn("Some indexer features will be limited.");
       this.initialized = true; // Mark as initialized but in degraded mode
     }
   }
@@ -237,12 +362,15 @@ export class IndexerService {
   /**
    * Scrape skills from GitHub sources
    */
-  async scrape(sources: SkillSource[], options?: { force?: boolean }): Promise<ScrapeResult> {
+  async scrape(
+    sources: SkillSource[],
+    options?: { force?: boolean },
+  ): Promise<ScrapeResult> {
     await this.initialize();
 
     if (!this.scraperModule || !this.db) {
       throw new Error(
-        'Scraper not available. Build the scraper module first: cd scraper && npm run build'
+        "Scraper not available. Build the scraper module first: cd scraper && npm run build",
       );
     }
 
@@ -267,7 +395,7 @@ export class IndexerService {
         try {
           let skills: any[];
 
-          if (source.type === 'awesome-list') {
+          if (source.type === "awesome-list") {
             // Scrape from awesome list
             skills = await scraper.scrapeAwesomeList(source.url, {
               force: options?.force,
@@ -293,12 +421,16 @@ export class IndexerService {
               }
             } catch (err) {
               result.failed++;
-              result.errors.push(`Failed to save skill ${skill.slug}: ${(err as Error).message}`);
+              result.errors.push(
+                `Failed to save skill ${skill.slug}: ${(err as Error).message}`,
+              );
             }
           }
         } catch (err) {
           result.failed++;
-          result.errors.push(`Failed to scrape ${source.url}: ${(err as Error).message}`);
+          result.errors.push(
+            `Failed to scrape ${source.url}: ${(err as Error).message}`,
+          );
         }
       }
     } catch (err) {
@@ -311,12 +443,15 @@ export class IndexerService {
   /**
    * Classify unindexed skills using AI
    */
-  async classify(options?: { skillId?: string; all?: boolean }): Promise<IndexResult> {
+  async classify(options?: {
+    skillId?: string;
+    all?: boolean;
+  }): Promise<IndexResult> {
     await this.initialize();
 
     if (!this.indexerModule || !this.db) {
       throw new Error(
-        'Indexer not available. Build the scraper module first: cd scraper && npm run build'
+        "Indexer not available. Build the scraper module first: cd scraper && npm run build",
       );
     }
 
@@ -331,7 +466,7 @@ export class IndexerService {
       // Get the indexer instance
       const indexer = this.indexerModule.createIndexer({
         anthropicApiKey: this.serviceConfig.anthropicApiKey,
-        model: this.serviceConfig.claudeModel || 'claude-sonnet-4-20250514',
+        model: this.serviceConfig.claudeModel || "claude-sonnet-4-20250514",
         minConfidence: this.serviceConfig.minConfidence,
       });
 
@@ -343,7 +478,7 @@ export class IndexerService {
       } else if (options?.all) {
         skills = this.db.getAllSkills?.() || [];
       } else {
-        skills = this.db.getSkillsByStatus?.('raw') || [];
+        skills = this.db.getSkillsByStatus?.("raw") || [];
       }
 
       // Process in batches
@@ -352,7 +487,7 @@ export class IndexerService {
         const batch = skills.slice(i, i + batchSize);
 
         for (const skill of batch) {
-          if (skill.status === 'indexed' && !options?.all) {
+          if (skill.status === "indexed" && !options?.all) {
             result.skipped++;
             continue;
           }
@@ -361,7 +496,7 @@ export class IndexerService {
             const classification = await indexer.classifySkill(skill);
 
             // Update skill with classification
-            skill.status = 'indexed';
+            skill.status = "indexed";
             skill.primaryPath = classification.primaryPath;
             skill.secondaryPaths = classification.secondaryPaths;
             skill.confidence = classification.confidence;
@@ -372,7 +507,9 @@ export class IndexerService {
             result.indexed++;
           } catch (err) {
             result.failed++;
-            result.errors.push(`Failed to classify ${skill.slug}: ${(err as Error).message}`);
+            result.errors.push(
+              `Failed to classify ${skill.slug}: ${(err as Error).message}`,
+            );
           }
         }
       }
@@ -386,7 +523,10 @@ export class IndexerService {
   /**
    * Detect relationships between skills
    */
-  async detectRelationships(options?: { skillId?: string; useAi?: boolean }): Promise<RelationshipResult> {
+  async detectRelationships(options?: {
+    skillId?: string;
+    useAi?: boolean;
+  }): Promise<RelationshipResult> {
     await this.initialize();
 
     const result: RelationshipResult = {
@@ -402,7 +542,7 @@ export class IndexerService {
         if (hasIndexerSupport(storage)) {
           const skills = await this.skillBank.listSkills();
           const targetSkills = options?.skillId
-            ? skills.filter(s => s.id === options.skillId)
+            ? skills.filter((s) => s.id === options.skillId)
             : skills;
 
           for (const skill of targetSkills) {
@@ -416,7 +556,7 @@ export class IndexerService {
                   rel.targetSkillId,
                   rel.type,
                   rel.confidence,
-                  rel.reasoning
+                  rel.reasoning,
                 );
                 result.detected++;
               } catch (err) {
@@ -427,7 +567,9 @@ export class IndexerService {
           }
         }
       } catch (err) {
-        result.errors.push(`Relationship detection failed: ${(err as Error).message}`);
+        result.errors.push(
+          `Relationship detection failed: ${(err as Error).message}`,
+        );
       }
 
       return result;
@@ -435,16 +577,14 @@ export class IndexerService {
 
     // Fallback to scraper module
     if (!this.db) {
-      throw new Error(
-        'Neither SkillBank nor scraper database available.'
-      );
+      throw new Error("Neither SkillBank nor scraper database available.");
     }
 
     try {
       const skills = this.db.getAllSkills?.() || [];
       const targetSkills = options?.skillId
         ? skills.filter((s: any) => s.slug === options.skillId)
-        : skills.filter((s: any) => s.status === 'indexed');
+        : skills.filter((s: any) => s.status === "indexed");
 
       for (const skill of targetSkills) {
         const relationships = this.detectSkillRelationships(skill, skills);
@@ -462,7 +602,9 @@ export class IndexerService {
         }
       }
     } catch (err) {
-      result.errors.push(`Relationship detection failed: ${(err as Error).message}`);
+      result.errors.push(
+        `Relationship detection failed: ${(err as Error).message}`,
+      );
     }
 
     return result;
@@ -473,25 +615,32 @@ export class IndexerService {
    */
   private detectSkillRelationships(
     skill: Skill | any,
-    allSkills: (Skill | any)[]
+    allSkills: (Skill | any)[],
   ): SkillRelationship[] {
     const relationships: SkillRelationship[] = [];
     const skillId = skill.id || skill.slug;
-    const skillContent = `${skill.name} ${skill.description} ${skill.problem || ''} ${skill.solution || ''} ${skill.content || ''}`.toLowerCase();
+    const skillContent =
+      `${skill.name} ${skill.description} ${skill.problem || ""} ${skill.solution || ""} ${skill.content || ""}`.toLowerCase();
 
     for (const other of allSkills) {
       const otherId = other.id || other.slug;
       if (otherId === skillId) continue;
 
-      const otherName = (other.name || '').toLowerCase();
+      const otherName = (other.name || "").toLowerCase();
 
       // Check for dependency keywords
-      const dependencyPatterns = ['requires', 'depends on', 'uses', 'needs', 'builds on'];
+      const dependencyPatterns = [
+        "requires",
+        "depends on",
+        "uses",
+        "needs",
+        "builds on",
+      ];
       for (const pattern of dependencyPatterns) {
         if (skillContent.includes(`${pattern} ${otherName}`)) {
           relationships.push({
             targetSkillId: otherId,
-            type: 'depends_on',
+            type: "depends_on",
             confidence: 0.7,
             reasoning: `Content mentions "${pattern} ${other.name}"`,
           });
@@ -500,12 +649,17 @@ export class IndexerService {
       }
 
       // Check for extension keywords
-      const extensionPatterns = ['extends', 'improves', 'enhances', 'builds upon'];
+      const extensionPatterns = [
+        "extends",
+        "improves",
+        "enhances",
+        "builds upon",
+      ];
       for (const pattern of extensionPatterns) {
         if (skillContent.includes(`${pattern} ${otherName}`)) {
           relationships.push({
             targetSkillId: otherId,
-            type: 'extends',
+            type: "extends",
             confidence: 0.7,
             reasoning: `Content mentions "${pattern} ${other.name}"`,
           });
@@ -514,12 +668,16 @@ export class IndexerService {
       }
 
       // Check for alternative keywords
-      const alternativePatterns = ['alternative to', 'instead of', 'replacement for'];
+      const alternativePatterns = [
+        "alternative to",
+        "instead of",
+        "replacement for",
+      ];
       for (const pattern of alternativePatterns) {
         if (skillContent.includes(`${pattern} ${otherName}`)) {
           relationships.push({
             targetSkillId: otherId,
-            type: 'alternative',
+            type: "alternative",
             confidence: 0.6,
             reasoning: `Content mentions "${pattern} ${other.name}"`,
           });
@@ -534,9 +692,9 @@ export class IndexerService {
         if (skillPath[0] === otherPath[0] && skillPath[1] === otherPath[1]) {
           relationships.push({
             targetSkillId: otherId,
-            type: 'related',
+            type: "related",
             confidence: 0.5,
-            reasoning: `Same taxonomy category: ${skillPath.slice(0, 2).join(' > ')}`,
+            reasoning: `Same taxonomy category: ${skillPath.slice(0, 2).join(" > ")}`,
           });
         }
       }
@@ -575,8 +733,8 @@ export class IndexerService {
    */
   private wrapTreeNodes(nodes: any[], rootPath?: string[]): TaxonomyNode {
     const root: TaxonomyNode = {
-      id: 'root',
-      name: rootPath?.join(' > ') || 'All Skills',
+      id: "root",
+      name: rootPath?.join(" > ") || "All Skills",
       path: rootPath || [],
       skillCount: 0,
       children: [],
@@ -598,9 +756,11 @@ export class IndexerService {
     return {
       id: node.id,
       name: node.name,
-      path: Array.isArray(node.path) ? node.path : (node.path || '').split('/'),
+      path: Array.isArray(node.path) ? node.path : (node.path || "").split("/"),
       skillCount: node.skillCount || 0,
-      children: (node.children || []).map((child: any) => this.convertToTaxonomyNode(child)),
+      children: (node.children || []).map((child: any) =>
+        this.convertToTaxonomyNode(child),
+      ),
     };
   }
 
@@ -620,8 +780,8 @@ export class IndexerService {
    */
   private buildTaxonomyTree(nodes: any[], rootPath?: string[]): TaxonomyNode {
     const root: TaxonomyNode = {
-      id: 'root',
-      name: rootPath?.join(' > ') || 'All Skills',
+      id: "root",
+      name: rootPath?.join(" > ") || "All Skills",
       path: rootPath || [],
       skillCount: 0,
       children: [],
@@ -629,7 +789,7 @@ export class IndexerService {
 
     // Group nodes by parent
     const nodeMap = new Map<string, TaxonomyNode>();
-    nodeMap.set('root', root);
+    nodeMap.set("root", root);
 
     for (const node of nodes) {
       const taxNode: TaxonomyNode = {
@@ -645,7 +805,7 @@ export class IndexerService {
     // Build tree structure
     for (const node of nodes) {
       const taxNode = nodeMap.get(node.id)!;
-      const parentId = node.parentId || 'root';
+      const parentId = node.parentId || "root";
       const parent = nodeMap.get(parentId);
       if (parent) {
         parent.children.push(taxNode);
@@ -659,10 +819,13 @@ export class IndexerService {
   /**
    * Build taxonomy tree from skills
    */
-  private buildTaxonomyTreeFromSkills(skills: any[], rootPath?: string[]): TaxonomyNode {
+  private buildTaxonomyTreeFromSkills(
+    skills: any[],
+    rootPath?: string[],
+  ): TaxonomyNode {
     const root: TaxonomyNode = {
-      id: 'root',
-      name: rootPath?.join(' > ') || 'All Skills',
+      id: "root",
+      name: rootPath?.join(" > ") || "All Skills",
       path: rootPath || [],
       skillCount: 0,
       children: [],
@@ -671,7 +834,9 @@ export class IndexerService {
     const nodeMap = new Map<string, TaxonomyNode>();
 
     for (const skill of skills) {
-      const taxonomy = skill.taxonomy || (skill.primaryPath ? { primaryPath: skill.primaryPath } : null);
+      const taxonomy =
+        skill.taxonomy ||
+        (skill.primaryPath ? { primaryPath: skill.primaryPath } : null);
       if (!taxonomy?.primaryPath) continue;
 
       const skillPath = taxonomy.primaryPath;
@@ -694,7 +859,7 @@ export class IndexerService {
 
       for (const segment of skillPath) {
         currentPath = [...currentPath, segment];
-        const pathKey = currentPath.join('/');
+        const pathKey = currentPath.join("/");
 
         let node = nodeMap.get(pathKey);
         if (!node) {
@@ -755,22 +920,24 @@ export class IndexerService {
           if (skill.externalSource?.repo) {
             sourceSet.add(skill.externalSource.repo);
           }
-          if (skill.source?.type === 'imported' && skill.externalSource?.url) {
+          if (skill.source?.type === "imported" && skill.externalSource?.url) {
             sourceSet.add(skill.externalSource.url);
           }
         }
         sources = sourceSet.size;
       }
 
-      const indexed = skills.filter(s =>
-        s.status === 'active' && (s.taxonomy || s.source?.type === 'imported')
+      const indexed = skills.filter(
+        (s) =>
+          s.status === "active" &&
+          (s.taxonomy || s.source?.type === "imported"),
       ).length;
 
       return {
         totalSkills: skills.length,
         indexedSkills: indexed,
-        rawSkills: skills.filter(s => s.status === 'draft').length,
-        failedSkills: skills.filter(s => s.status === 'deprecated').length,
+        rawSkills: skills.filter((s) => s.status === "draft").length,
+        failedSkills: skills.filter((s) => s.status === "deprecated").length,
         taxonomyNodes,
         relationships,
         sources,
@@ -826,7 +993,7 @@ export class IndexerService {
       force?: boolean;
       autoClassify?: boolean;
       detectRelationships?: boolean;
-    }
+    },
   ): Promise<{
     scraped: ScrapeResult;
     indexed: IndexResult;
@@ -834,7 +1001,9 @@ export class IndexerService {
     skillsAdded: string[];
   }> {
     if (!this.skillBank) {
-      throw new Error('SkillBank required for scrapeAndIndex. Use integrated mode.');
+      throw new Error(
+        "SkillBank required for scrapeAndIndex. Use integrated mode.",
+      );
     }
 
     await this.initialize();
@@ -845,29 +1014,41 @@ export class IndexerService {
     const scraped = await this.scrape(sources, { force: options?.force });
 
     // Step 2: Classify if requested
-    let indexed: IndexResult = { indexed: 0, skipped: 0, failed: 0, errors: [] };
+    let indexed: IndexResult = {
+      indexed: 0,
+      skipped: 0,
+      failed: 0,
+      errors: [],
+    };
     if (options?.autoClassify !== false) {
       indexed = await this.classify({ all: options?.force });
     }
 
     // Step 3: Convert and import into SkillBank
     if (this.db) {
-      const skills = this.db.getAllSkills?.() || [];
+      const skills =
+        (await (this.db.getAllSkills?.() || this.db.listSkills?.())) || [];
       for (const skill of skills) {
-        if (skill.status !== 'indexed' && !options?.force) continue;
+        if (skill.status !== "indexed" && !options?.force) continue;
 
         try {
           const converted = convertIndexerSkill(skill as IndexerSkill);
           await this.skillBank.saveSkill(converted.skill);
           skillsAdded.push(converted.skill.id);
         } catch (err) {
-          indexed.errors.push(`Failed to import ${skill.slug}: ${(err as Error).message}`);
+          indexed.errors.push(
+            `Failed to import ${skill.slug}: ${(err as Error).message}`,
+          );
         }
       }
     }
 
     // Step 4: Detect relationships if requested
-    let relationships: RelationshipResult = { detected: 0, skipped: 0, errors: [] };
+    let relationships: RelationshipResult = {
+      detected: 0,
+      skipped: 0,
+      errors: [],
+    };
     if (options?.detectRelationships !== false) {
       relationships = await this.detectRelationships();
     }
@@ -884,18 +1065,18 @@ export class IndexerService {
    * Import skills from indexer database into SkillBank
    */
   async importFromIndexerDb(options?: {
-    status?: 'raw' | 'indexed' | 'failed';
+    status?: "raw" | "indexed" | "failed";
     limit?: number;
   }): Promise<{ imported: number; failed: number; skills: Skill[] }> {
     if (!this.skillBank) {
-      throw new Error('SkillBank not configured. Use integrated mode.');
+      throw new Error("SkillBank not configured. Use integrated mode.");
     }
 
     await this.initialize();
 
     if (!this.db) {
       throw new Error(
-        'Scraper database not available. Build the scraper module first.'
+        "Scraper database not available. Build the scraper module first.",
       );
     }
 
@@ -937,15 +1118,18 @@ export class IndexerService {
     const configSources = this.globalConfig.indexer.sources;
 
     if (configSources.length > 0) {
-      return configSources.map(url => ({
-        type: 'awesome-list' as const,
+      return configSources.map((url) => ({
+        type: "awesome-list" as const,
         url,
       }));
     }
 
     // Default sources if none configured
     return [
-      { type: 'awesome-list', url: 'https://github.com/VoltAgent/awesome-agent-skills' },
+      {
+        type: "awesome-list",
+        url: "https://github.com/VoltAgent/awesome-agent-skills",
+      },
     ];
   }
 
@@ -953,7 +1137,7 @@ export class IndexerService {
    * Close database connections
    */
   async close(): Promise<void> {
-    if (this.db && typeof this.db.close === 'function') {
+    if (this.db && typeof this.db.close === "function") {
       this.db.close();
     }
     this.db = undefined;
@@ -969,7 +1153,7 @@ export type IndexerConfig = IndexerServiceConfig;
  */
 export function createIntegratedIndexer(
   skillBank: SkillBank,
-  config: Partial<IndexerServiceConfig> = {}
+  config: Partial<IndexerServiceConfig> = {},
 ): IndexerService {
   return new IndexerService(config, skillBank);
 }
@@ -978,7 +1162,7 @@ export function createIntegratedIndexer(
  * Create a standalone IndexerService
  */
 export function createStandaloneIndexer(
-  config: Partial<IndexerServiceConfig> = {}
+  config: Partial<IndexerServiceConfig> = {},
 ): IndexerService {
   return new IndexerService(config);
 }

@@ -73,13 +73,14 @@ export class GitHubClient {
       async () => {
         this.lastRequestTime = Date.now();
 
-        const res = await request(url, {
-          headers: {
-            Authorization: `Bearer ${this.config.githubToken}`,
+        const headers: Record<string, string> = {
             Accept: 'application/vnd.github.v3+json',
             'User-Agent': 'skill-indexer',
-          },
-        });
+        };
+        if (this.config.githubToken) {
+            headers.Authorization = `Bearer ${this.config.githubToken}`;
+        }
+        const res = await request(url, { headers });
 
         // Update rate limit info
         const remaining = res.headers['x-ratelimit-remaining'];

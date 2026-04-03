@@ -251,3 +251,15 @@ export {
   type SyncState,
   type SkillSyncState,
 } from "./sync/index.js";
+
+// Indexer Service
+export {
+  IndexerService,
+  type IndexerServiceConfig,
+  type SkillSource as IndexerSkillSource,
+  type ScrapeResult,
+  type IndexResult,
+  type RelationshipResult,
+  type TaxonomyNode,
+  type IndexerStats,
+} from "./services/indexer.js";

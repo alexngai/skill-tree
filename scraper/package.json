@@ -1,5 +1,5 @@
 {
-  "name": "@skill-tree/indexer",
+  "name": "skill-tree-indexer",
   "version": "0.2.0",
   "description": "AI-powered GitHub skills indexer with hierarchical taxonomy",
   "type": "module",
@@ -7,6 +7,12 @@
   "types": "dist/index.d.ts",
   "bin": {
     "skillindexer": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "tsup",
