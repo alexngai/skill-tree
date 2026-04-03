@@ -78,6 +78,26 @@ export {
   type RelationshipDetectorConfig,
   type DetectedRelationship,
   type RelationshipDetectionResult,
+  // Task templates (agent-workspace TaskTemplate implementations)
+  classificationTemplate,
+  relationshipTemplate,
+  type ClassificationInput,
+  type RelationshipInput,
+  // Templates: prompt builders, output schemas, response parsers
+  buildClassificationPrompt,
+  buildRelationshipPrompt,
+  formatTaxonomyTree,
+  formatTaxonomyNode,
+  parseClassificationResponse,
+  parseRelationshipResponse,
+  extractJSON,
+  ClassificationOutputSchema,
+  RelationshipOutputSchema,
+  type ClassificationOutput,
+  type RelationshipOutput,
+  type OutputMode,
+  CLASSIFICATION_OUTPUT_SPEC,
+  RELATIONSHIP_OUTPUT_SPEC,
 } from './indexer/index.js';
 
 // Embeddings

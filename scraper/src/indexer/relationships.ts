@@ -10,6 +10,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { logger } from '../utils/logger.js';
+import { buildRelationshipPrompt, parseRelationshipResponse } from './templates.js';
 import type {
   DatabaseAdapter,
   RawSkill,
@@ -71,38 +72,6 @@ const RELATIONSHIP_PATTERNS: Record<RelationshipType, RegExp[]> = {
   ],
 };
 
-const AI_RELATIONSHIP_PROMPT = `Analyze the relationship between these two skills and determine if they are related.
-
-## Skill 1: {{skill1_name}}
-{{skill1_description}}
-
-Content (first 500 chars):
-{{skill1_content}}
-
-## Skill 2: {{skill2_name}}
-{{skill2_description}}
-
-Content (first 500 chars):
-{{skill2_content}}
-
-## Instructions
-Determine if these skills have a meaningful relationship. If they do, classify the relationship type.
-
-Relationship types:
-- depends_on: Skill 1 requires Skill 2 to function
-- extends: Skill 1 builds upon or enhances Skill 2
-- alternative: Skill 1 can be used instead of Skill 2
-- related: Skills work well together or share common concepts
-
-Respond with ONLY valid JSON (no markdown):
-{
-  "hasRelationship": true/false,
-  "type": "depends_on" | "extends" | "alternative" | "related",
-  "strength": 0.0-1.0,
-  "reasoning": "Brief explanation of the relationship"
-}
-
-If no meaningful relationship exists, set hasRelationship to false.`;
 
 export class RelationshipDetector {
   private client: Anthropic | null = null;
@@ -415,13 +384,10 @@ export class RelationshipDetector {
       return null;
     }
 
-    const prompt = AI_RELATIONSHIP_PROMPT
-      .replace('{{skill1_name}}', skill1.name)
-      .replace('{{skill1_description}}', skill1.description)
-      .replace('{{skill1_content}}', skill1.content.substring(0, 500))
-      .replace('{{skill2_name}}', skill2.name)
-      .replace('{{skill2_description}}', skill2.description)
-      .replace('{{skill2_content}}', skill2.content.substring(0, 500));
+    const prompt = buildRelationshipPrompt({
+      skill1: { name: skill1.name, description: skill1.description, content: skill1.content.substring(0, 500) },
+      skill2: { name: skill2.name, description: skill2.description, content: skill2.content.substring(0, 500) },
+    });
 
     try {
       const response = await this.client.messages.create({
@@ -435,7 +401,7 @@ export class RelationshipDetector {
         return null;
       }
 
-      const data = JSON.parse(content.text);
+      const data = parseRelationshipResponse(content.text);
 
       if (!data.hasRelationship) {
         return null;
@@ -444,9 +410,9 @@ export class RelationshipDetector {
       return {
         sourceSkillId: skill1.id,
         targetSkillId: skill2.id,
-        type: data.type,
-        strength: data.strength,
-        reasoning: data.reasoning,
+        type: data.type as RelationshipType || 'related',
+        strength: data.strength ?? 0.7,
+        reasoning: data.reasoning ?? '',
       };
     } catch (err) {
       logger.error(`AI relationship detection failed: ${err}`);

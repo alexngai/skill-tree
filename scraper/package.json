@@ -1,6 +1,6 @@
 {
   "name": "skill-tree-indexer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "AI-powered GitHub skills indexer with hierarchical taxonomy",
   "type": "module",
   "main": "dist/index.js",
@@ -24,7 +24,11 @@
     "test:coverage": "vitest run --coverage",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/database/migrate.ts",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "prepublishOnly": "npm run build",
+    "version:patch": "npm version patch && git push && git push --tags",
+    "version:minor": "npm version minor && git push && git push --tags",
+    "version:major": "npm version major && git push && git push --tags"
   },
   "keywords": [
     "skills",
@@ -36,7 +40,7 @@
     "agents",
     "acp"
   ],
-  "author": "",
+  "author": "Alex Ngai",
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
@@ -53,7 +57,8 @@
     "picocolors": "^1.1.1",
     "undici": "^7.3.0",
     "uuid": "^11.0.5",
-    "zod": "^3.24.1"
+    "zod": "^3.24.1",
+    "agent-workspace": "^0.1.4"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",

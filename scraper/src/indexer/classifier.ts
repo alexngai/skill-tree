@@ -4,68 +4,12 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { logger } from '../utils/logger.js';
+import {
+  buildClassificationPrompt,
+  formatTaxonomyTree,
+  parseClassificationResponse,
+} from './templates.js';
 import type { RawSkill, ClassificationResult, TaxonomyTree } from '../types/index.js';
-
-const CLASSIFICATION_PROMPT = `You are an expert at organizing software development skills into a hierarchical taxonomy.
-
-Given a skill definition, classify it into the most appropriate category path(s).
-
-## Skill to Classify
-
-Name: {{name}}
-Description: {{description}}
-
-Content (first 2000 chars):
-{{content}}
-
-## Current Taxonomy
-{{taxonomy}}
-
-## Instructions
-
-1. Determine the PRIMARY category path where this skill best fits
-2. Optionally suggest SECONDARY paths if the skill fits multiple categories
-3. If no existing category fits well, suggest a NEW category with reasoning
-4. Identify any potential relationships to other skills based on the content
-
-## Category Guidelines
-
-Use these top-level categories:
-- Development (programming, frameworks, testing)
-- Infrastructure (cloud, DevOps, containers)
-- AI-ML (machine learning, LLMs, data science)
-- Productivity (automation, workflows, tools)
-- Communication (messaging, email, social)
-- Data (databases, analytics, visualization)
-- Security (auth, encryption, scanning)
-- Integration (APIs, webhooks, connectors)
-
-Create subcategories as needed (2-4 levels deep).
-
-## Response Format
-
-Respond with ONLY valid JSON (no markdown code blocks):
-
-{
-  "primaryPath": ["Category", "Subcategory", "SubSubcategory"],
-  "secondaryPaths": [["AltCategory", "AltSub"]],
-  "confidence": 0.85,
-  "reasoning": "This skill is primarily about X because...",
-  "suggestedNewCategories": [
-    {
-      "path": ["New", "Category"],
-      "reasoning": "Why this category should exist"
-    }
-  ],
-  "relationships": [
-    {
-      "skillSlug": "related-skill-name",
-      "type": "extends",
-      "reasoning": "How they relate"
-    }
-  ],
-  "suggestedTags": ["tag1", "tag2", "tag3"]
-}`;
 
 export interface ClassifierConfig {
   apiKey: string;
@@ -157,70 +101,36 @@ export class SkillClassifier {
   /**
    * Build the classification prompt
    */
-  private buildPrompt(skill: RawSkill, taxonomy: TaxonomyTree): string {
-    const taxonomyStr = this.formatTaxonomy(taxonomy);
-    const contentPreview = skill.content.substring(0, 2000);
-
-    return CLASSIFICATION_PROMPT
-      .replace('{{name}}', skill.name)
-      .replace('{{description}}', skill.description)
-      .replace('{{content}}', contentPreview)
-      .replace('{{taxonomy}}', taxonomyStr);
+  buildPrompt(skill: RawSkill, taxonomy: TaxonomyTree): string {
+    return buildClassificationPrompt({
+      name: skill.name,
+      description: skill.description,
+      content: skill.content.substring(0, 2000),
+      taxonomy: this.formatTaxonomy(taxonomy),
+    });
   }
 
   /**
    * Format taxonomy tree for prompt
    */
-  private formatTaxonomy(tree: TaxonomyTree, indent = 0): string {
-    const lines: string[] = [];
-    const prefix = '  '.repeat(indent);
-
-    if (tree.node.name !== 'Root') {
-      const skillCount = tree.node.skillCount > 0 ? ` (${tree.node.skillCount} skills)` : '';
-      lines.push(`${prefix}- ${tree.node.name}${skillCount}`);
-    }
-
-    for (const child of tree.children) {
-      lines.push(this.formatTaxonomy(child, indent + 1));
-    }
-
-    return lines.join('\n') || '(empty taxonomy - suggest initial categories)';
+  formatTaxonomy(tree: TaxonomyTree, indent = 0): string {
+    return formatTaxonomyTree(tree, indent);
   }
 
   /**
    * Parse Claude's response into ClassificationResult
    */
-  private parseResponse(text: string): ClassificationResult {
-    // Clean up response - remove markdown code blocks if present
-    let cleanText = text.trim();
-    if (cleanText.startsWith('```')) {
-      cleanText = cleanText.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
-    }
-
+  parseResponse(text: string): ClassificationResult {
     try {
-      const data = JSON.parse(cleanText);
-
-      // Validate required fields
-      if (!Array.isArray(data.primaryPath) || data.primaryPath.length === 0) {
-        throw new Error('Missing or invalid primaryPath');
-      }
-
-      if (typeof data.confidence !== 'number') {
-        data.confidence = 0.8; // Default confidence
-      }
-
-      if (typeof data.reasoning !== 'string') {
-        data.reasoning = 'No reasoning provided';
-      }
-
+      const data = parseClassificationResponse(text);
       return {
         primaryPath: data.primaryPath,
-        secondaryPaths: Array.isArray(data.secondaryPaths) ? data.secondaryPaths : [],
-        confidence: Math.max(0, Math.min(1, data.confidence)),
-        reasoning: data.reasoning,
+        secondaryPaths: data.secondaryPaths ?? [],
+        confidence: data.confidence ?? 0.8,
+        reasoning: data.reasoning ?? 'No reasoning provided',
         suggestedNewCategories: data.suggestedNewCategories,
         relationships: data.relationships,
-        suggestedTags: Array.isArray(data.suggestedTags) ? data.suggestedTags : [],
+        suggestedTags: data.suggestedTags ?? [],
       };
     } catch (err) {
       logger.error(`Failed to parse classification response: ${text}`);

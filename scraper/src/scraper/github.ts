@@ -78,7 +78,7 @@ export class GitHubClient {
             'User-Agent': 'skill-indexer',
         };
         if (this.config.githubToken) {
-            headers.Authorization = `Bearer ${this.config.githubToken}`;
+            headers['Authorization'] = `Bearer ${this.config.githubToken}`;
         }
         const res = await request(url, { headers });
 
