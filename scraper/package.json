@@ -1,6 +1,6 @@
 {
   "name": "skill-tree-indexer",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "AI-powered GitHub skills indexer with hierarchical taxonomy",
   "type": "module",
   "main": "dist/index.js",
