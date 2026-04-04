@@ -129,7 +129,7 @@ export class SkillClassifier {
         confidence: data.confidence ?? 0.8,
         reasoning: data.reasoning ?? 'No reasoning provided',
         suggestedNewCategories: data.suggestedNewCategories,
-        relationships: data.relationships,
+        relationships: data.relationships as ClassificationResult['relationships'],
         suggestedTags: data.suggestedTags ?? [],
       };
     } catch (err) {

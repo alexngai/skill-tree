@@ -128,7 +128,7 @@ export const ClassificationOutputSchema = z.object({
   })).optional(),
   relationships: z.array(z.object({
     skillSlug: z.string(),
-    type: z.enum(['depends_on', 'extends', 'alternative', 'related']),
+    type: z.string(),
     reasoning: z.string(),
   })).optional(),
   suggestedTags: z.array(z.string()).optional().default([]),
