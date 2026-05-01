@@ -45,8 +45,7 @@ export type SkillBankToServingEvent =
  *
  * `skill:used`, `skill:feedback`, and `skill:requested` were removed when
  * skill-tree dropped its `SkillMetrics` model — usage tracking is now
- * external (e.g., cognitive-core's `playbook.evolution.*`). See
- * docs/SKILL_TREE_METRICS_DEPRECATION.md.
+ * external (e.g., cognitive-core's `playbook.evolution.*`).
  */
 export type ServingToSkillBankEvent =
   | { type: 'loadout:changed'; state: LoadoutState };

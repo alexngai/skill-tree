@@ -833,8 +833,7 @@ async function runTests() {
   // ===========================================================================
 
   // `loadout use` was removed alongside SkillMetrics deprecation —
-  // it claimed to "record usage" but only updated LRU. See
-  // docs/SKILL_TREE_METRICS_DEPRECATION.md.
+  // it claimed to "record usage" but only updated LRU.
 
   // ===========================================================================
   // Loadout CLI - Get

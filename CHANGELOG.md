@@ -95,7 +95,3 @@ If your code references any removed type or filter:
 Conflict resolution in the sync layer now uses `skill.updatedAt` (the
 "newer wins" semantics it should have had all along) instead of
 `skill.metrics.lastUsed`.
-
-See `docs/SKILL_TREE_METRICS_DEPRECATION.md` in the openhive monorepo
-for the full design rationale and four-phase rollout plan (this is
-phases 1+2; phase 3 updates cognitive-core's `convertPlaybookToSkill`).

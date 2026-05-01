@@ -629,8 +629,7 @@ export class SkillBank {
    * The `loadout:changed` event is currently the only one we react to.
    * Earlier versions also handled `skill:used` / `skill:feedback` to mutate
    * `Skill.metrics`, but skill-tree no longer tracks per-skill usage —
-   * cognitive-core owns that signal via `playbook.evolution.*`. See
-   * docs/SKILL_TREE_METRICS_DEPRECATION.md.
+   * cognitive-core owns that signal via `playbook.evolution.*`.
    */
   private async handleServingEvent(event: ServingToSkillBankEvent): Promise<void> {
     switch (event.type) {
