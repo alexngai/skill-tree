@@ -130,6 +130,111 @@ async function runTests() {
     }
   });
 
+  section('LoadoutCompiler - include presence guarantee');
+
+  await test('include surfaces skills that other filters would have dropped', async () => {
+    // include must guarantee presence regardless of tag/status filters.
+    // Without this guarantee, calling code can't reliably express
+    // "always include this specific skill plus whatever else matches."
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    const compiler = new LoadoutCompiler(storage);
+
+    await storage.saveSkill(createTestSkill({ id: 'security-1', tags: ['security'] }));
+    await storage.saveSkill(createTestSkill({ id: 'security-2', tags: ['security'] }));
+    // off-tag skill that wouldn't match the tag filter
+    await storage.saveSkill(createTestSkill({ id: 'off-tag', tags: ['unrelated'] }));
+
+    const result = await compiler.compile({
+      tags: ['security'],
+      include: ['off-tag'],
+    });
+
+    const ids = result.map((s) => s.id).sort();
+    expect(ids).toEqual(['off-tag', 'security-1', 'security-2'].sort());
+  });
+
+  await test('include preserves the order specified in the include list', async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    const compiler = new LoadoutCompiler(storage);
+
+    await storage.saveSkill(createTestSkill({ id: 'a' }));
+    await storage.saveSkill(createTestSkill({ id: 'b' }));
+    await storage.saveSkill(createTestSkill({ id: 'c' }));
+
+    const result = await compiler.compile({ include: ['c', 'a', 'b'] });
+    expect(result.map((s) => s.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  await test('exclude wins over include when an ID appears in both', async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    const compiler = new LoadoutCompiler(storage);
+
+    await storage.saveSkill(createTestSkill({ id: 'shared-id' }));
+    await storage.saveSkill(createTestSkill({ id: 'other' }));
+
+    const result = await compiler.compile({
+      include: ['shared-id', 'other'],
+      exclude: ['shared-id'],
+    });
+
+    const ids = result.map((s) => s.id);
+    expect(ids).toContain('other');
+    expect(ids).not.toContain('shared-id');
+  });
+
+  await test('include + maxSkills: include.length restricts to exactly the included set', async () => {
+    // Documented "restrict to N specific skills" pattern.
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    const compiler = new LoadoutCompiler(storage);
+
+    for (const id of ['a', 'b', 'c', 'd', 'e']) {
+      await storage.saveSkill(createTestSkill({ id }));
+    }
+
+    const targets = ['c', 'a'];
+    const result = await compiler.compile({
+      include: targets,
+      maxSkills: targets.length,
+    });
+
+    expect(result.map((s) => s.id)).toEqual(targets);
+  });
+
+  await test('include silently drops IDs that do not exist in storage', async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    const compiler = new LoadoutCompiler(storage);
+
+    await storage.saveSkill(createTestSkill({ id: 'real' }));
+
+    const result = await compiler.compile({
+      include: ['real', 'imaginary'],
+    });
+
+    expect(result.map((s) => s.id)).toEqual(['real']);
+  });
+
+  await test('include of an inactive (non-default-status) skill is honored', async () => {
+    // Default status filter is ['active']. A draft skill listed in
+    // include should still appear — presence guarantee overrides
+    // status filtering.
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    const compiler = new LoadoutCompiler(storage);
+
+    await storage.saveSkill(createTestSkill({ id: 'active-skill', status: 'active' }));
+    await storage.saveSkill(createTestSkill({ id: 'draft-skill', status: 'draft' }));
+
+    const result = await compiler.compile({ include: ['draft-skill'] });
+
+    const ids = result.map((s) => s.id);
+    expect(ids).toContain('draft-skill');
+  });
+
   section('LoadoutCompiler - applyTagFilters()');
 
   await test('filters by tags (any match)', async () => {

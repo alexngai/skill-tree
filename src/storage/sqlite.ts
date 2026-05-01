@@ -105,14 +105,28 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       )
     `);
 
-    // Drop legacy metrics column from existing installs (no-op when fresh).
-    // SQLite >= 3.35 supports DROP COLUMN; older versions silently fail
-    // and leave the column as harmless dead weight (no longer read or
-    // written by any code path).
+    // Drop legacy `metrics` column from pre-0.2 installs.
+    //
+    // Important: the legacy v1 schema declared `metrics TEXT NOT NULL`
+    // with no default. If we just leave the column in place on SQLite
+    // versions where DROP COLUMN isn't supported, every subsequent
+    // INSERT (which now omits `metrics`) would violate that NOT NULL
+    // constraint. Robust path:
+    //   1. Try DROP COLUMN — works on SQLite >= 3.35.
+    //   2. On failure, check via PRAGMA whether the column still exists.
+    //      If yes, rebuild the table from a CREATE-NEW + INSERT-FROM-OLD
+    //      + DROP-OLD + RENAME inside a transaction.
     try {
       db.exec('ALTER TABLE skills DROP COLUMN metrics');
     } catch {
-      // Column already absent or SQLite version doesn't support DROP COLUMN.
+      const cols = db
+        .prepare('PRAGMA table_info(skills)')
+        .all() as Array<{ name: string }>;
+      if (cols.some((c) => c.name === 'metrics')) {
+        this.rebuildSkillsTableWithoutMetrics(db, cols);
+      }
+      // If metrics column is already absent, the catch was a no-op and
+      // we're done.
     }
 
     // Skill versions table (stores all versions)
@@ -308,6 +322,80 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       }
 
       db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
+    }
+  }
+
+  /**
+   * Rebuild the `skills` table without the legacy `metrics` column.
+   *
+   * Used as the fallback path on SQLite < 3.35 where ALTER TABLE DROP
+   * COLUMN isn't supported. Uses the standard "table dance" pattern:
+   * CREATE NEW → INSERT FROM OLD → DROP OLD → RENAME, inside a single
+   * transaction so a partial state can't outlive a crash.
+   *
+   * The `existingCols` arg is the full PRAGMA table_info output for the
+   * legacy table — we use it to figure out which columns to copy. Some
+   * legacy installs may have a subset of the current schema's columns
+   * (e.g., taxonomy/external_source were added in v2, related in v3),
+   * so we only copy columns that exist on both sides.
+   */
+  private rebuildSkillsTableWithoutMetrics(
+    db: DatabaseType,
+    existingCols: Array<{ name: string }>,
+  ): void {
+    const NEW_SCHEMA_COLUMNS = [
+      'id',
+      'version',
+      'name',
+      'description',
+      'instructions',
+      'related',
+      'author',
+      'tags',
+      'created_at',
+      'updated_at',
+      'status',
+      'parent_version',
+      'derived_from',
+      'source',
+      'taxonomy',
+      'external_source',
+    ];
+    const sourceNames = new Set(existingCols.map((c) => c.name));
+    const copyable = NEW_SCHEMA_COLUMNS.filter((c) => sourceNames.has(c));
+    const copyList = copyable.join(', ');
+
+    db.exec('BEGIN');
+    try {
+      db.exec(`
+        CREATE TABLE skills_new (
+          id TEXT PRIMARY KEY,
+          version TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT,
+          instructions TEXT NOT NULL DEFAULT '',
+          related TEXT,
+          author TEXT NOT NULL,
+          tags TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          status TEXT NOT NULL,
+          parent_version TEXT,
+          derived_from TEXT,
+          source TEXT,
+          taxonomy TEXT,
+          external_source TEXT
+        )
+      `);
+      db.exec(
+        `INSERT INTO skills_new (${copyList}) SELECT ${copyList} FROM skills`,
+      );
+      db.exec('DROP TABLE skills');
+      db.exec('ALTER TABLE skills_new RENAME TO skills');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
     }
   }
 
@@ -1049,7 +1137,6 @@ interface SkillRow {
   status: string;
   parent_version: string | null;
   derived_from: string | null;
-  metrics: string;
   source: string | null;
   taxonomy: string | null;
   external_source: string | null;

@@ -29,9 +29,23 @@ export type SkillState = 'available' | 'expanded' | 'pending';
  */
 export interface LoadoutCriteria {
   // === Explicit Selection ===
-  /** Always include these skill IDs */
+  /**
+   * Always include these skill IDs in the result, regardless of other
+   * filters (status, tags, author, relationships, etc.). Missing skills
+   * are fetched from storage on demand. The list is treated as a SET +
+   * order hint — included skills come first in the order they appear
+   * here, then the rest of the filtered set.
+   *
+   * `exclude` wins over `include`: IDs listed in both are excluded.
+   *
+   * For "restrict to exactly these N skills" semantics, combine
+   * `include: [...]` with `maxSkills: include.length`.
+   */
   include?: string[];
-  /** Never include these skill IDs */
+  /**
+   * Drop these skill IDs from the result. Wins over `include` —
+   * an ID in both lists is excluded.
+   */
   exclude?: string[];
 
   // === Filter-Based ===

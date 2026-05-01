@@ -607,6 +607,97 @@ async function runTests() {
     adapter.close();
   });
 
+  test('legacy schema with metrics NOT NULL column gets rebuilt without breaking subsequent INSERTs', async () => {
+    // Use a fresh path to avoid any connection-leak interference from
+    // prior tests that share `testDbPath`.
+    const localDir = path.join(os.tmpdir(), `skill-tree-legacy-metrics-${Date.now()}`);
+    fs.mkdirSync(localDir, { recursive: true });
+    const localDbPath = path.join(localDir, '.legacy-metrics.db');
+
+    // Simulate a pre-0.2 install: full v3 schema PLUS the legacy
+    // `metrics TEXT NOT NULL` column with no default. On SQLite < 3.35
+    // (where DROP COLUMN isn't supported) this would otherwise leave
+    // the column in place, blocking subsequent INSERTs.
+    const Database = (await import('better-sqlite3')).default;
+    const db = new Database(localDbPath);
+
+    db.exec(`
+      CREATE TABLE schema_version (version INTEGER PRIMARY KEY);
+      INSERT INTO schema_version VALUES (3);
+
+      CREATE TABLE skills (
+        id TEXT PRIMARY KEY,
+        version TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT,
+        instructions TEXT NOT NULL DEFAULT '',
+        related TEXT,
+        author TEXT NOT NULL,
+        tags TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        status TEXT NOT NULL,
+        parent_version TEXT,
+        derived_from TEXT,
+        metrics TEXT NOT NULL,
+        source TEXT,
+        taxonomy TEXT,
+        external_source TEXT
+      );
+    `);
+
+    // Seed with a row that carries metrics
+    db.prepare(`
+      INSERT INTO skills (
+        id, version, name, description, instructions, related, author,
+        tags, created_at, updated_at, status, parent_version,
+        derived_from, metrics, source, taxonomy, external_source
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      )
+    `).run(
+      'legacy-skill',
+      '1.0.0',
+      'Legacy Skill',
+      'Description',
+      'Instructions',
+      null,
+      'author',
+      '[]',
+      '2025-01-01T00:00:00Z',
+      '2025-01-01T00:00:00Z',
+      'active',
+      null,
+      null,
+      '{"usageCount":0,"successRate":0,"feedbackScores":[]}',
+      null,
+      null,
+      null,
+    );
+    db.close();
+
+    // Open with the new adapter — should drop or rebuild around the
+    // legacy column, regardless of SQLite version
+    const adapter = new SQLiteStorageAdapter({ dbPath: localDbPath });
+    await adapter.initialize();
+
+    // Existing data survives
+    const legacy = await adapter.getSkill('legacy-skill');
+    assert(legacy !== null, 'Should retrieve legacy skill after migration');
+    assertEqual(legacy?.id, 'legacy-skill');
+    assertEqual(legacy?.name, 'Legacy Skill');
+
+    // Critical: a fresh saveSkill must succeed. If the metrics column is
+    // still around with NOT NULL no default, this is where we'd see
+    // "NOT NULL constraint failed: skills.metrics".
+    await adapter.saveSkill(createTestSkill('post-migration-skill'));
+    const fresh = await adapter.getSkill('post-migration-skill');
+    assert(fresh !== null, 'Should be able to save new skills after legacy-schema migration');
+
+    adapter.close();
+    fs.rmSync(localDir, { recursive: true, force: true });
+  });
+
   // ============================================
   // Edge Cases
   // ============================================

@@ -40,7 +40,24 @@ export class LoadoutCompiler {
   }
 
   /**
-   * Main entry point - compile skills from criteria
+   * Main entry point - compile skills from criteria.
+   *
+   * Filter pipeline order:
+   *   1. status (initial query)
+   *   2. exclude (drop matching IDs)
+   *   3. tags / tagsAll
+   *   4. author
+   *   5. semantic (currently no-op)
+   *   6. relationships (rootSkills traversal)
+   *   7. **include** — presence guarantee: ensures every ID in the
+   *      include list is in the result regardless of the filters above,
+   *      fetching missing ones from storage as needed. `exclude` still
+   *      wins (excluded IDs are removed from the include list before
+   *      this step).
+   *   8. limits (maxSkills, maxTokens)
+   *
+   * For "restrict to exactly these skills" semantics, combine
+   * `include: [...]` with `maxSkills: include.length`.
    */
   async compile(criteria: LoadoutCriteria): Promise<Skill[]> {
     // Start with all skills matching status filter
@@ -53,6 +70,7 @@ export class LoadoutCompiler {
     candidates = this.applyQualityFilters(candidates, criteria);
     candidates = await this.applySemanticFilters(candidates, criteria);
     candidates = await this.applyRelationshipFilters(candidates, criteria);
+    candidates = await this.ensureIncludedPresent(candidates, criteria);
     candidates = this.applyLimits(candidates, criteria);
 
     return candidates;
@@ -113,7 +131,9 @@ export class LoadoutCompiler {
   // ===========================================================================
 
   /**
-   * Apply explicit include/exclude filters
+   * Apply explicit exclude filter. Include is handled separately at the
+   * compile level (see `ensureIncludedPresent`) so it can guarantee
+   * presence regardless of the other filters in this method or below.
    */
   applyExplicitFilters(skills: Skill[], criteria: LoadoutCriteria): Skill[] {
     let result = skills;
@@ -122,24 +142,6 @@ export class LoadoutCompiler {
     if (criteria.exclude && criteria.exclude.length > 0) {
       const excludeSet = new Set(criteria.exclude);
       result = result.filter((s) => !excludeSet.has(s.id));
-    }
-
-    // If include is specified, only keep those (but we already filtered from all skills)
-    // Include acts as an additive filter - ensure these are present
-    if (criteria.include && criteria.include.length > 0) {
-      const includeSet = new Set(criteria.include);
-      const currentIds = new Set(result.map((s) => s.id));
-
-      // Keep skills that are either already included OR in the include list
-      // We need to fetch any missing included skills
-      const includedSkills = result.filter((s) => includeSet.has(s.id));
-      const otherSkills = result.filter((s) => !includeSet.has(s.id));
-
-      // For now, just filter to include list if provided
-      // In a full implementation, we might fetch missing skills
-      if (includedSkills.length > 0) {
-        result = [...includedSkills, ...otherSkills];
-      }
     }
 
     return result;
@@ -262,6 +264,56 @@ export class LoadoutCompiler {
 
     // Return skills in result set, preserving order from original skills array
     return skills.filter((s) => result.has(s.id));
+  }
+
+  /**
+   * Ensure every ID in `criteria.include` is present in the result,
+   * regardless of which earlier filter would have dropped it. Missing
+   * skills are fetched directly from storage.
+   *
+   * `criteria.exclude` still wins: an ID listed in both `include` and
+   * `exclude` is treated as excluded (consistent with openteams' "deny
+   * wins" inheritance rule on permissions).
+   *
+   * Included skills are placed at the front of the result, preserving
+   * the order of `criteria.include`. Other skills retain their relative
+   * order behind them.
+   */
+  async ensureIncludedPresent(
+    current: Skill[],
+    criteria: LoadoutCriteria,
+  ): Promise<Skill[]> {
+    if (!criteria.include?.length) return current;
+
+    const excludeSet = new Set(criteria.exclude ?? []);
+    const effectiveInclude = criteria.include.filter(
+      (id) => !excludeSet.has(id),
+    );
+    if (effectiveInclude.length === 0) return current;
+
+    const currentById = new Map(current.map((s) => [s.id, s]));
+    const ordered: Skill[] = [];
+
+    for (const id of effectiveInclude) {
+      const existing = currentById.get(id);
+      if (existing) {
+        ordered.push(existing);
+        currentById.delete(id);
+        continue;
+      }
+      // Not in the filtered set — fetch from storage to honor the
+      // presence guarantee.
+      const fetched = await this.storage.getSkill(id);
+      if (fetched) {
+        ordered.push(fetched);
+      }
+      // If the ID doesn't exist in storage at all, silently drop it —
+      // there's nothing to include.
+    }
+
+    // Append the rest (skills that were in `current` but not in include)
+    // in their original order.
+    return [...ordered, ...currentById.values()];
   }
 
   /**

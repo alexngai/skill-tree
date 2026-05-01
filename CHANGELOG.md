@@ -2,6 +2,28 @@
 
 ## 0.2.0 (BREAKING)
 
+### Changed
+
+- **`LoadoutCriteria.include` semantics fixed.** Pre-0.2, `include` was an
+  additive ordering hint that put listed skills at the front of the result —
+  but the included skills could still be silently dropped by subsequent
+  filters (status, tags, author, relationships). The "you can request a
+  skill that's then thrown away" behavior contradicted both the field name
+  and the in-source comment.
+  
+  In 0.2, `include` is a **presence guarantee**: every ID listed is in the
+  result regardless of other filters. Missing skills are fetched from
+  storage on demand. `exclude` still wins (an ID in both lists is excluded,
+  consistent with openteams' "deny wins" pattern). Order in the include
+  list is preserved.
+  
+  For "restrict to exactly these N skills" semantics, combine
+  `include: [...]` with `maxSkills: include.length`.
+  
+  This is technically a behavior change, but it changes broken behavior to
+  intended behavior — pre-0.2 callers who relied on the old reorder-then-drop
+  semantics weren't getting useful results.
+
 ### Removed
 
 - **`Skill.metrics` field** — was a snapshot, never live-updated by any
@@ -36,10 +58,16 @@
 
 ### Storage migration
 
-The SQLite cache schema (`storage/sqlite.ts`) drops the `metrics` column
-on init via `ALTER TABLE skills DROP COLUMN metrics`. SQLite 3.35+ runs
-the migration cleanly; older versions silently fail and leave the
-column as harmless dead weight (no longer read or written).
+The SQLite cache schema (`storage/sqlite.ts`) drops the legacy `metrics`
+column on init. Two paths:
+- **SQLite ≥ 3.35:** `ALTER TABLE skills DROP COLUMN metrics` runs and
+  cleanly removes the column.
+- **SQLite < 3.35:** DROP COLUMN isn't supported, so the adapter falls
+  back to a "table dance" — CREATE NEW → INSERT FROM OLD → DROP OLD →
+  RENAME, inside a transaction. This is necessary because the legacy
+  schema declared `metrics TEXT NOT NULL` with no default; without the
+  rebuild, new INSERTs (which omit `metrics`) would violate the NOT
+  NULL constraint.
 
 The filesystem adapter no longer reads or writes `metrics` to the
 `.skilltree.json` sidecar. Skills loaded from existing installs lose

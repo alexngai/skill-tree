@@ -17,10 +17,15 @@ Live usage tracking belongs to systems that observe agents running:
 
 If you need ranked loadouts driven by live metrics, query that system
 first, then pass the resulting skill IDs to skill-tree's loadout compile
-via `include: [...]`. skill-tree's `LoadoutCriteria` no longer supports
-`minSuccessRate` or `priorityOrder: 'usage' | 'successRate' | 'recent'` —
-the only recognized `priorityOrder` value is `'relevance'`, currently a
-no-op pending semantic ranking.
+via `include: [...]`. As of 0.2, `include` is a **presence guarantee** —
+every ID listed is in the result regardless of other filters, in the
+order specified. Combine with `maxSkills: include.length` for "exactly
+these N skills" semantics.
+
+skill-tree's `LoadoutCriteria` no longer supports `minSuccessRate` or
+`priorityOrder: 'usage' | 'successRate' | 'recent'` — the only
+recognized `priorityOrder` value is `'relevance'`, currently a no-op
+pending semantic ranking.
 
 See `CHANGELOG.md` for the full migration guide.
 
@@ -95,7 +100,6 @@ interface Skill {
   instructions: string;          // Free-form markdown body (the SKILL.md content)
   tags: string[];                // Categorization
   status: SkillStatus;           // 'draft' | 'active' | 'deprecated' | 'experimental'
-  metrics: SkillMetrics;         // Usage tracking
   // ... namespace, taxonomy, lineage, serving metadata
 }
 ```
