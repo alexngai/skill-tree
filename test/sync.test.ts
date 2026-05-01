@@ -52,12 +52,6 @@ function createSampleSkill(overrides?: Partial<Skill>): Skill {
     createdAt: new Date('2024-01-15T10:00:00Z'),
     updatedAt: new Date('2024-01-15T10:00:00Z'),
     status: 'active',
-    metrics: {
-      usageCount: 5,
-      successRate: 0.8,
-      feedbackScores: [4, 5, 4],
-      lastUsed: new Date('2024-01-16T10:00:00Z'),
-    },
     source: {
       type: 'extracted',
       sessionId: 'session-123',
@@ -482,19 +476,6 @@ async function runTests() {
     assertTrue(retrieved!.localVersion.updatedAt instanceof Date);
     assertTrue(retrieved!.remoteVersion.createdAt instanceof Date);
     assertTrue(retrieved!.remoteVersion.updatedAt instanceof Date);
-  });
-
-  await test('preserves metrics.lastUsed date', async () => {
-    await cleanup();
-    const store = new ConflictStore(TEST_DIR);
-    await store.initialize();
-
-    const conflict = createSampleConflict('test-skill');
-    await store.saveConflict(conflict);
-
-    const retrieved = await store.getConflict('test-skill');
-    assertNotNull(retrieved);
-    assertTrue(retrieved!.localVersion.metrics.lastUsed instanceof Date);
   });
 
   await test('preserves source.importedAt date', async () => {

@@ -39,8 +39,6 @@ export interface SkillSelector {
   tags?: string[];
   /** Include skills matching this status */
   status?: ('active' | 'experimental')[];
-  /** Minimum success rate to include */
-  minSuccessRate?: number;
   /** Maximum number of skills to include */
   limit?: number;
 }

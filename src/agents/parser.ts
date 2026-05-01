@@ -80,11 +80,6 @@ export class AgentsParser {
       createdAt: defaults?.createdAt || now,
       updatedAt: now,
       status: 'active',
-      metrics: defaults?.metrics || {
-        usageCount: 0,
-        successRate: 0,
-        feedbackScores: [],
-      },
       source: {
         type: 'imported',
         location: 'AGENTS.md',

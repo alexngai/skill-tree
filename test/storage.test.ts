@@ -26,11 +26,6 @@ function createSampleSkill(overrides?: Partial<Skill>): Skill {
     createdAt: new Date('2024-01-15T10:00:00Z'),
     updatedAt: new Date('2024-01-15T10:00:00Z'),
     status: 'active',
-    metrics: {
-      usageCount: 5,
-      successRate: 0.8,
-      feedbackScores: [4, 5, 4],
-    },
     ...overrides,
   };
 }

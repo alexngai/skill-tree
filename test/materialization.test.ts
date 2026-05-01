@@ -25,11 +25,6 @@ function createTestSkill(id: string, name: string = `Test Skill ${id}`): Skill {
     createdAt: new Date('2025-01-01'),
     updatedAt: new Date('2025-01-15'),
     status: 'active',
-    metrics: {
-      usageCount: 0,
-      successRate: 0,
-      feedbackScores: [],
-    },
   };
 }
 

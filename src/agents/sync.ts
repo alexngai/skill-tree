@@ -250,7 +250,6 @@ export class AgentsSync {
       ...incoming,
       id: existing.id, // Keep existing ID
       createdAt: existing.createdAt, // Preserve creation date
-      metrics: existing.metrics, // Preserve usage metrics
       source: incoming.source || existing.source,
       parentVersion: existing.version, // Track update lineage
     };

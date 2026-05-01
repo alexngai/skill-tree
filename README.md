@@ -2,6 +2,28 @@
 
 A TypeScript library for managing agent skill versions and evolution. Store, version, serve, sync, and federate reusable skills for AI agents.
 
+## Metrics ownership (as of 0.2.0)
+
+skill-tree does **not** track per-skill usage metrics. The `Skill` shape no
+longer carries `metrics` — historical fields like `usageCount`, `successRate`,
+`lastUsed`, `feedbackScores` lived on it but were never updated by any code
+path in skill-tree, and the snapshots that consumers wrote at publish time
+drifted from the live data.
+
+Live usage tracking belongs to systems that observe agents running:
+- **cognitive-core** (`playbook.evolution.successCount` / `failureCount`,
+  `playbook.confidence`) is the canonical home. `recordSuccess` and
+  `recordFailure` mutate it on every trajectory.
+
+If you need ranked loadouts driven by live metrics, query that system
+first, then pass the resulting skill IDs to skill-tree's loadout compile
+via `include: [...]`. skill-tree's `LoadoutCriteria` no longer supports
+`minSuccessRate` or `priorityOrder: 'usage' | 'successRate' | 'recent'` —
+the only recognized `priorityOrder` value is `'relevance'`, currently a
+no-op pending semantic ranking.
+
+See `CHANGELOG.md` for the full migration guide.
+
 ## Overview
 
 skill-tree helps you build and maintain a library of reusable skills for AI agents by:
@@ -45,7 +67,6 @@ await bank.saveSkill({
   createdAt: new Date(),
   updatedAt: new Date(),
   status: 'active',
-  metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
 } as Skill);
 
 // Search for skills

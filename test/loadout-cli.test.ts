@@ -156,7 +156,6 @@ function createTestSkillObj(overrides: Partial<Skill> = {}): Skill {
     createdAt: new Date(),
     updatedAt: new Date(),
     status: (overrides.status as any) || 'active',
-    metrics: overrides.metrics || { usageCount: 0, successRate: 0, feedbackScores: [] },
     relationships: overrides.relationships || [],
     ...(overrides as any),
   } as Skill;
@@ -369,7 +368,6 @@ async function runTests() {
     assertContains(stdout, 'set');
     assertContains(stdout, 'expand');
     assertContains(stdout, 'collapse');
-    assertContains(stdout, 'use');
     assertContains(stdout, 'get');
     assertContains(stdout, 'render');
     assertContains(stdout, 'clear');
@@ -834,66 +832,9 @@ async function runTests() {
   // Loadout CLI - Use
   // ===========================================================================
 
-  section('Loadout CLI - Use');
-
-  await test('loadout use expands and shows skill', () => {
-    const dir = createTestSkillDir();
-    try {
-      createTestSkill(dir, 'use-test', { name: 'Use Test Skill' });
-      runCli(`loadout add use-test --path ${dir}`);
-
-      const { stdout, exitCode } = runCli(`loadout use use-test --path ${dir}`);
-      assertEqual(exitCode, 0);
-      assertContains(stdout, 'Using');
-      assertContains(stdout, 'Use Test Skill');
-      assertContains(stdout, 'Problem');
-      assertContains(stdout, 'Solution');
-    } finally {
-      cleanupTestDir(dir);
-    }
-  });
-
-  await test('loadout use marks skill as expanded', () => {
-    const dir = createTestSkillDir();
-    try {
-      createTestSkill(dir, 'use-expand');
-      runCli(`loadout add use-expand --path ${dir}`);
-      runCli(`loadout use use-expand --path ${dir}`);
-
-      const { stdout } = runCli(`loadout list --filter expanded --json --path ${dir}`);
-      const parsed = JSON.parse(stdout);
-      assertEqual(parsed.available.length, 1);
-      assertEqual(parsed.available[0].id, 'use-expand');
-    } finally {
-      cleanupTestDir(dir);
-    }
-  });
-
-  await test('loadout use non-existent skill shows error', () => {
-    const dir = createTestSkillDir();
-    try {
-      const { stdout, exitCode } = runCli(`loadout use nonexistent --path ${dir}`);
-      assertEqual(exitCode, 1);
-      assertContains(stdout, 'not found');
-    } finally {
-      cleanupTestDir(dir);
-    }
-  });
-
-  await test('loadout use --json outputs JSON', () => {
-    const dir = createTestSkillDir();
-    try {
-      createTestSkill(dir, 'use-json');
-      runCli(`loadout add use-json --path ${dir}`);
-
-      const { stdout, exitCode } = runCli(`loadout use use-json --json --path ${dir}`);
-      assertEqual(exitCode, 0);
-      const parsed = JSON.parse(stdout);
-      assertEqual(parsed.id, 'use-json');
-    } finally {
-      cleanupTestDir(dir);
-    }
-  });
+  // `loadout use` was removed alongside SkillMetrics deprecation —
+  // it claimed to "record usage" but only updated LRU. See
+  // docs/SKILL_TREE_METRICS_DEPRECATION.md.
 
   // ===========================================================================
   // Loadout CLI - Get
@@ -1155,7 +1096,7 @@ async function runTests() {
     }
   });
 
-  await test('search → add → use workflow', () => {
+  await test('search → add → expand workflow', () => {
     const dir = createTestSkillDir();
     try {
       createTestSkill(dir, 'security-review', {
@@ -1179,10 +1120,9 @@ async function runTests() {
       result = runCli(`loadout add security-review --path ${dir}`);
       assertEqual(result.exitCode, 0);
 
-      // 3. Use it
-      result = runCli(`loadout use security-review --path ${dir}`);
+      // 3. Expand it
+      result = runCli(`loadout expand security-review --path ${dir}`);
       assertEqual(result.exitCode, 0);
-      assertContains(result.stdout, 'Security Review');
 
       // 4. Verify expanded
       result = runCli(`loadout list --filter expanded --json --path ${dir}`);

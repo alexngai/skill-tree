@@ -398,11 +398,6 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
       status,
       parentVersion: parentVersion || undefined,
       derivedFrom: derivedFrom.length > 0 ? derivedFrom : undefined,
-      metrics: {
-        usageCount: 0,
-        successRate: 0,
-        feedbackScores: [],
-      },
       source: metadata?.source,
       upstream,
       namespace: metadata?.namespace,

@@ -186,16 +186,6 @@ async function runTests() {
     assertEqual(skill.updatedAt.toISOString(), '2025-01-15T10:00:00.000Z');
   });
 
-  await test('maps evolution metrics', () => {
-    const playbook = createTestPlaybook();
-    const skill = convertPlaybookToSkill(playbook);
-
-    assertEqual(skill.metrics.usageCount, 10); // 8 success + 2 failure
-    assertEqual(skill.metrics.successRate, 0.8); // 8/10
-    assertEqual(skill.metrics.averageConfidence, 0.85);
-    assertNotNull(skill.metrics.lastUsed);
-  });
-
   await test('maps source from evolution', () => {
     const playbook = createTestPlaybook();
     const skill = convertPlaybookToSkill(playbook);
@@ -312,14 +302,6 @@ async function runTests() {
     assertTrue(skill.instructions.length > 0, 'Should have instructions');
   });
 
-  await test('handles playbook with zero usage', () => {
-    const playbook = createMinimalPlaybook();
-    const skill = convertPlaybookToSkill(playbook);
-
-    assertEqual(skill.metrics.usageCount, 0);
-    assertEqual(skill.metrics.successRate, 0);
-  });
-
   await test('truncates long descriptions for serving summary', () => {
     const longSituation = 'A'.repeat(200);
     const playbook = createPlaybook({
@@ -386,7 +368,6 @@ async function runTests() {
     assertNotNull(skill.author);
     assertNotNull(skill.tags);
     assertNotNull(skill.status);
-    assertNotNull(skill.metrics);
     assertNotNull(skill.createdAt);
     assertNotNull(skill.updatedAt);
   });
@@ -736,8 +717,6 @@ async function runTests() {
     // Retrieve and verify update
     skill = await storage.getSkill('evolving-skill');
     assertEqual(skill!.version, '2.0.0');
-    assertEqual(skill!.metrics.usageCount, 22); // 20 success + 2 failure
-    assertEqual(skill!.metrics.averageConfidence, 0.95);
     assertContains(skill!.instructions, 'Improved strategy');
   });
 

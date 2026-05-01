@@ -572,11 +572,6 @@ export class RemoteManager {
       createdAt: metadata.created ? new Date(metadata.created) : new Date(),
       updatedAt: metadata.updated ? new Date(metadata.updated) : new Date(),
       status: (metadata.status as 'draft' | 'active' | 'deprecated' | 'experimental') || 'active',
-      metrics: {
-        usageCount: parseInt(metadata.usageCount) || 0,
-        successRate: parseFloat(metadata.successRate) || 0,
-        feedbackScores: [],
-      },
     };
   }
 
@@ -656,14 +651,6 @@ export class RemoteManager {
 
       // Author filter
       if (filter.author && skill.author !== filter.author) {
-        return false;
-      }
-
-      // Success rate filter
-      if (
-        filter.minSuccessRate !== undefined &&
-        skill.metrics.successRate < filter.minSuccessRate
-      ) {
         return false;
       }
 

@@ -309,7 +309,6 @@ async function runTests() {
       name: 'Test',
       version: '1.0.0',
       instructions: 'test',
-      metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     };
     const result = detectFormat([skillTreeSkill]);
 
@@ -350,7 +349,6 @@ async function runTests() {
       name: 'Test',
       version: '1.0.0',
       instructions: 'test',
-      metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     };
     const isIndexer = isLikelyIndexerFormat(JSON.stringify([skillTreeSkill]));
 

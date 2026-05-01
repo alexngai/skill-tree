@@ -236,10 +236,6 @@ export class AgentsGenerator {
       result = result.filter((s) => s.tags.some((t) => filter.tags!.includes(t)));
     }
 
-    if (filter.minSuccessRate !== undefined) {
-      result = result.filter((s) => s.metrics.successRate >= filter.minSuccessRate!);
-    }
-
     if (filter.limit) {
       result = result.slice(0, filter.limit);
     }

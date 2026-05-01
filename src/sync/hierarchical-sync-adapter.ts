@@ -911,11 +911,6 @@ export class HierarchicalSyncAdapter {
       createdAt: metadata.created ? new Date(metadata.created) : new Date(),
       updatedAt: metadata.updated ? new Date(metadata.updated) : new Date(),
       status: isValidStatus(metadata.status) ? metadata.status : 'active',
-      metrics: {
-        usageCount: 0,
-        successRate: 0,
-        feedbackScores: [],
-      },
       namespace: {
         scope,
         owner: metadata.owner || 'unknown',

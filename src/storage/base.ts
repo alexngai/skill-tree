@@ -60,14 +60,6 @@ export abstract class BaseStorageAdapter implements StorageAdapter {
         return false;
       }
 
-      // Success rate filter
-      if (
-        filter.minSuccessRate !== undefined &&
-        skill.metrics.successRate < filter.minSuccessRate
-      ) {
-        return false;
-      }
-
       // Date filters
       if (filter.createdAfter && skill.createdAt < filter.createdAfter) {
         return false;

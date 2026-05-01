@@ -52,11 +52,6 @@ function createSampleSkill(
     createdAt: new Date('2024-01-15T10:00:00Z'),
     updatedAt: new Date('2024-01-15T10:00:00Z'),
     status: 'active',
-    metrics: {
-      usageCount: 0,
-      successRate: 0,
-      feedbackScores: [],
-    },
     namespace: {
       scope,
       owner,
@@ -282,7 +277,6 @@ async function runTests() {
       createdAt: new Date(),
       updatedAt: new Date(),
       status: 'active',
-      metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     };
 
     await skillBank.saveSkill(skill);

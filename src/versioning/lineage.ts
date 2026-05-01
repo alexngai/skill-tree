@@ -117,11 +117,6 @@ export class LineageTracker {
       createdAt: new Date(),
       updatedAt: new Date(),
       status: 'draft',
-      metrics: {
-        usageCount: 0,
-        successRate: 0,
-        feedbackScores: [],
-      },
       source: {
         type: 'composed',
         importedAt: new Date(),

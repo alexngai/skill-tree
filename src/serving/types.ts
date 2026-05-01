@@ -41,8 +41,6 @@ export interface LoadoutCriteria {
   tagsAll?: string[];
   /** Filter by status (default: ['active']) */
   status?: SkillStatus[];
-  /** Quality threshold (0-1) */
-  minSuccessRate?: number;
   /** Filter by author */
   author?: string;
 
@@ -79,8 +77,14 @@ export interface LoadoutCriteria {
   maxSkills?: number;
   /** Context budget (estimated tokens) */
   maxTokens?: number;
-  /** How to order results for selection */
-  priorityOrder?: 'relevance' | 'usage' | 'successRate' | 'recent';
+  /**
+   * How to order results for selection. Currently only `'relevance'` is
+   * recognized; it's a no-op until skill-tree gains semantic ranking. Live
+   * usage-based ranking (formerly `'usage'` / `'successRate'` / `'recent'`)
+   * is now the caller's responsibility — pre-rank and pass IDs via
+   * `include: [...]`. See README "Metrics ownership" for the rationale.
+   */
+  priorityOrder?: 'relevance';
 
   // === Merge Behavior ===
   /** How to apply to current state */

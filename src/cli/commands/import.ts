@@ -64,9 +64,6 @@ export const importCommand = new Command('import')
         for (const skill of skills) {
           skill.createdAt = new Date(skill.createdAt);
           skill.updatedAt = new Date(skill.updatedAt);
-          if (skill.metrics.lastUsed) {
-            skill.metrics.lastUsed = new Date(skill.metrics.lastUsed);
-          }
           if (skill.source?.importedAt) {
             skill.source.importedAt = new Date(skill.source.importedAt);
           }

@@ -275,12 +275,6 @@ export class ConflictStore {
       updatedAt: skill.updatedAt instanceof Date
         ? skill.updatedAt.toISOString()
         : skill.updatedAt,
-      metrics: {
-        ...skill.metrics,
-        lastUsed: skill.metrics?.lastUsed instanceof Date
-          ? skill.metrics.lastUsed.toISOString()
-          : skill.metrics?.lastUsed,
-      },
       source: skill.source
         ? {
             ...skill.source,
@@ -297,12 +291,6 @@ export class ConflictStore {
       ...data,
       createdAt: new Date(data.createdAt),
       updatedAt: new Date(data.updatedAt),
-      metrics: {
-        ...data.metrics,
-        lastUsed: data.metrics?.lastUsed
-          ? new Date(data.metrics.lastUsed)
-          : undefined,
-      },
       source: data.source
         ? {
             ...data.source,

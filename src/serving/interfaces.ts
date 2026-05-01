@@ -41,12 +41,14 @@ export type SkillBankToServingEvent =
   | { type: 'skill:deprecated'; skillId: string };
 
 /**
- * Events that flow from Serving Layer to SkillBank
+ * Events that flow from Serving Layer to SkillBank.
+ *
+ * `skill:used`, `skill:feedback`, and `skill:requested` were removed when
+ * skill-tree dropped its `SkillMetrics` model — usage tracking is now
+ * external (e.g., cognitive-core's `playbook.evolution.*`). See
+ * docs/SKILL_TREE_METRICS_DEPRECATION.md.
  */
 export type ServingToSkillBankEvent =
-  | { type: 'skill:used'; skillId: string; success: boolean }
-  | { type: 'skill:feedback'; skillId: string; score: number; comment?: string }
-  | { type: 'skill:requested'; skillId: string }
   | { type: 'loadout:changed'; state: LoadoutState };
 
 /**

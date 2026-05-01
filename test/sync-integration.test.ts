@@ -29,7 +29,6 @@ function createSkill(overrides?: Partial<Skill>): Skill {
     createdAt: new Date(),
     updatedAt: new Date(),
     status: 'active' as const,
-    metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     ...overrides,
   };
 }

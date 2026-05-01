@@ -47,11 +47,6 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     createdAt: new Date(),
     updatedAt: new Date(),
     status: overrides.status ?? 'active',
-    metrics: overrides.metrics ?? {
-      usageCount: 0,
-      successRate: 0.8,
-      feedbackScores: [],
-    },
     relationships: overrides.relationships,
     serving: overrides.serving,
   };

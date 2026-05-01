@@ -173,13 +173,6 @@ export class LoadoutCompiler {
   applyQualityFilters(skills: Skill[], criteria: LoadoutCriteria): Skill[] {
     let result = skills;
 
-    // Filter by minimum success rate
-    if (criteria.minSuccessRate !== undefined) {
-      result = result.filter(
-        (s) => s.metrics.successRate >= criteria.minSuccessRate!
-      );
-    }
-
     // Filter by author
     if (criteria.author) {
       result = result.filter((s) => s.author === criteria.author);
@@ -277,24 +270,13 @@ export class LoadoutCompiler {
   applyLimits(skills: Skill[], criteria: LoadoutCriteria): Skill[] {
     let result = skills;
 
-    // Sort by priority order
-    if (criteria.priorityOrder) {
-      result = [...result].sort((a, b) => {
-        switch (criteria.priorityOrder) {
-          case 'usage':
-            return b.metrics.usageCount - a.metrics.usageCount;
-          case 'successRate':
-            return b.metrics.successRate - a.metrics.successRate;
-          case 'recent':
-            const aDate = a.metrics.lastUsed?.getTime() ?? 0;
-            const bDate = b.metrics.lastUsed?.getTime() ?? 0;
-            return bDate - aDate;
-          case 'relevance':
-          default:
-            // Already sorted by relevance from semantic filter
-            return 0;
-        }
-      });
+    // Sort by priority order. Only `'relevance'` is recognized today,
+    // and it's a no-op until skill-tree gains semantic ranking. Live
+    // usage-based ranking is now the caller's responsibility (pre-rank
+    // and pass IDs via `include: [...]`).
+    if (criteria.priorityOrder === 'relevance') {
+      // No-op — relevance ordering would come from the (currently empty)
+      // semantic filter step.
     }
 
     // Apply max skills limit

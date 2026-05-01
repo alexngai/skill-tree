@@ -99,12 +99,21 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
         status TEXT NOT NULL,
         parent_version TEXT,
         derived_from TEXT,
-        metrics TEXT NOT NULL,
         source TEXT,
         taxonomy TEXT,
         external_source TEXT
       )
     `);
+
+    // Drop legacy metrics column from existing installs (no-op when fresh).
+    // SQLite >= 3.35 supports DROP COLUMN; older versions silently fail
+    // and leave the column as harmless dead weight (no longer read or
+    // written by any code path).
+    try {
+      db.exec('ALTER TABLE skills DROP COLUMN metrics');
+    } catch {
+      // Column already absent or SQLite version doesn't support DROP COLUMN.
+    }
 
     // Skill versions table (stores all versions)
     db.exec(`
@@ -316,10 +325,10 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
     const stmt = db.prepare(`
       INSERT OR REPLACE INTO skills (
         id, version, name, description, instructions, related, author, tags,
-        created_at, updated_at, status, parent_version, derived_from, metrics,
+        created_at, updated_at, status, parent_version, derived_from,
         source, taxonomy, external_source
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )
     `);
 
@@ -337,7 +346,6 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       skill.status,
       skill.parentVersion || null,
       skill.derivedFrom ? JSON.stringify(skill.derivedFrom) : null,
-      JSON.stringify(skill.metrics),
       skill.source ? JSON.stringify(skill.source) : null,
       skill.taxonomy ? JSON.stringify(skill.taxonomy) : null,
       skill.externalSource ? JSON.stringify({
@@ -465,11 +473,6 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
     if (filter?.author) {
       sql += ' AND author = ?';
       params.push(filter.author);
-    }
-
-    if (filter?.minSuccessRate !== undefined) {
-      sql += ' AND json_extract(metrics, \'$.successRate\') >= ?';
-      params.push(filter.minSuccessRate);
     }
 
     if (filter?.createdAfter) {
@@ -980,7 +983,6 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       status: row.status as SkillStatus,
       parentVersion: row.parent_version || undefined,
       derivedFrom: row.derived_from ? JSON.parse(row.derived_from) : undefined,
-      metrics: JSON.parse(row.metrics),
       source: row.source ? JSON.parse(row.source) : undefined,
       taxonomy: row.taxonomy ? JSON.parse(row.taxonomy) : undefined,
       externalSource: externalSource ? {
@@ -1001,10 +1003,6 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
             importedAt: skill.source.importedAt.toISOString(),
           }
         : undefined,
-      metrics: {
-        ...skill.metrics,
-        lastUsed: skill.metrics.lastUsed?.toISOString(),
-      },
     };
   }
 
@@ -1019,12 +1017,6 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
             importedAt: new Date((data.source as Record<string, unknown>).importedAt as string),
           }
         : undefined,
-      metrics: {
-        ...(data.metrics as Record<string, unknown>),
-        lastUsed: (data.metrics as Record<string, unknown>).lastUsed
-          ? new Date((data.metrics as Record<string, unknown>).lastUsed as string)
-          : undefined,
-      },
     } as Skill;
   }
 

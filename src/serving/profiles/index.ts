@@ -60,7 +60,6 @@ export const securityProfile: LoadoutCriteria = {
   tagsAll: ['security'],
   taskDescription: 'security review, vulnerability detection, secure coding',
   maxSkills: 8,
-  minSuccessRate: 0.7,
   priorityOrder: 'relevance',
 };
 

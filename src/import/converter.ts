@@ -99,11 +99,6 @@ export function convertIndexerSkill(indexerSkill: IndexerSkill): ConversionResul
     createdAt: new Date(indexerSkill.scrapedAt),
     updatedAt: new Date(indexerSkill.updatedAt),
     status,
-    metrics: {
-      usageCount: 0,
-      successRate: 0,
-      feedbackScores: [],
-    },
     source: {
       type: 'imported',
       location: indexerSkill.sourceUrl,

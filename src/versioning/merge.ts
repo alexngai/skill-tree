@@ -133,7 +133,7 @@ const DEFAULT_MERGE_CONFIG: Required<Omit<MergeConfig, 'changelog'>> & { changel
   textStrategy: 'combine',
   tagStrategy: 'union',
   includeFields: ['instructions', 'tags'],
-  excludeFields: ['id', 'version', 'createdAt', 'updatedAt', 'metrics', 'source'],
+  excludeFields: ['id', 'version', 'createdAt', 'updatedAt', 'source'],
   bumpType: 'minor',
 };
 

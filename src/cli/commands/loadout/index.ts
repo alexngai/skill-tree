@@ -11,7 +11,6 @@ import { profileSubcommand } from './profile.js';
 import { setSubcommand } from './set.js';
 import { expandSubcommand } from './expand.js';
 import { collapseSubcommand } from './collapse.js';
-import { useSubcommand } from './use.js';
 import { getSubcommand } from './get.js';
 import { renderSubcommand } from './render.js';
 import { clearSubcommand } from './clear.js';
@@ -27,7 +26,6 @@ export const loadoutCommand = new Command('loadout')
   .addCommand(setSubcommand)
   .addCommand(expandSubcommand)
   .addCommand(collapseSubcommand)
-  .addCommand(useSubcommand)
   .addCommand(getSubcommand)
   .addCommand(renderSubcommand)
   .addCommand(clearSubcommand)

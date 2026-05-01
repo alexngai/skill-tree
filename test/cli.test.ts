@@ -416,7 +416,6 @@ async function runTests() {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         status: 'active',
-        metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
       }];
       fs.writeFileSync(importFile, JSON.stringify(skills));
 

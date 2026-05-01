@@ -29,7 +29,6 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     status: 'active',
     createdAt: new Date(),
     updatedAt: new Date(),
-    metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     source: { type: 'manual', trajectoryId: 'traj-1', extractedAt: new Date() },
     ...overrides,
   };

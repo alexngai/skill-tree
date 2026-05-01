@@ -81,11 +81,6 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     createdAt: new Date(),
     updatedAt: new Date(),
     status: 'active',
-    metrics: {
-      usageCount: 0,
-      successRate: 0.8,
-      feedbackScores: [],
-    },
     source: {
       type: 'extracted',
       sessionId: 'test-session',

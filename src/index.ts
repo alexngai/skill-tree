@@ -25,7 +25,6 @@ export type {
   // Core skill types
   Skill,
   SkillStatus,
-  SkillMetrics,
   SkillSource,
 
   // Version types

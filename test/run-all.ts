@@ -18,7 +18,6 @@ const testFiles = [
   "merge.test.ts",
   "hooks.test.ts",
   "sqlite.test.ts",
-  "metrics.test.ts",
   "agents.test.ts",
   "validation.test.ts",
     "import.test.ts",

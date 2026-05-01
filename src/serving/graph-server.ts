@@ -304,19 +304,6 @@ export class SkillGraphServer {
     return true;
   }
 
-  /**
-   * Record skill usage (for LRU tracking and auto-expansion)
-   */
-  recordUsage(skillId: string): void {
-    if (!this.state.available.has(skillId)) return;
-
-    this.touchLru(skillId);
-
-    if (this.config.autoExpandOnUse && !this.state.expanded.has(skillId)) {
-      this.expandSkill(skillId);
-    }
-  }
-
   // ===========================================================================
   // AGENT API - Methods for agent-side modifications
   // ===========================================================================

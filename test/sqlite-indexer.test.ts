@@ -55,11 +55,6 @@ function createTestSkill(id: string, version: string = '1.0.0'): Skill {
     createdAt: new Date('2025-01-01T00:00:00Z'),
     updatedAt: new Date('2025-01-01T00:00:00Z'),
     status: 'active',
-    metrics: {
-      usageCount: 0,
-      successRate: 0,
-      feedbackScores: [],
-    },
   };
 }
 

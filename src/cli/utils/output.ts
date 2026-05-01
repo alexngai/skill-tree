@@ -59,12 +59,6 @@ export function formatSkillDetail(skill: Skill): string {
     lines.push(`${chalk.dim('Derived:')}   ${skill.derivedFrom.join(', ')}`);
   }
 
-  // Metrics
-  const { usageCount, successRate } = skill.metrics;
-  if (usageCount > 0) {
-    lines.push(`${chalk.dim('Usage:')}     ${usageCount} times, ${Math.round(successRate * 100)}% success`);
-  }
-
   lines.push('');
 
   // Description
@@ -186,12 +180,6 @@ export function formatStats(stats: SkillBankStats): string {
       lines.push(`  ${tag}: ${count}`);
     }
     lines.push('');
-  }
-
-  if (stats.totalUsage > 0) {
-    lines.push(chalk.dim('Usage:'));
-    lines.push(`  Total uses:      ${stats.totalUsage}`);
-    lines.push(`  Avg success:     ${Math.round(stats.avgSuccessRate * 100)}%`);
   }
 
   return lines.join('\n');

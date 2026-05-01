@@ -54,11 +54,6 @@ function createTestSkill(id: string, version: string = '1.0.0'): Skill {
     createdAt: new Date('2025-01-01T00:00:00Z'),
     updatedAt: new Date('2025-01-01T00:00:00Z'),
     status: 'active',
-    metrics: {
-      usageCount: 0,
-      successRate: 0,
-      feedbackScores: [],
-    },
   };
 }
 
@@ -271,30 +266,6 @@ async function runTests() {
 
     const reactSkills = await adapter.listSkills({ tags: ['react'] });
     assertEqual(reactSkills.length, 2);
-
-    adapter.close();
-  });
-
-  await test('filters by success rate', async () => {
-    cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
-    await adapter.initialize();
-
-    const highRate = {
-      ...createTestSkill('rate-high'),
-      metrics: { usageCount: 10, successRate: 0.9, feedbackScores: [] },
-    };
-    const lowRate = {
-      ...createTestSkill('rate-low'),
-      metrics: { usageCount: 10, successRate: 0.3, feedbackScores: [] },
-    };
-
-    await adapter.saveSkill(highRate);
-    await adapter.saveSkill(lowRate);
-
-    const goodSkills = await adapter.listSkills({ minSuccessRate: 0.5 });
-    assertEqual(goodSkills.length, 1);
-    assertEqual(goodSkills[0].id, 'rate-high');
 
     adapter.close();
   });

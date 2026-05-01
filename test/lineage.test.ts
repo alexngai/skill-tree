@@ -21,7 +21,6 @@ function createSampleSkill(overrides?: Partial<Skill>): Skill {
     createdAt: new Date('2024-01-15T10:00:00Z'),
     updatedAt: new Date('2024-01-15T10:00:00Z'),
     status: 'active',
-    metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
     ...overrides,
   };
 }
@@ -207,25 +206,6 @@ async function runTests() {
         reason: 'test',
       });
     });
-  });
-
-  await test('resets metrics on fork', async () => {
-    const storage = new MemoryStorageAdapter();
-    await storage.initialize();
-    const tracker = new LineageTracker(storage);
-
-    await storage.saveSkill(createSampleSkill({
-      metrics: { usageCount: 100, successRate: 0.95, feedbackScores: [5, 5, 5] },
-    }));
-
-    const forked = await tracker.forkSkill('test-skill', {
-      newId: 'forked-skill',
-      reason: 'test',
-    });
-
-    assertEqual(forked.metrics.usageCount, 0);
-    assertEqual(forked.metrics.successRate, 0);
-    assertArrayLength(forked.metrics.feedbackScores, 0);
   });
 
   // ==========================================================================

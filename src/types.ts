@@ -41,8 +41,6 @@ export interface Skill {
   derivedFrom?: string[];
   /** Skills forked from this one (source → child tracking) */
   forks?: string[];
-  /** Performance metrics */
-  metrics: SkillMetrics;
 
   // Federation (for linked/imported skills)
   /** Upstream tracking for skills imported with 'link' mode */
@@ -100,22 +98,6 @@ export interface ExpandTriggerConfig {
 }
 
 export type SkillStatus = 'draft' | 'active' | 'deprecated' | 'experimental';
-
-
-export interface SkillMetrics {
-  /** Number of times this skill was used */
-  usageCount: number;
-  /** Success rate (0-1) */
-  successRate: number;
-  /** When was this skill last used */
-  lastUsed?: Date;
-  /** User feedback scores */
-  feedbackScores: number[];
-  /** Average execution time in ms */
-  avgExecutionTime?: number;
-  /** Average confidence from matching */
-  averageConfidence?: number;
-}
 
 export interface SkillSource {
   /** Where the skill came from */
@@ -358,7 +340,6 @@ export interface SkillFilter {
   status?: SkillStatus[];
   tags?: string[];
   author?: string;
-  minSuccessRate?: number;
   createdAfter?: Date;
   createdBefore?: Date;
 

@@ -125,7 +125,6 @@ function makeTestSkill(
     createdAt: new Date('2025-06-01'),
     updatedAt: new Date('2025-06-01'),
     status: 'active',
-    metrics: { usageCount: 0, successRate: 0, feedbackScores: [] },
   };
 }
 

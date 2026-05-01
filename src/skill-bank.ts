@@ -624,46 +624,16 @@ export class SkillBank {
   }
 
   /**
-   * Handle events from serving layer
+   * Handle events from serving layer.
+   *
+   * The `loadout:changed` event is currently the only one we react to.
+   * Earlier versions also handled `skill:used` / `skill:feedback` to mutate
+   * `Skill.metrics`, but skill-tree no longer tracks per-skill usage —
+   * cognitive-core owns that signal via `playbook.evolution.*`. See
+   * docs/SKILL_TREE_METRICS_DEPRECATION.md.
    */
   private async handleServingEvent(event: ServingToSkillBankEvent): Promise<void> {
     switch (event.type) {
-      case 'skill:used':
-        // Update skill metrics
-        const skill = await this.storage.getSkill(event.skillId);
-        if (skill) {
-          skill.metrics.usageCount++;
-          skill.metrics.lastUsed = new Date();
-          if (event.success) {
-            const total = skill.metrics.usageCount;
-            const currentSuccesses = skill.metrics.successRate * (total - 1);
-            skill.metrics.successRate = (currentSuccesses + 1) / total;
-          } else {
-            const total = skill.metrics.usageCount;
-            const currentSuccesses = skill.metrics.successRate * (total - 1);
-            skill.metrics.successRate = currentSuccesses / total;
-          }
-          skill.updatedAt = new Date();
-          await this.storage.saveSkill(skill);
-        }
-        break;
-
-      case 'skill:feedback':
-        // Record feedback in skill metrics
-        const feedbackSkill = await this.storage.getSkill(event.skillId);
-        if (feedbackSkill) {
-          feedbackSkill.metrics.feedbackScores.push(event.score);
-          if (feedbackSkill.metrics.feedbackScores.length > 50) {
-            feedbackSkill.metrics.feedbackScores = feedbackSkill.metrics.feedbackScores.slice(-50);
-          }
-          feedbackSkill.updatedAt = new Date();
-          await this.storage.saveSkill(feedbackSkill);
-        }
-        break;
-
-      case 'skill:requested':
-        break;
-
       case 'loadout:changed':
         break;
     }
@@ -690,8 +660,6 @@ export class SkillBank {
         experimental: 0,
       },
       byTag: {},
-      avgSuccessRate: 0,
-      totalUsage: 0,
     };
 
     // Initialize namespace stats if config is present
@@ -700,20 +668,11 @@ export class SkillBank {
       stats.byVisibility = { private: 0, 'team-only': 0, public: 0 };
     }
 
-    let successRateSum = 0;
-    let successRateCount = 0;
-
     for (const skill of skills) {
       stats.byStatus[skill.status]++;
 
       for (const tag of skill.tags) {
         stats.byTag[tag] = (stats.byTag[tag] || 0) + 1;
-      }
-
-      stats.totalUsage += skill.metrics.usageCount;
-      if (skill.metrics.successRate > 0) {
-        successRateSum += skill.metrics.successRate;
-        successRateCount++;
       }
 
       if (stats.byScope && stats.byVisibility) {
@@ -723,8 +682,6 @@ export class SkillBank {
         stats.byVisibility[visibility]++;
       }
     }
-
-    stats.avgSuccessRate = successRateCount > 0 ? successRateSum / successRateCount : 0;
 
     return stats;
   }
@@ -803,8 +760,6 @@ export interface SkillBankStats {
   totalSkills: number;
   byStatus: Record<Skill['status'], number>;
   byTag: Record<string, number>;
-  avgSuccessRate: number;
-  totalUsage: number;
   byScope?: {
     personal: number;
     team: number;

@@ -64,11 +64,6 @@ function createTestSkill(overrides: Partial<Skill> = {}): Skill {
     createdAt: new Date(),
     updatedAt: new Date(),
     status: overrides.status ?? 'active',
-    metrics: overrides.metrics ?? {
-      usageCount: 0,
-      successRate: 0.8,
-      feedbackScores: [],
-    },
     relationships: overrides.relationships,
     serving: overrides.serving,
   };
@@ -178,36 +173,6 @@ async function runTests() {
 
   section('LoadoutCompiler - applyQualityFilters()');
 
-  await test('filters by minSuccessRate', async () => {
-    const storage = new MemoryStorageAdapter();
-    await storage.initialize();
-    const compiler = new LoadoutCompiler(storage);
-
-    await storage.saveSkill(createTestSkill({
-      id: 'skill-1',
-      metrics: { usageCount: 10, successRate: 0.9, feedbackScores: [] },
-    }));
-    await storage.saveSkill(createTestSkill({
-      id: 'skill-2',
-      metrics: { usageCount: 10, successRate: 0.5, feedbackScores: [] },
-    }));
-    await storage.saveSkill(createTestSkill({
-      id: 'skill-3',
-      metrics: { usageCount: 10, successRate: 0.7, feedbackScores: [] },
-    }));
-
-    const result = await compiler.compile({
-      minSuccessRate: 0.7,
-    });
-
-    if (result.length !== 2) {
-      throw new Error(`Expected 2 skills, got ${result.length}`);
-    }
-    if (result.some((s) => s.id === 'skill-2')) {
-      throw new Error('skill-2 should have been filtered out');
-    }
-  });
-
   await test('filters by author', async () => {
     const storage = new MemoryStorageAdapter();
     await storage.initialize();
@@ -302,36 +267,6 @@ async function runTests() {
 
     if (result.length !== 5) {
       throw new Error(`Expected 5 skills, got ${result.length}`);
-    }
-  });
-
-  await test('sorts by usage when priorityOrder is usage', async () => {
-    const storage = new MemoryStorageAdapter();
-    await storage.initialize();
-    const compiler = new LoadoutCompiler(storage);
-
-    await storage.saveSkill(createTestSkill({
-      id: 'skill-1',
-      metrics: { usageCount: 5, successRate: 0.8, feedbackScores: [] },
-    }));
-    await storage.saveSkill(createTestSkill({
-      id: 'skill-2',
-      metrics: { usageCount: 100, successRate: 0.8, feedbackScores: [] },
-    }));
-    await storage.saveSkill(createTestSkill({
-      id: 'skill-3',
-      metrics: { usageCount: 50, successRate: 0.8, feedbackScores: [] },
-    }));
-
-    const result = await compiler.compile({
-      priorityOrder: 'usage',
-    });
-
-    if (result[0].id !== 'skill-2') {
-      throw new Error(`Expected skill-2 first, got ${result[0].id}`);
-    }
-    if (result[1].id !== 'skill-3') {
-      throw new Error(`Expected skill-3 second, got ${result[1].id}`);
     }
   });
 
@@ -1042,25 +977,6 @@ async function runTests() {
     }
   });
 
-  await test('auto-expands on use when configured', async () => {
-    const storage = new MemoryStorageAdapter();
-    await storage.initialize();
-    await storage.saveSkill(createTestSkill({ id: 'skill-1' }));
-
-    const server = new SkillGraphServer(storage, {
-      autoExpandOnUse: true,
-      autoExpandRelated: false,
-    });
-    await server.addSkills(['skill-1']);
-
-    server.recordUsage('skill-1');
-    const state = server.getState();
-
-    if (!state.expanded.has('skill-1')) {
-      throw new Error('skill-1 should auto-expand on use');
-    }
-  });
-
   section('SkillGraphServer - pending approval');
 
   await test('adds to pending when requireApproval is true', async () => {
@@ -1539,10 +1455,7 @@ async function runTests() {
     }
   });
 
-  await test('securityProfile has minSuccessRate', async () => {
-    if (securityProfile.minSuccessRate !== 0.7) {
-      throw new Error(`Expected minSuccessRate 0.7, got ${securityProfile.minSuccessRate}`);
-    }
+  await test('securityProfile filters on tagsAll: ["security"]', async () => {
     if (!securityProfile.tagsAll?.includes('security')) {
       throw new Error('Should have security in tagsAll');
     }
@@ -1720,38 +1633,31 @@ async function runTests() {
     server.expandSkill('skill-1');
     server.expandSkill('skill-2');
 
-    // Touch skill-0 to make it recently used
-    server.recordUsage('skill-0');
-
-    // Expand skill-3, should evict skill-1 (LRU)
+    // Expand skill-3, should evict skill-0 (LRU — least recently expanded)
     server.expandSkill('skill-3');
 
     const state = server.getState();
-    if (state.expanded.has('skill-1')) throw new Error('skill-1 should be evicted (LRU)');
-    if (!state.expanded.has('skill-0')) throw new Error('skill-0 should remain (recently used)');
+    if (state.expanded.has('skill-0')) throw new Error('skill-0 should be evicted (LRU)');
     if (state.expanded.size > 3) throw new Error('Should respect maxExpanded');
   });
 
-  await test('handles combined filter criteria', async () => {
+  await test('handles combined filter criteria (tags + tagsAll + author)', async () => {
     const storage = new MemoryStorageAdapter();
     await storage.initialize();
     await storage.saveSkill(createTestSkill({
-      id: 'skill-1',
+      id: 'skill-alice-both',
       tags: ['security', 'review'],
       author: 'alice',
-      metrics: { usageCount: 10, successRate: 0.9, feedbackScores: [] },
     }));
     await storage.saveSkill(createTestSkill({
-      id: 'skill-2',
+      id: 'skill-bob-security',
       tags: ['security'],
       author: 'bob',
-      metrics: { usageCount: 5, successRate: 0.5, feedbackScores: [] },
     }));
     await storage.saveSkill(createTestSkill({
-      id: 'skill-3',
-      tags: ['security', 'review'],
+      id: 'skill-alice-security',
+      tags: ['security'],
       author: 'alice',
-      metrics: { usageCount: 20, successRate: 0.6, feedbackScores: [] },
     }));
 
     const compiler = new LoadoutCompiler(storage);
@@ -1759,12 +1665,11 @@ async function runTests() {
       tags: ['security'],
       tagsAll: ['security', 'review'],
       author: 'alice',
-      minSuccessRate: 0.7,
     });
 
-    // Only skill-1 matches all criteria
+    // Only skill-alice-both has both tags AND alice as author
     if (result.length !== 1) throw new Error(`Expected 1 skill, got ${result.length}`);
-    if (result[0].id !== 'skill-1') throw new Error('Should be skill-1');
+    if (result[0].id !== 'skill-alice-both') throw new Error('Should be skill-alice-both');
   });
 
   await test('ViewRenderer escapes XML special characters', async () => {
