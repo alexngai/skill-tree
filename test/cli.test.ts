@@ -152,7 +152,7 @@ async function runTests() {
   await test('--version shows version', () => {
     const { stdout, exitCode } = runCli('--version');
     assertEqual(exitCode, 0);
-    assertContains(stdout, '0.1.0');
+    assertContains(stdout, '0.2.0');
   });
 
   await test('list --help shows list options', () => {
