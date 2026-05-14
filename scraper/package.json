@@ -25,7 +25,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/database/migrate.ts",
     "db:studio": "drizzle-kit studio",
-    "prepublishOnly": "npm run build",
+    "prepublishOnly": "npm run build && publint",
     "version:patch": "npm version patch && git push && git push --tags",
     "version:minor": "npm version minor && git push && git push --tags",
     "version:major": "npm version major && git push && git push --tags"
@@ -67,6 +67,7 @@
     "@types/uuid": "^10.0.0",
     "@vitest/coverage-v8": "^2.1.8",
     "drizzle-kit": "^0.30.4",
+    "publint": "^0.3.21",
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",

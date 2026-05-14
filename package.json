@@ -27,7 +27,7 @@
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
     "test:legacy": "tsx test/run-all.ts",
-    "prepublishOnly": "npm run build",
+    "prepublishOnly": "npm run build && publint",
     "version:patch": "npm version patch && git push && git push --tags",
     "version:minor": "npm version minor && git push && git push --tags",
     "version:major": "npm version major && git push && git push --tags"
@@ -53,6 +53,7 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^25.0.10",
     "cognitive-core": "^0.2.1",
+    "publint": "^0.3.21",
     "tsup": "^8.0.0",
     "tsx": "^4.21.0",
     "typescript": "^5.0.0",
