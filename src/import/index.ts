@@ -18,3 +18,9 @@ export {
   type ImportFormat,
   type FormatDetectionResult,
 } from './detect.js';
+
+export {
+  parseSkillMd,
+  splitFrontmatter,
+  type ParsedSkillMd,
+} from './skillmd.js';

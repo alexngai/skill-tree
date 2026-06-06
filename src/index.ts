@@ -269,3 +269,24 @@ export {
   type TaxonomyNode,
   type IndexerStats,
 } from "./services/indexer.js";
+
+// SkillNet Importer
+export {
+  SkillNetClient,
+  createSkillNetClient,
+  parseGitHubUrl,
+  DEFAULT_SKILLNET_API,
+  type SkillNetClientConfig,
+  type SkillNetSearchOptions,
+  type SkillNetSearchResult,
+  type SkillNetConversionResult,
+  type SkillNetImportResult,
+  type FetchLike,
+} from "./services/skillnet.js";
+
+// SKILL.md parsing
+export {
+  parseSkillMd,
+  splitFrontmatter,
+  type ParsedSkillMd,
+} from "./import/skillmd.js";
