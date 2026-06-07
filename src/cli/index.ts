@@ -26,6 +26,7 @@ import { syncCommand } from './commands/sync.js';
 import { readCommand } from './commands/read.js';
 import { materializeCommand } from './commands/materialize.js';
 import { loadoutCommand } from './commands/loadout/index.js';
+import { skillnetCommand } from './commands/skillnet.js';
 
 const program = new Command();
 
@@ -62,6 +63,7 @@ program.addCommand(syncCommand);
 program.addCommand(readCommand);
 program.addCommand(materializeCommand);
 program.addCommand(loadoutCommand);
+program.addCommand(skillnetCommand);
 
 // Parse and execute
 program.parse();

@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **SkillNet import.** New `SkillNetClient` (`createSkillNetClient()`) loads
+  GitHub-hosted skills from the public [SkillNet](https://github.com/zjunlp/SkillNet)
+  index: `search()` queries the free API (keyword or vector), and
+  `importSkill()` / `importFromSearch()` fetch each result's SKILL.md from
+  GitHub raw and save it as a versioned skill. Works entirely over `fetch`
+  (injectable for tests); no dependency on the optional `scraper/` package.
+  CLI: `skill-tree skillnet search|import`. Honors `GITHUB_TOKEN`,
+  `GITHUB_MIRROR`, and `SKILLNET_API_URL`.
+- **Generic SKILL.md converter.** `skillFromSkillMd(content, options)`
+  (plus `parseSkillMd()` / `splitFrontmatter()` and `slugify()`) converts any
+  OpenSkills SKILL.md document into a `Skill`, with consistent id/tag/status
+  resolution. Shared by all import paths (SkillNet's converter now delegates
+  to it).
+- **Local filesystem import.** `importLocalSkillDir(dir, bank)` recursively
+  scans for `<skill-id>/SKILL.md` folders (skips hidden dirs and
+  `node_modules`, dedupes by id); `importSkillMdFile(file, bank)` imports a
+  single file; `findSkillMdFiles(root)` exposes the scanner. The `skill-tree
+  import` CLI command now auto-detects directories and `.md` files (override
+  with `--skill-md`) alongside the existing JSON import.
+
 ## 0.2.0 (BREAKING)
 
 ### Changed

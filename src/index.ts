@@ -269,3 +269,40 @@ export {
   type TaxonomyNode,
   type IndexerStats,
 } from "./services/indexer.js";
+
+// SkillNet Importer
+export {
+  SkillNetClient,
+  createSkillNetClient,
+  parseGitHubUrl,
+  DEFAULT_SKILLNET_API,
+  type SkillNetClientConfig,
+  type SkillNetSearchOptions,
+  type SkillNetSearchResult,
+  type SkillNetConversionResult,
+  type SkillNetImportResult,
+  type FetchLike,
+} from "./services/skillnet.js";
+
+// SKILL.md parsing & conversion
+export {
+  parseSkillMd,
+  splitFrontmatter,
+  type ParsedSkillMd,
+} from "./import/skillmd.js";
+
+export {
+  skillFromSkillMd,
+  slugify,
+  type SkillFromMdOptions,
+  type SkillFromMdResult,
+} from "./import/skill-from-md.js";
+
+// Local filesystem skill import
+export {
+  importSkillMdFile,
+  importLocalSkillDir,
+  findSkillMdFiles,
+  type LocalImportResult,
+  type FoundSkillMd,
+} from "./import/local.js";
