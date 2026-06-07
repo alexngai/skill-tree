@@ -24,7 +24,7 @@ src/
 ├── sync/                 # Git-based multi-agent sync
 ├── config/               # Configuration loading
 ├── services/             # Indexer and sync services
-├── import/               # Skill import utilities
+├── import/               # Skill import utilities (SKILL.md parsing/conversion, local + indexer import)
 └── cli/                  # Command-line interface
 ```
 
@@ -51,6 +51,19 @@ Two storage backends:
 Async event hook system. Two levels:
 - `bank.on(handler)`: Simple synchronous event listeners for `skill:created/updated/deleted/deprecated`
 - `bank.getHookRegistry().register()`: Advanced async hooks with priority, filtering, and storage-level events (`storage:after-save`, `storage:after-delete`)
+
+### Importing Skills
+Skills can be brought into a bank from several sources. All paths funnel through a single
+source-agnostic converter, `skillFromSkillMd()` (`src/import/skill-from-md.ts`), which maps
+an OpenSkills SKILL.md document → `Skill` with consistent id/tag/status resolution:
+- **Local filesystem** (`src/import/local.ts`): `importLocalSkillDir()` recursively scans for
+  `<skill-id>/SKILL.md` folders; `importSkillMdFile()` imports a single file. CLI: `skill-tree
+  import <dir|file.md>` (auto-detected, or forced with `--skill-md`).
+- **SkillNet** (`src/services/skillnet.ts`): `SkillNetClient` searches the public SkillNet
+  index, fetches each result's SKILL.md from GitHub raw, and imports it. CLI: `skill-tree
+  skillnet search|import`. Network only; no dependency on the optional `scraper/` package.
+- **Indexer JSON export** (`src/import/converter.ts`): `convertIndexerSkill()` /
+  `parseIndexerExport()` for the scraper's export format. CLI: `skill-tree import <file.json>`.
 
 ### Materializer
 Agent-discoverable skill output following the [Agent Skills standard](https://agentskills.io). Configured via `materialization` in `SkillBankConfig`:
@@ -113,6 +126,9 @@ Test utilities in `test/utils.ts`: `suite()`, `test()`, `assertEqual()`, `assert
 - `src/sync/sync-manager.ts`: Git-based multi-agent sync
 - `src/hooks/registry.ts`: Hook registry for event-driven extensibility
 - `src/storage/cached.ts`: Cached storage adapter (JSON + SQLite)
+- `src/import/skill-from-md.ts`: Generic SKILL.md → Skill converter (shared by all import paths)
+- `src/import/local.ts`: Local filesystem skill import (single file + directory tree)
+- `src/services/skillnet.ts`: SkillNet client (search + import from GitHub-hosted skills)
 
 ## Code Style
 
@@ -130,3 +146,4 @@ Test utilities in `test/utils.ts`: `suite()`, `test()`, `assertEqual()`, `assert
 
 - [OpenSkills](https://github.com/numman-ali/openskills): Skill format inspiration
 - [Claudeception](https://github.com/blader/Claudeception): Quality gates concept
+- [SkillNet](https://github.com/zjunlp/SkillNet): Public skill index; import interop target (`src/services/skillnet.ts`)
