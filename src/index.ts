@@ -284,9 +284,25 @@ export {
   type FetchLike,
 } from "./services/skillnet.js";
 
-// SKILL.md parsing
+// SKILL.md parsing & conversion
 export {
   parseSkillMd,
   splitFrontmatter,
   type ParsedSkillMd,
 } from "./import/skillmd.js";
+
+export {
+  skillFromSkillMd,
+  slugify,
+  type SkillFromMdOptions,
+  type SkillFromMdResult,
+} from "./import/skill-from-md.js";
+
+// Local filesystem skill import
+export {
+  importSkillMdFile,
+  importLocalSkillDir,
+  findSkillMdFiles,
+  type LocalImportResult,
+  type FoundSkillMd,
+} from "./import/local.js";

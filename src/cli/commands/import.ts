@@ -7,21 +7,54 @@ import * as fs from 'fs';
 import type { Skill } from '../../types.js';
 import { createSkillBankFromOptions, type GlobalOptions } from '../utils/skillbank.js';
 import { printError, printSuccess, printWarning, printInfo } from '../utils/output.js';
-import { parseIndexerExport, isLikelyIndexerFormat } from '../../import/index.js';
+import {
+  parseIndexerExport,
+  isLikelyIndexerFormat,
+  importLocalSkillDir,
+  importSkillMdFile,
+} from '../../import/index.js';
 
 export const importCommand = new Command('import')
-  .description('Import skills from JSON file')
-  .argument('<file>', 'JSON file to import')
+  .description('Import skills from a JSON file, a SKILL.md file, or a directory of skills')
+  .argument('<path>', 'JSON file, SKILL.md file, or directory to import')
   .option('--from-indexer', 'Import from skill-indexer export format')
+  .option('--skill-md', 'Treat input as SKILL.md (auto-detected for directories and .md files)')
   .option('--auto-detect', 'Auto-detect format (default: true)', true)
-  .action(async (file: string, options: { fromIndexer?: boolean; autoDetect?: boolean }, command: Command) => {
+  .action(async (file: string, options: { fromIndexer?: boolean; skillMd?: boolean; autoDetect?: boolean }, command: Command) => {
     const globalOpts = command.optsWithGlobals() as GlobalOptions;
 
     try {
       // Read and parse file
       if (!fs.existsSync(file)) {
-        printError(`File not found: ${file}`);
+        printError(`Path not found: ${file}`);
         process.exit(1);
+      }
+
+      // SKILL.md / directory import path (filesystem, no JSON parsing)
+      const stat = fs.statSync(file);
+      const isMarkdown = options.skillMd || stat.isDirectory() || /\.md$/i.test(file);
+      if (isMarkdown) {
+        const bank = await createSkillBankFromOptions(globalOpts);
+
+        if (stat.isDirectory()) {
+          const result = await importLocalSkillDir(file, bank);
+          if (globalOpts.json) {
+            console.log(JSON.stringify(result, null, 2));
+            return;
+          }
+          printSuccess(`Imported ${result.imported} skill(s) from ${file}`);
+          if (result.failed > 0) printWarning(`Failed to import ${result.failed} skill(s)`);
+          for (const e of result.errors) printInfo(`  - ${e}`);
+        } else {
+          const { skill, warnings } = await importSkillMdFile(file, bank);
+          if (globalOpts.json) {
+            console.log(JSON.stringify({ imported: 1, skill: skill.id, warnings }, null, 2));
+            return;
+          }
+          printSuccess(`Imported "${skill.id}"`);
+          for (const w of warnings) printWarning(w);
+        }
+        return;
       }
 
       const content = fs.readFileSync(file, 'utf-8');

@@ -13,9 +13,9 @@
  * `fetch`, which is injectable for testing.
  */
 
-import type { Skill, SkillStatus } from '../types.js';
+import type { Skill } from '../types.js';
 import type { SkillBank } from '../skill-bank.js';
-import { parseSkillMd } from '../import/skillmd.js';
+import { skillFromSkillMd } from '../import/skill-from-md.js';
 
 /** Default public SkillNet search API base. */
 export const DEFAULT_SKILLNET_API = 'http://api-skillnet.openkg.cn/v1';
@@ -102,20 +102,6 @@ export interface SkillNetImportResult {
   failed: number;
   skills: Skill[];
   errors: string[];
-}
-
-const VALID_STATUSES: SkillStatus[] = ['draft', 'active', 'deprecated', 'experimental'];
-
-/**
- * Convert a free-form string into a kebab-case skill id.
- */
-function slugify(input: string): string {
-  return input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80) || 'skillnet-skill';
 }
 
 /**
@@ -260,57 +246,36 @@ export class SkillNetClient {
     content: string,
     rawUrl: string,
   ): SkillNetConversionResult {
-    const warnings: string[] = [];
-    const parsed = parseSkillMd(content);
-
-    if (!parsed.hasFrontmatter) {
-      warnings.push('SKILL.md has no YAML frontmatter; using search metadata as fallback');
-    }
-    if (!parsed.body) {
-      warnings.push('SKILL.md body is empty; instructions will be empty');
-    }
-
     const gh = parseGitHubUrl(result.skillUrl);
 
     // Prefer the skill folder name for a stable id, then frontmatter name, then search name.
     const folderName = gh?.path ? gh.path.split('/').filter(Boolean).pop() : undefined;
-    const id = slugify(folderName || parsed.name || result.skillName);
-
-    // Build tags from frontmatter, category, and repo name.
-    const tags = new Set<string>(parsed.tags);
-    if (result.category) tags.add(result.category.toLowerCase());
-    if (gh?.repo) tags.add(gh.repo);
-
-    // Validate frontmatter status; SkillNet skills are curated/published → default active.
-    const status: SkillStatus =
-      parsed.status && VALID_STATUSES.includes(parsed.status as SkillStatus)
-        ? (parsed.status as SkillStatus)
-        : 'active';
 
     const now = new Date();
-    const skill: Skill = {
-      id,
-      name: parsed.name || result.skillName || id,
-      version: parsed.version || '1.0.0',
-      description: parsed.description || result.skillDescription || '',
-      instructions: parsed.body,
-      author: parsed.author || result.author || 'skillnet',
-      tags: Array.from(tags),
-      createdAt: now,
-      updatedAt: now,
-      status,
+    const { skill, warnings } = skillFromSkillMd(content, {
+      id: folderName || result.skillName,
+      defaultName: result.skillName,
+      defaultDescription: result.skillDescription,
+      defaultAuthor: result.author || 'skillnet',
+      // SkillNet skills are curated/published → default active.
+      defaultStatus: 'active',
+      extraTags: [
+        ...(result.category ? [result.category.toLowerCase()] : []),
+        ...(gh?.repo ? [gh.repo] : []),
+      ],
+      taxonomyPath: result.category ? [result.category] : undefined,
       source: {
         type: 'imported',
         location: result.skillUrl,
         importedAt: now,
       },
-      taxonomy: result.category ? { primaryPath: [result.category] } : undefined,
       externalSource: {
         url: result.skillUrl,
         repo: gh ? `${gh.owner}/${gh.repo}` : '',
         scrapedAt: now,
       },
-    };
+      now,
+    });
 
     return { skill, warnings, rawUrl };
   }
