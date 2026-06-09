@@ -8,6 +8,8 @@
  */
 
 import type { DisclosureRunResult } from './runner.js';
+import type { MultiTurnRunResult } from './multi-turn-runner.js';
+import type { DecisionMetrics } from '../../../src/serving/telemetry.js';
 
 export interface ParetoPoint {
   strategyId: string;
@@ -136,6 +138,64 @@ export function generateRecommendations(
   }
 
   return recommendations;
+}
+
+/**
+ * Analyze multi-turn decision quality across strategies.
+ */
+export function analyzeDecisionQuality(
+  metrics: { strategyId: string; taskId: string; metrics: DecisionMetrics }[],
+): string[] {
+  const insights: string[] = [];
+
+  for (const sid of ['S4', 'S5']) {
+    const sidMetrics = metrics.filter(d => d.strategyId === sid);
+    if (sidMetrics.length === 0) continue;
+
+    const avgP = sidMetrics.reduce((s, d) => s + d.metrics.expandPrecision, 0) / sidMetrics.length;
+    const avgR = sidMetrics.reduce((s, d) => s + d.metrics.expandRecall, 0) / sidMetrics.length;
+    const avgF1 = sidMetrics.reduce((s, d) => s + d.metrics.expandF1, 0) / sidMetrics.length;
+    const avgDA = sidMetrics.reduce((s, d) => s + d.metrics.distractorAvoidance, 0) / sidMetrics.length;
+
+    insights.push(
+      `${sid}: Precision=${avgP.toFixed(2)} Recall=${avgR.toFixed(2)} F1=${avgF1.toFixed(2)} ` +
+      `Distractor Avoidance=${avgDA.toFixed(2)}`,
+    );
+
+    if (avgR < 0.5) {
+      insights.push(
+        `  WARNING: ${sid} expand recall < 50% — agent fails to discover oracle skill in most cases. ` +
+        `Description Ψ may be too low for effective routing.`,
+      );
+    }
+
+    if (avgDA < 0.5) {
+      insights.push(
+        `  WARNING: ${sid} distractor avoidance < 50% — agent expands too many irrelevant skills.`,
+      );
+    }
+  }
+
+  const s4Metrics = metrics.filter(d => d.strategyId === 'S4');
+  const s5Metrics = metrics.filter(d => d.strategyId === 'S5');
+  if (s4Metrics.length > 0 && s5Metrics.length > 0) {
+    const s4F1 = s4Metrics.reduce((s, d) => s + d.metrics.expandF1, 0) / s4Metrics.length;
+    const s5F1 = s5Metrics.reduce((s, d) => s + d.metrics.expandF1, 0) / s5Metrics.length;
+
+    if (s4F1 > s5F1) {
+      insights.push(
+        `S4 (summaries + expand) outperforms S5 (catalog + expand) on decision F1: ` +
+        `${s4F1.toFixed(2)} vs ${s5F1.toFixed(2)} — summaries in context provide better routing signal.`,
+      );
+    } else {
+      insights.push(
+        `S5 (catalog + expand) matches or outperforms S4 (summaries + expand) on decision F1: ` +
+        `${s5F1.toFixed(2)} vs ${s4F1.toFixed(2)} — catalog browsing adds routing value.`,
+      );
+    }
+  }
+
+  return insights;
 }
 
 /**

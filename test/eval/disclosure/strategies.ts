@@ -19,7 +19,7 @@ import {
 import { generateSkillBank } from '../fixtures/skill-generators.js';
 import type { DisclosureTask } from './tasks.js';
 
-export type StrategyId = 'S0' | 'S1' | 'S2' | 'S3' | 'S6';
+export type StrategyId = 'S0' | 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6';
 
 export interface StrategySetup {
   id: StrategyId;
@@ -28,6 +28,15 @@ export interface StrategySetup {
   skillCount: number;
   /** Token estimate for the skill context portion only */
   skillContextTokens: number;
+  /** MCP config for multi-turn strategies (S4, S5) */
+  mcpConfig?: McpStrategyConfig;
+}
+
+export interface McpStrategyConfig {
+  skills: import('../../../src/types.js').Skill[];
+  tags: string[];
+  strategyId: 'S4' | 'S5';
+  taskId: string;
 }
 
 function renderSkillXml(skill: Skill, expanded: boolean): string {
@@ -156,6 +165,73 @@ export async function setupS3(
 }
 
 /**
+ * S4: Summaries + expand — descriptions in system prompt context,
+ * agent calls expand_skill MCP tool to load full instructions.
+ * Tests: does on-demand expansion beat static summaries?
+ */
+export async function setupS4(
+  task: DisclosureTask,
+  distractorCount: number,
+): Promise<StrategySetup> {
+  const distractors = generateSkillBank(distractorCount);
+  const allSkills = [task.oracleSkill, ...distractors];
+
+  const skillsXml = allSkills
+    .map(s => renderSkillXml(s, false))
+    .join('\n\n');
+
+  const xml = wrapSkillsXml(
+    'Available skills shown as summaries. To see full instructions for a skill, use the expand_skill tool with the skill ID. Only expand skills you think are relevant to the task.',
+    skillsXml,
+  );
+
+  return {
+    id: 'S4',
+    label: `Summaries + Expand (${allSkills.length} skills)`,
+    systemPromptAppendix: xml,
+    skillCount: allSkills.length,
+    skillContextTokens: estimateTokens(xml),
+    mcpConfig: {
+      skills: allSkills,
+      tags: task.oracleSkill.tags,
+      strategyId: 'S4',
+      taskId: task.id,
+    },
+  };
+}
+
+/**
+ * S5: Catalog + expand — no summaries in context, agent browses
+ * the catalog and then expands. Tests: does browsing add value?
+ */
+export async function setupS5(
+  task: DisclosureTask,
+  distractorCount: number,
+): Promise<StrategySetup> {
+  const distractors = generateSkillBank(distractorCount);
+  const allSkills = [task.oracleSkill, ...distractors];
+
+  const xml = wrapSkillsXml(
+    'A skill catalog is available. Use the browse_catalog tool to explore categories, list_skills to see your current loadout, and expand_skill to load full instructions. Only expand skills you think are relevant to the task.',
+    '',
+  );
+
+  return {
+    id: 'S5',
+    label: `Catalog + Expand (${allSkills.length} skills)`,
+    systemPromptAppendix: xml,
+    skillCount: allSkills.length,
+    skillContextTokens: estimateTokens(xml),
+    mcpConfig: {
+      skills: allSkills,
+      tags: task.oracleSkill.tags,
+      strategyId: 'S5',
+      taskId: task.id,
+    },
+  };
+}
+
+/**
  * S6: Served — SkillGraphServer selects a loadout based on oracle tags
  * and renders via ViewRenderer (some expanded, most collapsed).
  */
@@ -204,19 +280,31 @@ export async function setupStrategy(
     case 'S1': return setupS1(task);
     case 'S2': return setupS2(task, distractorCount);
     case 'S3': return setupS3(task, distractorCount);
+    case 'S4': return setupS4(task, distractorCount);
+    case 'S5': return setupS5(task, distractorCount);
     case 'S6': return setupS6(task, distractorCount);
     default:
       throw new Error(`Unknown strategy: ${strategyId}`);
   }
 }
 
-/** All single-turn strategies available for evaluation. */
+/** Single-turn strategies (system prompt only). */
+export const SINGLE_TURN_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6'];
+
+/** Multi-turn strategies (require MCP server). */
+export const MULTI_TURN_STRATEGY_IDS: StrategyId[] = ['S4', 'S5'];
+
+/** All strategies available for evaluation. */
 export const STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6'];
+
+export const ALL_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
 
 export const STRATEGY_LABELS: Record<StrategyId, string> = {
   'S0': 'No Skills',
   'S1': 'Oracle',
   'S2': 'Full Dump',
   'S3': 'Summaries Only',
+  'S4': 'Summaries + Expand',
+  'S5': 'Catalog + Expand',
   'S6': 'Served',
 };

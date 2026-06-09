@@ -211,6 +211,11 @@ export {
   type ServingEvent,
   type ServingEventHandler,
   type ViewRendererConfig,
+  TelemetryCollector,
+  computeDecisionMetrics,
+  type DisclosureEvent,
+  type DisclosureTrace,
+  type DecisionMetrics,
 } from "./serving/index.js";
 
 // Materialization
