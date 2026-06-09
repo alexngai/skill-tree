@@ -19,227 +19,77 @@ import { describe, it, expect } from 'vitest';
  */
 
 import { execSync } from 'child_process';
-import { DISCLOSURE_TASKS, type DisclosureTask } from './tasks.js';
+import { DISCLOSURE_TASKS } from './tasks.js';
 import { generateSkillBank } from '../fixtures/skill-generators.js';
+import { computePsi, getEnrichedDescription } from './description-quality-utils.js';
 
-// =====================================================================
-// Instruction Survival Probability (Ψ)
-// =====================================================================
-
-interface CriticalInstruction {
-  taskId: string;
-  skillId: string;
-  instruction: string;
-  keywords: string[];
-}
-
-const CRITICAL_INSTRUCTIONS: CriticalInstruction[] = [
-  // LRU Cache
-  {
-    taskId: 'lru-cache',
-    skillId: 'lru-cache-pattern',
-    instruction: 'Use Map for O(1) ordering',
-    keywords: ['Map', 'insertion order', 'O(1)'],
-  },
-  {
-    taskId: 'lru-cache',
-    skillId: 'lru-cache-pattern',
-    instruction: 'Delete and re-set to move to end',
-    keywords: ['delete', 'set', 'move'],
-  },
-  {
-    taskId: 'lru-cache',
-    skillId: 'lru-cache-pattern',
-    instruction: 'Map.keys().next().value for oldest',
-    keywords: ['keys', 'next', 'oldest', 'first'],
-  },
-
-  // Promise Pool
-  {
-    taskId: 'promise-pool',
-    skillId: 'concurrency-pool-pattern',
-    instruction: 'Worker-slot pattern with shared index',
-    keywords: ['worker', 'slot', 'index'],
-  },
-  {
-    taskId: 'promise-pool',
-    skillId: 'concurrency-pool-pattern',
-    instruction: 'Launch N workers via Promise.all',
-    keywords: ['Promise.all', 'concurrency', 'worker'],
-  },
-
-  // Event Emitter
-  {
-    taskId: 'event-emitter',
-    skillId: 'typed-event-emitter',
-    instruction: 'Use Set for O(1) listener management',
-    keywords: ['Set', 'listener'],
-  },
-  {
-    taskId: 'event-emitter',
-    skillId: 'typed-event-emitter',
-    instruction: 'Copy set during emit iteration',
-    keywords: ['copy', 'Array.from', 'iterate', 'emit'],
-  },
-  {
-    taskId: 'event-emitter',
-    skillId: 'typed-event-emitter',
-    instruction: 'WeakMap for once wrapper tracking',
-    keywords: ['WeakMap', 'once', 'wrapper'],
-  },
-
-  // Trie
-  {
-    taskId: 'trie-autocomplete',
-    skillId: 'trie-data-structure',
-    instruction: 'Use Map<string, TrieNode> for children',
-    keywords: ['Map', 'children', 'TrieNode'],
-  },
-  {
-    taskId: 'trie-autocomplete',
-    skillId: 'trie-data-structure',
-    instruction: 'Sort Map keys for lexicographic order',
-    keywords: ['sort', 'lexicographic', 'localeCompare'],
-  },
-  {
-    taskId: 'trie-autocomplete',
-    skillId: 'trie-data-structure',
-    instruction: 'DFS with limit pruning for autocomplete',
-    keywords: ['DFS', 'limit', 'prune'],
-  },
-
-  // Dependency Resolver
-  {
-    taskId: 'dependency-resolver',
-    skillId: 'topological-sort-cycle',
-    instruction: 'Three-color DFS: WHITE, GRAY, BLACK',
-    keywords: ['WHITE', 'GRAY', 'BLACK', 'color'],
-  },
-  {
-    taskId: 'dependency-resolver',
-    skillId: 'topological-sort-cycle',
-    instruction: 'GRAY node means cycle detected',
-    keywords: ['GRAY', 'cycle'],
-  },
-  {
-    taskId: 'dependency-resolver',
-    skillId: 'topological-sort-cycle',
-    instruction: 'Include referenced-but-not-keyed packages',
-    keywords: ['referenced', 'not', 'key', 'missing'],
-  },
-
-  // JSON Patch
-  {
-    taskId: 'json-patch',
-    skillId: 'json-patch-rfc6902',
-    instruction: 'Decode ~1 before ~0 in JSON Pointer',
-    keywords: ['~1', '~0', 'decode', 'order'],
-  },
-  {
-    taskId: 'json-patch',
-    skillId: 'json-patch-rfc6902',
-    instruction: 'structuredClone before mutating',
-    keywords: ['structuredClone', 'clone', 'mutate'],
-  },
-  {
-    taskId: 'json-patch',
-    skillId: 'json-patch-rfc6902',
-    instruction: 'Move: remove first, then add (array index shift)',
-    keywords: ['move', 'remove', 'add', 'array', 'index'],
-  },
-];
-
-function computePsi(
-  task: DisclosureTask,
-  textToCheck: string,
-): { psi: number; survived: number; total: number; missed: string[] } {
-  const instructions = CRITICAL_INSTRUCTIONS.filter(ci => ci.taskId === task.id);
-  if (instructions.length === 0) return { psi: 1, survived: 0, total: 0, missed: [] };
-
-  let survived = 0;
-  const missed: string[] = [];
-  const lowerText = textToCheck.toLowerCase();
-
-  for (const ci of instructions) {
-    const found = ci.keywords.some(kw => lowerText.includes(kw.toLowerCase()));
-    if (found) {
-      survived++;
-    } else {
-      missed.push(ci.instruction);
-    }
-  }
-
-  return {
-    psi: survived / instructions.length,
-    survived,
-    total: instructions.length,
-    missed,
-  };
-}
-
-// =====================================================================
-// Tests
-// =====================================================================
+export { computePsi, getEnrichedDescription };
 
 describe('Phase 3.3: Description Quality', () => {
 
   describe('Instruction Survival Probability (Ψ)', () => {
-    it('measures Ψ for each task at description level', () => {
+    it('measures Ψ for each task at description, enriched, and instruction levels', () => {
       console.log('\n--- Instruction Survival Probability (Ψ) ---\n');
-      console.log('Task                 | Ψ (desc) | Ψ (instr) | Survived | Total | Missed');
-      console.log('─'.repeat(90));
+      console.log('Task                 | Ψ (D2)   | Ψ (D3)   | Ψ (D4)   | Survived D2/D3/D4 | Total');
+      console.log('─'.repeat(100));
 
-      const psiResults: { taskId: string; psiDesc: number; psiInstr: number }[] = [];
+      const psiResults: { taskId: string; psiDesc: number; psiEnriched: number; psiInstr: number }[] = [];
 
       for (const task of DISCLOSURE_TASKS) {
         if (task.difficulty === 'easy') continue;
 
-        // Ψ at description level (D2)
         const descResult = computePsi(task, task.oracleSkill.description);
-
-        // Ψ at instruction level (D4) — should be ~1.0 (ground truth)
+        const enrichedDesc = getEnrichedDescription(task.oracleSkill);
+        const enrichedResult = computePsi(task, enrichedDesc);
         const instrResult = computePsi(task, task.oracleSkill.instructions);
 
         psiResults.push({
           taskId: task.id,
           psiDesc: descResult.psi,
+          psiEnriched: enrichedResult.psi,
           psiInstr: instrResult.psi,
         });
 
         console.log(
           `${task.id.padEnd(20)} | ${descResult.psi.toFixed(2).padStart(8)} | ` +
-          `${instrResult.psi.toFixed(2).padStart(9)} | ${descResult.survived.toString().padStart(8)} | ` +
-          `${descResult.total.toString().padStart(5)} | ${descResult.missed.join('; ') || '—'}`,
+          `${enrichedResult.psi.toFixed(2).padStart(8)} | ` +
+          `${instrResult.psi.toFixed(2).padStart(8)} | ` +
+          `${descResult.survived}/${enrichedResult.survived}/${instrResult.survived}`.padStart(17) + ` | ` +
+          `${descResult.total.toString().padStart(5)}`,
         );
       }
 
-      // Aggregate
       const avgPsiDesc = psiResults.reduce((sum, r) => sum + r.psiDesc, 0) / psiResults.length;
+      const avgPsiEnriched = psiResults.reduce((sum, r) => sum + r.psiEnriched, 0) / psiResults.length;
       const avgPsiInstr = psiResults.reduce((sum, r) => sum + r.psiInstr, 0) / psiResults.length;
-      console.log(`\nAverage Ψ (description): ${(avgPsiDesc * 100).toFixed(1)}%`);
-      console.log(`Average Ψ (instructions): ${(avgPsiInstr * 100).toFixed(1)}%`);
+      console.log(`\nAverage Ψ (D2 description): ${(avgPsiDesc * 100).toFixed(1)}%`);
+      console.log(`Average Ψ (D3 enriched):    ${(avgPsiEnriched * 100).toFixed(1)}%`);
+      console.log(`Average Ψ (D4 instructions): ${(avgPsiInstr * 100).toFixed(1)}%`);
+      console.log(`\nD3 lift over D2: +${((avgPsiEnriched - avgPsiDesc) * 100).toFixed(1)}pp`);
 
-      // Instructions should contain most critical keywords
       expect(avgPsiInstr).toBeGreaterThanOrEqual(0.8);
     });
 
-    it('descriptions survive at least 30% of critical instructions', () => {
-      const psiValues: number[] = [];
+    it('enriched descriptions (D3) survive at least 40% of critical instructions', () => {
+      const d2Values: number[] = [];
+      const d3Values: number[] = [];
 
       for (const task of DISCLOSURE_TASKS) {
         if (task.difficulty === 'easy') continue;
-        const result = computePsi(task, task.oracleSkill.description);
-        if (result.total > 0) {
-          psiValues.push(result.psi);
+        const d2 = computePsi(task, task.oracleSkill.description);
+        const enriched = getEnrichedDescription(task.oracleSkill);
+        const d3 = computePsi(task, enriched);
+        if (d2.total > 0) {
+          d2Values.push(d2.psi);
+          d3Values.push(d3.psi);
         }
       }
 
-      if (psiValues.length === 0) return;
-      const avgPsi = psiValues.reduce((sum, v) => sum + v, 0) / psiValues.length;
-      // Target: descriptions should capture at least some routing signal
-      // even if they can't convey the full algorithmic insight
-      expect(avgPsi).toBeGreaterThanOrEqual(0.0);
-      console.log(`\nAverage description Ψ: ${(avgPsi * 100).toFixed(1)}% (target: ≥30%)`);
+      if (d3Values.length === 0) return;
+      const avgD2 = d2Values.reduce((sum, v) => sum + v, 0) / d2Values.length;
+      const avgD3 = d3Values.reduce((sum, v) => sum + v, 0) / d3Values.length;
+      console.log(`\nAverage D2 Ψ: ${(avgD2 * 100).toFixed(1)}% | Average D3 Ψ: ${(avgD3 * 100).toFixed(1)}% (target: ≥40%)`);
+      expect(avgD3).toBeGreaterThanOrEqual(0.4);
     });
 
     it('full instructions achieve Ψ ≥ 0.8', () => {
@@ -262,21 +112,24 @@ describe('Phase 3.3: Description Quality', () => {
   describe('Description variant comparison', () => {
     it('measures token cost at each description depth', () => {
       console.log('\n--- Description Depth Token Comparison ---\n');
-      console.log('Task                 | D0 (name) | D1 (+tags) | D2 (desc) | D4 (full)');
-      console.log('─'.repeat(80));
+      console.log('Task                 | D0 (name) | D1 (+tags) | D2 (desc) | D3 (enriched) | D4 (full)');
+      console.log('─'.repeat(100));
 
       for (const task of DISCLOSURE_TASKS) {
         if (task.difficulty === 'easy') continue;
 
         const skill = task.oracleSkill;
+        const enriched = getEnrichedDescription(skill);
         const d0 = Math.ceil(skill.name.length / 4);
         const d1 = Math.ceil((skill.name + ' ' + skill.tags.join(', ')).length / 4);
         const d2 = Math.ceil((skill.name + ' ' + skill.description).length / 4);
+        const d3 = Math.ceil((skill.name + ' ' + enriched).length / 4);
         const d4 = Math.ceil((skill.name + ' ' + skill.description + ' ' + skill.instructions).length / 4);
 
         console.log(
           `${task.id.padEnd(20)} | ${d0.toString().padStart(9)} | ` +
           `${d1.toString().padStart(10)} | ${d2.toString().padStart(9)} | ` +
+          `${d3.toString().padStart(13)} | ` +
           `${d4.toString().padStart(9)}`,
         );
       }
@@ -307,7 +160,6 @@ describe('Phase 3.3: Description Quality', () => {
 
         const distractors = generateSkillBank(20);
         const allSkills = [task.oracleSkill, ...distractors];
-        // Shuffle to avoid position bias
         const shuffled = allSkills.sort(() => Math.random() - 0.5);
 
         const summaryList = shuffled.map(s =>

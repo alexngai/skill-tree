@@ -184,16 +184,41 @@ export class LoadoutCompiler {
   }
 
   /**
-   * Apply semantic filters (task description, problem context, etc.)
+   * Apply semantic filters (task description matching).
    *
-   * Currently returns skills unchanged. Semantic matching was removed;
-   * use SQLite FTS via storage.searchSkills() for keyword-based search.
+   * When `taskDescription` is provided, uses storage.searchSkills()
+   * to find matching skills and boosts them to the front. Skills not
+   * matching the search are retained at lower priority so that tag
+   * filters and explicit includes still work.
    */
   async applySemanticFilters(
     skills: Skill[],
-    _criteria: LoadoutCriteria
+    criteria: LoadoutCriteria
   ): Promise<Skill[]> {
-    return skills;
+    if (!criteria.taskDescription) return skills;
+
+    const searchResults = await this.storage.searchSkills(criteria.taskDescription);
+    const searchIds = new Set(searchResults.map(s => s.id));
+    const candidateIds = new Set(skills.map(s => s.id));
+
+    const boosted: Skill[] = [];
+    const rest: Skill[] = [];
+
+    // Search results that are also in our candidate set go first (in search rank order)
+    for (const s of searchResults) {
+      if (candidateIds.has(s.id)) {
+        boosted.push(s);
+      }
+    }
+
+    // Remaining candidates that didn't match the search go after
+    for (const s of skills) {
+      if (!searchIds.has(s.id)) {
+        rest.push(s);
+      }
+    }
+
+    return [...boosted, ...rest];
   }
 
   /**
@@ -322,14 +347,9 @@ export class LoadoutCompiler {
   applyLimits(skills: Skill[], criteria: LoadoutCriteria): Skill[] {
     let result = skills;
 
-    // Sort by priority order. Only `'relevance'` is recognized today,
-    // and it's a no-op until skill-tree gains semantic ranking. Live
-    // usage-based ranking is now the caller's responsibility (pre-rank
-    // and pass IDs via `include: [...]`).
-    if (criteria.priorityOrder === 'relevance') {
-      // No-op — relevance ordering would come from the (currently empty)
-      // semantic filter step.
-    }
+    // 'relevance' ordering is handled by applySemanticFilters(), which
+    // boosts search-matching skills to the front. No additional sort needed here.
+
 
     // Apply max skills limit
     const maxSkills = criteria.maxSkills ?? this.config.defaultMaxSkills;
