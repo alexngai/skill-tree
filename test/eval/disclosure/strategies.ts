@@ -1,0 +1,222 @@
+/**
+ * Phase 3: Disclosure strategy definitions.
+ *
+ * Each strategy represents a different point on the progressive
+ * disclosure spectrum, from no skills through full dump to
+ * selective serving with summaries-only.
+ *
+ * Strategies S0-S3 and S6 are single-turn (system prompt only).
+ * Strategies S4, S5, S7 require multi-turn MCP interaction (future).
+ */
+
+import type { Skill } from '../../../src/types.js';
+import {
+  MemoryStorageAdapter,
+  SkillGraphServer,
+  ViewRenderer,
+  type LoadoutState,
+} from '../../../src/index.js';
+import { generateSkillBank } from '../fixtures/skill-generators.js';
+import type { DisclosureTask } from './tasks.js';
+
+export type StrategyId = 'S0' | 'S1' | 'S2' | 'S3' | 'S6';
+
+export interface StrategySetup {
+  id: StrategyId;
+  label: string;
+  systemPromptAppendix: string;
+  skillCount: number;
+  /** Token estimate for the skill context portion only */
+  skillContextTokens: number;
+}
+
+function renderSkillXml(skill: Skill, expanded: boolean): string {
+  if (expanded) {
+    return [
+      `<skill id="${skill.id}" state="expanded">`,
+      `  <name>${skill.name}</name>`,
+      `  <description>${skill.description}</description>`,
+      `  <content>`,
+      `    ${skill.instructions}`,
+      `  </content>`,
+      `  <tags>${skill.tags.join(', ')}</tags>`,
+      `</skill>`,
+    ].join('\n');
+  }
+  return [
+    `<skill id="${skill.id}" state="available">`,
+    `  <name>${skill.name}</name>`,
+    `  <description>${skill.description}</description>`,
+    `  <tags>${skill.tags.join(', ')}</tags>`,
+    `</skill>`,
+  ].join('\n');
+}
+
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+function wrapSkillsXml(usage: string, skillsXml: string): string {
+  return [
+    '<skills_system>',
+    `<usage>${usage}</usage>`,
+    '<available_skills>',
+    skillsXml,
+    '</available_skills>',
+    '</skills_system>',
+  ].join('\n');
+}
+
+/**
+ * S0: No skills — baseline with no skill content.
+ */
+export async function setupS0(): Promise<StrategySetup> {
+  return {
+    id: 'S0',
+    label: 'No Skills',
+    systemPromptAppendix: '',
+    skillCount: 0,
+    skillContextTokens: 0,
+  };
+}
+
+/**
+ * S1: Oracle — the perfect skill pre-expanded in context.
+ */
+export async function setupS1(task: DisclosureTask): Promise<StrategySetup> {
+  const xml = wrapSkillsXml(
+    'These skills contain relevant guidance for the current task.',
+    renderSkillXml(task.oracleSkill, true),
+  );
+  return {
+    id: 'S1',
+    label: 'Oracle',
+    systemPromptAppendix: xml,
+    skillCount: 1,
+    skillContextTokens: estimateTokens(xml),
+  };
+}
+
+/**
+ * S2: Full dump — all skills (oracle + distractors) fully expanded.
+ */
+export async function setupS2(
+  task: DisclosureTask,
+  distractorCount: number,
+): Promise<StrategySetup> {
+  const distractors = generateSkillBank(distractorCount);
+  const allSkills = [task.oracleSkill, ...distractors];
+
+  const skillsXml = allSkills
+    .map(s => renderSkillXml(s, true))
+    .join('\n\n');
+
+  const xml = wrapSkillsXml(
+    'All available skills. Use them if relevant.',
+    skillsXml,
+  );
+
+  return {
+    id: 'S2',
+    label: `Full Dump (${allSkills.length} skills)`,
+    systemPromptAppendix: xml,
+    skillCount: allSkills.length,
+    skillContextTokens: estimateTokens(xml),
+  };
+}
+
+/**
+ * S3: Summaries only — all skills shown as descriptions + tags, NO instructions.
+ * Tests the "less is more" / adaptive retrieval paradox hypothesis:
+ * agents may perform better with summary-level context than full dumps.
+ */
+export async function setupS3(
+  task: DisclosureTask,
+  distractorCount: number,
+): Promise<StrategySetup> {
+  const distractors = generateSkillBank(distractorCount);
+  const allSkills = [task.oracleSkill, ...distractors];
+
+  const skillsXml = allSkills
+    .map(s => renderSkillXml(s, false))
+    .join('\n\n');
+
+  const xml = wrapSkillsXml(
+    'Available skills shown as summaries. These provide context about what guidance exists but do not include full instructions.',
+    skillsXml,
+  );
+
+  return {
+    id: 'S3',
+    label: `Summaries Only (${allSkills.length} skills)`,
+    systemPromptAppendix: xml,
+    skillCount: allSkills.length,
+    skillContextTokens: estimateTokens(xml),
+  };
+}
+
+/**
+ * S6: Served — SkillGraphServer selects a loadout based on oracle tags
+ * and renders via ViewRenderer (some expanded, most collapsed).
+ */
+export async function setupS6(
+  task: DisclosureTask,
+  distractorCount: number,
+): Promise<StrategySetup> {
+  const storage = new MemoryStorageAdapter();
+  await storage.initialize();
+
+  await storage.saveSkill(task.oracleSkill);
+  const distractors = generateSkillBank(distractorCount);
+  for (const d of distractors) {
+    await storage.saveSkill(d);
+  }
+
+  const server = new SkillGraphServer(storage, {
+    maxExpanded: 5,
+    autoExpandRelated: false,
+  });
+
+  await server.setLoadout({ tags: task.oracleSkill.tags, maxSkills: 15 });
+
+  const prompt = await server.renderSystemPrompt();
+  const tokens = server.estimateTokens();
+
+  return {
+    id: 'S6',
+    label: `Served (from ${distractorCount + 1} skills)`,
+    systemPromptAppendix: prompt,
+    skillCount: distractorCount + 1,
+    skillContextTokens: tokens,
+  };
+}
+
+/**
+ * Set up a strategy by ID.
+ */
+export async function setupStrategy(
+  strategyId: StrategyId,
+  task: DisclosureTask,
+  distractorCount: number,
+): Promise<StrategySetup> {
+  switch (strategyId) {
+    case 'S0': return setupS0();
+    case 'S1': return setupS1(task);
+    case 'S2': return setupS2(task, distractorCount);
+    case 'S3': return setupS3(task, distractorCount);
+    case 'S6': return setupS6(task, distractorCount);
+    default:
+      throw new Error(`Unknown strategy: ${strategyId}`);
+  }
+}
+
+/** All single-turn strategies available for evaluation. */
+export const STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6'];
+
+export const STRATEGY_LABELS: Record<StrategyId, string> = {
+  'S0': 'No Skills',
+  'S1': 'Oracle',
+  'S2': 'Full Dump',
+  'S3': 'Summaries Only',
+  'S6': 'Served',
+};
