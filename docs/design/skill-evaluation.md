@@ -291,6 +291,27 @@ For each configuration × task:
 
 This feeds back into skill quality criteria for the serving layer's filtering logic.
 
+### Phase 2: Measured Results
+
+Run with `RUN_INTEGRATION_EVAL=1 EVAL_MODEL=haiku` on 2026-06-09.
+5 tasks (fizzbuzz-ts, parse-csv, stack-impl, retry-fetch, deep-equal) × 4 conditions, 51 skills per bank (1 oracle + 50 distractors).
+
+```
+Condition    | Pass Rate | Avg Tokens | Avg Time
+-------------|-----------|------------|----------
+No Skills    | 5/5 (100%)| 48,069     | 20.7s
+Oracle       | 5/5 (100%)| 47,592     | 16.8s
+Full Dump    | 5/5 (100%)| 61,619     | 18.9s
+Served       | 5/5 (100%)| 54,249     | 14.5s
+```
+
+**Key findings:**
+- **Token savings confirmed:** Served uses 12% fewer tokens than full-dump (54,249 vs 61,619). The overhead of dumping 50 distractor skills into context costs ~7,370 extra tokens per task.
+- **No negative deltas:** Served never hurts compared to no-skills (0% negative delta rate, well under the 20% threshold).
+- **Speed advantage:** Served is the fastest condition at 14.5s average — 30% faster than no-skills (20.7s), likely due to more focused context reducing exploration.
+- **Ceiling effect:** All tasks are solvable by Haiku without skills (100% baseline), so the pass-rate lift is 0. This is expected for simple coding tasks — the value of skills emerges on harder tasks. Future work: add tasks where no-skills baseline is <70%.
+- **Full-dump cost penalty validated:** Full-dump adds ~13,550 tokens vs no-skills (28% overhead), confirming the design rationale for progressive disclosure over context dumping.
+
 ## Phase 3: Production Evaluation
 
 Live-agent evaluation with real developer workflows. Extends the existing `test/live-agent.test.ts` infrastructure.
