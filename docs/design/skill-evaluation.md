@@ -32,6 +32,63 @@ We need a framework that answers three questions:
 | ToolBench | Tool learning at scale | 16,464 APIs | Pass Rate, Win Rate | [github.com/OpenBMB/ToolBench](https://github.com/OpenBMB/ToolBench) |
 | API-Bank | 3-tier tool evaluation | 73 tools, 3 tiers | Call / Retrieve+Call / Plan+Retrieve+Call | [arxiv 2304.08244](https://arxiv.org/abs/2304.08244) |
 
+### Progressive Disclosure & Active Retrieval
+
+| Paper | Focus | Key Finding | Source |
+|-------|-------|-------------|--------|
+| SRA-Bench | Skill retrieval → incorporation → application pipeline | Bottleneck is *incorporation*: agents load skills at constant rates regardless of relevance | [arxiv 2604.24594](https://arxiv.org/abs/2604.24594) |
+| SkillRouter | Skill routing with name/desc vs full text | Hiding skill bodies drops routing accuracy by **31–44pp** | [arxiv 2603.22455](https://arxiv.org/abs/2603.22455) |
+| Adaptive Retrieval | When adaptive retrieval helps | **Paradox:** value comes mainly from correctly deciding *not* to retrieve; traces that loaded results performed slightly worse | [arxiv 2602.07213](https://arxiv.org/abs/2602.07213) |
+| When2Tool | Selective tool invocation | AUROC 0.89–0.96 for tool-need detection; 20–56% reduction in unnecessary calls | [arxiv 2605.09252](https://arxiv.org/abs/2605.09252) |
+| CaRT | Knowing when you know enough | Counterfactual training teaches agents to stop gathering when they have sufficient information | [arxiv 2510.08517](https://arxiv.org/abs/2510.08517) |
+| DTR | Uncertainty-guided retrieval triggering | Selective retrieval based on uncertainty outperforms both always-retrieve and never-retrieve | [arxiv 2601.03908](https://arxiv.org/abs/2601.03908) |
+| Self-RAG | On-demand retrieval via reflection tokens | Model decides at generation time whether it needs more information | [arxiv 2310.11511](https://arxiv.org/abs/2310.11511) |
+| Adaptive-RAG | Complexity-routed retrieval depth | Simple queries get no retrieval; complex ones trigger multi-hop chains | [arxiv 2403.14403](https://arxiv.org/abs/2403.14403) |
+| DRAGIN | Token-level entropy triggers retrieval | Continuous uncertainty detection pulls context in at the moment of need | [ACL 2024](https://aclanthology.org/2024.acl-long.702/) |
+
+### Context Management & Budget-Aware Systems
+
+| Paper | Focus | Key Finding | Source |
+|-------|-------|-------------|--------|
+| ContextBudget | Budget-aware deferred observation loading | Performance stable from 16K→4K tokens with deferred loading | [arxiv 2604.01664](https://arxiv.org/abs/2604.01664) |
+| MemAct | Working memory as learnable policy actions | 51% context reduction, matches 16x larger models | [arxiv 2510.12635](https://arxiv.org/abs/2510.12635) |
+| ActiveContext | RL-trained context curation | 36.4%→41.2% success with 8.8% fewer tokens on WebArena | [arxiv 2604.11462](https://arxiv.org/abs/2604.11462) |
+| Sculptor | Hide/restore tools for context management | Collapse/expand as agent tools works without training | [arxiv 2508.04664](https://arxiv.org/abs/2508.04664) |
+| ContextWeaver | Dependency-structured memory selection | Pass@1 improvement with fewer reasoning steps and tokens | [arxiv 2604.23069](https://arxiv.org/abs/2604.23069) |
+| Codified Context | Three-tier hot/warm/cold architecture | Tier separation essential at 108K-line codebase scale | [arxiv 2602.20478](https://arxiv.org/abs/2602.20478) |
+| MCE | Learnable context engineering skills | 5.6–53.8% improvement; context assembly is an optimization problem | [arxiv 2601.21557](https://arxiv.org/abs/2601.21557) |
+| OPENDEV | Lazy tool discovery in production agents | Progressive loading essential for long-horizon coding tasks | [arxiv 2603.05344](https://arxiv.org/abs/2603.05344) |
+| MemTool | Short-term tool context management | Tradeoff between agent autonomy and reliability in context management | [arxiv 2507.21428](https://arxiv.org/abs/2507.21428) |
+
+### Multi-Turn Tool Use & Exploration Evaluation
+
+| Benchmark | Focus | Key Metric | Source |
+|-----------|-------|------------|--------|
+| LoCoBench-Agent | Interactive codebase exploration (10K–1M tokens) | Comprehension-efficiency tradeoff (r = -0.42) | [arxiv 2511.13998](https://arxiv.org/abs/2511.13998) |
+| InfoDeepSeek | Multi-turn web retrieval (245 questions) | Information Compactness, Effective Evidence Utilization | [arxiv 2505.15872](https://arxiv.org/abs/2505.15872) |
+| AgencyBench | Autonomous agents in 1M-token contexts | Token Efficiency (score / tokens consumed) | [arxiv 2601.11044](https://arxiv.org/abs/2601.11044) |
+| TRACE | Trajectory-aware deep research eval | Trajectory Utility (process efficiency + accuracy) | [arxiv 2602.21230](https://arxiv.org/abs/2602.21230) |
+| DRBench | Enterprise deep research (100 tasks) | Insight Recall, Distractor Avoidance (95.8%) | [arxiv 2510.00172](https://arxiv.org/abs/2510.00172) |
+| CostBench | Cost-optimal multi-turn planning | Cost-optimality of solution path | [arxiv 2511.02734](https://arxiv.org/abs/2511.02734) |
+| BATS | Budget-aware tool scaling | Cost-performance Pareto frontier | [arxiv 2511.17006](https://arxiv.org/abs/2511.17006) |
+| Efficient Agents | Cost-effectiveness on GAIA | Cost-of-pass (96.7% perf at 28.4% cost reduction) | [arxiv 2508.02694](https://arxiv.org/abs/2508.02694) |
+| MINT | Multi-turn tool interaction | Success delta: single-turn vs multi-turn | [arxiv 2309.10691](https://arxiv.org/abs/2309.10691) |
+| PAE | Procedure-aware agent evaluation | Utility, Efficiency, Procedural Integrity | [arxiv 2603.03116](https://arxiv.org/abs/2603.03116) |
+| RAGRouter-Bench | Adaptive RAG routing depth | Relative token cost (1.0x–3.5x) across retrieval depths | [arxiv 2602.00296](https://arxiv.org/abs/2602.00296) |
+
+### Attention & Information Density
+
+| Paper | Focus | Key Finding | Source |
+|-------|-------|-------------|--------|
+| Lost in the Middle | Positional attention bias | Key info buried among distractors degrades performance (U-shape) | [arxiv 2307.03172](https://arxiv.org/abs/2307.03172) |
+| NeedleBench | Information density stress test | Even reasoning models struggle with high information density | [arxiv 2407.11963](https://arxiv.org/abs/2407.11963) |
+| Less is More | Compact clue selection for RAG | Compact, precise input improves over comprehensive retrieval | [arxiv 2502.11811](https://arxiv.org/abs/2502.11811) |
+| LongLLMLingua | Question-aware prompt compression | +21.4% performance with 4x fewer tokens | [arxiv 2310.06839](https://arxiv.org/abs/2310.06839) |
+| Instruction Survival | Compression benchmark-dependence | Instruction survival probability (Ψ) varies 0.15–0.72 by task | [arxiv 2603.23527](https://arxiv.org/abs/2603.23527) |
+| Information Foraging | IFT adapted to LLM environments | Cost-value decision framework for information seeking | [arxiv 2505.09316](https://arxiv.org/abs/2505.09316), [arxiv 2406.04452](https://arxiv.org/abs/2406.04452) |
+| PRISM | Iterative precision-recall retrieval loop | Filter-then-expand beats full-context with less context | [arxiv 2510.14278](https://arxiv.org/abs/2510.14278) |
+| Context-Picker | Minimal sufficient evidence selection | Two-stage RL (recall broadly, then prune) outperforms monolithic selection | [arxiv 2512.14465](https://arxiv.org/abs/2512.14465) |
+
 ### Token Efficiency Research
 
 | System | Token Savings | Performance Impact | Source |
@@ -43,6 +100,21 @@ We need a framework that answers three questions:
 | ACON (compression guidelines) | 26–54% peak tokens | >95% accuracy preserved | [arxiv 2510.00615](https://arxiv.org/abs/2510.00615) |
 
 The consistent finding: selective, on-demand retrieval dramatically outperforms full-context dumping. The "less-is-more" effect (SkillReducer) shows that removing non-actionable content improves accuracy by reducing attention dilution.
+
+### Key Insight: The Adaptive Retrieval Paradox
+
+Across the progressive disclosure and active retrieval literature, a critical finding emerges: **the primary value of on-demand retrieval is the ability to correctly decide *not* to retrieve** (Shakya et al., arxiv 2602.07213). Agents that loaded retrieved results performed slightly worse than those that decided retrieval was unnecessary. This is reinforced by:
+
+- **When2Tool** (arxiv 2605.09252): 20–56% reduction in API calls from better tool-need detection
+- **CaRT** (arxiv 2510.08517): training agents to stop gathering when they have enough information
+- **DTR** (arxiv 2601.03908): uncertainty-guided triggering outperforms both always-retrieve and never-retrieve
+- **ContextBench** (arxiv 2602.05892): coding agents favor recall over precision (they gather too much)
+
+**Implication for skill-tree:** Progressive disclosure's value may not be in the expanded skill content itself, but in the *decision interface* it creates. By showing summaries first, the agent gains the ability to make an explicit expand/skip choice — and correctly skipping unnecessary skills may be more valuable than correctly expanding needed ones. This reframes our evaluation: we must measure **decision quality** (when to expand vs. when not to) as a first-class metric, not just task completion.
+
+Additionally, **SkillRouter** (arxiv 2603.22455) shows that hiding skill bodies drops routing accuracy by 31–44pp, creating a design tension: summaries must be rich enough to enable good expand/skip decisions, but the whole point of progressive disclosure is to not show everything upfront. The quality of descriptions — their "information scent" (Qian & Liu, arxiv 2505.09316) — is the critical variable.
+
+This motivates Phase 3's experimental design: rather than just testing "does progressive disclosure help?", we need to decompose *where* the value comes from across multiple retrieval strategies.
 
 ### Industry Practice
 
@@ -312,164 +384,449 @@ Served       | 5/5 (100%)| 54,249     | 14.5s
 - **Ceiling effect:** All tasks are solvable by Haiku without skills (100% baseline), so the pass-rate lift is 0. This is expected for simple coding tasks — the value of skills emerges on harder tasks. Future work: add tasks where no-skills baseline is <70%.
 - **Full-dump cost penalty validated:** Full-dump adds ~13,550 tokens vs no-skills (28% overhead), confirming the design rationale for progressive disclosure over context dumping.
 
-## Phase 3: Production Evaluation
+## Phase 3: Progressive Disclosure Evaluation
 
-Live-agent evaluation with real developer workflows. Extends the existing `test/live-agent.test.ts` infrastructure.
+Evaluates the multi-turn expand/collapse interaction that is skill-tree's core differentiator. Phases 1–2 tested skill *selection* quality and *token cost*; Phase 3 tests whether agents benefit from *layered disclosure* — seeing summaries, making expand/skip decisions, and navigating context on demand.
 
-### 3.1 Extended Live Agent E2E
+### Design Rationale
 
-**Goal:** Validate full progressive disclosure workflow with a real agent.
+The adaptive retrieval paradox (Shakya et al., arxiv 2602.07213) reframes what we're testing. The hypothesis is no longer just "does giving agents skills help?" (Phase 2 answered: yes, modestly), but rather:
 
-**Method:** Extend the existing live-agent tests with task-completion scoring:
+1. **Where does the value come from?** Is it the expanded content, the decision interface, or the context constraint?
+2. **Which retrieval strategy is optimal?** Always-expand, never-expand, agent-decides, or system-curated?
+3. **How does description quality affect routing?** SkillRouter showed 31–44pp routing drops from summary-only — how much does this affect task completion?
+4. **What is the optimal disclosure depth?** Full instructions, compressed instructions, descriptions only, or adaptive?
+
+### 3.1 Retrieval Strategy Comparison
+
+**Goal:** Experimentally determine which retrieval/disclosure strategy performs best across task difficulty and library size.
+
+**Method:** Hold the task set constant. Vary the retrieval strategy the agent uses to access skills. Each strategy represents a different point on the disclosure spectrum.
+
+```
+Strategies:
+  S0: No skills          — baseline (same as Phase 2 Condition A)
+  S1: Oracle             — perfect skill, pre-expanded (Phase 2 Condition B)
+  S2: Full dump          — all skills fully expanded in context (Phase 2 Condition C)
+  S3: Summaries only     — all skill descriptions in context, no instructions
+  S4: Summaries + expand — descriptions in context, agent calls expand() to load instructions
+  S5: Catalog + expand   — hierarchical catalog, agent browses then expands
+  S6: Served (current)   — SkillGraphServer selects loadout, agent can expand (Phase 2 Condition D)
+  S7: Adaptive           — agent receives uncertainty signal, expands only when uncertain
+
+Task difficulty tiers:
+  Easy:   solvable by model without skills (>90% baseline pass rate)
+  Medium: partially solvable without skills (40–70% baseline)
+  Hard:   rarely solvable without skills (<30% baseline)
+
+Library sizes: [20, 100, 500]
+```
+
+**Metrics per (strategy × task × library_size):**
+- Pass@1 (task completion)
+- Token cost (total input tokens)
+- Cost-of-pass (tokens per successful completion, from Efficient Agents arxiv 2508.02694)
+- Expand count (how many skills the agent expanded)
+- Expand precision (expanded skills that were actually needed / total expanded)
+- Expand recall (needed skills that were expanded / total needed)
+
+**Key comparisons:**
+- S3 vs S4: Does expansion access improve over summaries alone? (Tests the SkillRouter 31–44pp finding)
+- S4 vs S2: Does selective expansion outperform full dump? (Tests the "less is more" hypothesis)
+- S4 vs S6: Does serving layer curation add value over raw summaries + expand? (Tests loadout selection)
+- S6 vs S7: Does uncertainty-guided expansion outperform static loadout? (Tests the adaptive retrieval paradox)
+- S0 vs S3: Does summary context alone help, even without expansion? (Tests description quality)
+
+**Expected outcomes (based on literature):**
+- S4 > S2 for medium/hard tasks at library size 500 (attention dilution)
+- S6 ≈ S4 at small libraries, S6 > S4 at large libraries (curation matters at scale)
+- S3 may outperform S2 for some tasks ("not retrieving" is the value)
+- S7 should match or beat S6 if the uncertainty signal is well-calibrated
+
+**New files:**
+- `test/eval/disclosure/strategies.ts` — strategy definitions and setup
+- `test/eval/disclosure/strategy-eval.test.ts` — main evaluation harness
+
+### 3.2 Disclosure Decision Quality
+
+**Goal:** Measure the quality of expand/skip decisions independently from task completion, following the SRA-Bench decomposition (retrieval → incorporation → application).
+
+**Method:** For each task, define an oracle set of skills the agent *should* expand. Run the agent with strategy S4/S5/S6 and instrument expand/collapse calls. Compare agent decisions against oracle.
+
+```
+Decomposed evaluation:
+  Stage 1 — Discovery: Did the agent find the relevant skill in the catalog/loadout?
+    Metric: Discovery Recall = |discovered ∩ oracle| / |oracle|
+
+  Stage 2 — Incorporation: Did the agent decide to expand the right skills?
+    Metric: Expand Precision = |expanded ∩ oracle| / |expanded|
+    Metric: Expand Recall = |expanded ∩ oracle| / |oracle|
+    Metric: Distractor Avoidance = 1 - |expanded ∩ distractors| / |expanded|
+
+  Stage 3 — Utilization: Did the expanded content actually help?
+    Metric: Effective Evidence Utilization (InfoDeepSeek) = tasks where expansion led to
+            correct answer / tasks where expansion occurred
+    Metric: Information Compactness (InfoDeepSeek) = |utilized expansions| / |total expansions|
+
+  Stage 4 — Termination: Did the agent stop expanding at the right time?
+    Metric: Over-expansion rate = |expanded \ oracle| / |expanded|
+    Metric: Under-expansion rate = |oracle \ expanded| / |oracle|
+```
+
+**Instrumentation:** Add telemetry hooks to SkillGraphServer that record every expand, collapse, and catalog browse event with timestamps:
 
 ```typescript
-interface LiveAgentEvalCase {
-  id: string;
-  description: string;
-  // Task the agent must complete
-  prompt: string;
-  // Skills that should be loaded to complete it
-  expectedSkills: string[];
-  // Verification: files that should exist, content checks, test commands
-  verify: {
-    filesExist?: string[];
-    fileContains?: { path: string; pattern: string }[];
-    commandSucceeds?: string[];
+interface DisclosureTrace {
+  sessionId: string;
+  taskId: string;
+  strategyId: string;
+  events: DisclosureEvent[];
+  finalState: {
+    expanded: string[];
+    collapsed: string[];
+    neverTouched: string[];
   };
+}
+
+interface DisclosureEvent {
+  timestamp: number;
+  turnNumber: number;
+  action: 'browse_catalog' | 'expand' | 'collapse' | 'read_cli';
+  skillId?: string;
+  category?: string;
+  tokensBefore: number;
+  tokensAfter: number;
 }
 ```
 
-**Metrics:**
-- Task completion rate (verify passes)
-- Skill discovery rate: did the agent find and load the expected skill?
-- Token usage: total tokens consumed during the interaction
-- Latency: wall-clock time to task completion
-- Fallback rate: how often the agent ignored available skills
+**Analysis outputs:**
+- Per-task decision confusion matrix (expand vs skip, correct vs incorrect)
+- Aggregate Expand F1 score (harmonic mean of precision and recall)
+- Decision timeline: at which turn does the agent make its expand/skip choices?
+- Correlation between decision quality and task completion
 
 **New files:**
-- `test/eval/live/cases.ts` — evaluation case definitions
-- `test/eval/live/runner.ts` — orchestrator with token tracking
-- `test/eval/live/report.ts` — result aggregation and reporting
+- `test/eval/disclosure/decision-quality.test.ts`
+- `src/serving/telemetry.ts` — disclosure event instrumentation
 
-### 3.2 Operational Metrics Collection
+### 3.3 Description Quality & Information Scent
 
-**Goal:** Track serving layer health metrics during agent interactions.
+**Goal:** Determine whether skill descriptions carry enough "information scent" (Qian & Liu, arxiv 2505.09316) for agents to make good routing and expand/skip decisions.
 
-**Metrics (per interaction):**
-- `skills_served`: number of skills in the loadout
-- `skills_expanded`: number of skills the agent expanded
-- `skills_ignored`: skills in loadout that were never expanded or referenced
-- `catalog_browses`: number of catalog browse calls
-- `evictions`: number of LRU evictions during the session
-- `token_overhead`: tokens spent on skill content vs. total tokens
-- `trigger_accuracy`: did the right skill activate for the right task
+**Method:** Test routing accuracy as a function of description richness. Create description variants for the same skills and measure how description quality affects downstream decisions and task completion.
 
-**Implementation:** Add optional telemetry hooks to SkillGraphServer that emit these metrics. The eval harness collects them; production deployments can optionally forward them.
+```
+Description variants:
+  D0: Name only           — "TypeScript Generics Guide"
+  D1: Name + tags          — "TypeScript Generics Guide [typescript, generics, data-structures]"
+  D2: Short description    — Current skill.description field
+  D3: Rich description     — Description + key takeaways (first 2-3 lines of instructions)
+  D4: Full instructions    — Complete skill.instructions (upper bound)
+
+For each variant × task:
+  1. Present the agent with a loadout using that variant's description depth
+  2. Ask the agent to rank which skills it would expand (without actually expanding)
+  3. Compare agent ranking against oracle ranking
+  4. Measure: Routing Accuracy@1, Routing Accuracy@3, NDCG@5
+```
+
+**This directly tests the SkillRouter finding:** if routing accuracy drops 31–44pp from hiding bodies, how much of that drop can we recover with richer descriptions? This informs whether skill-tree should invest in better description generation, richer summary layers, or different disclosure granularity.
+
+**Complementary test — Instruction Survival Probability (Ψ):**
+Adapted from arxiv 2603.23527. For each skill, measure what fraction of task-critical instructions survive compression to the description level:
+
+```
+For each (task, oracle_skill) pair:
+  1. Identify the 3-5 critical instructions for the task (human-authored ground truth)
+  2. Check how many appear (semantically) in each description variant D0–D3
+  3. Ψ = |critical_instructions_in_description| / |critical_instructions_total|
+```
+
+**Target:** D2 (current descriptions) should achieve Ψ ≥ 0.4. If Ψ < 0.3, descriptions are too lossy for reliable routing.
+
+**New file:** `test/eval/disclosure/description-quality.test.ts`
+
+### 3.4 Budget Curve Analysis
+
+**Goal:** Map the Pareto frontier of task completion vs. token cost across disclosure strategies and budget constraints. Directly adapted from ContextBudget (arxiv 2604.01664) and BATS (arxiv 2511.17006).
+
+**Method:** Run each strategy at multiple token budget limits. Plot pass rate vs. total tokens.
+
+```
+Budget levels: [2000, 5000, 10000, 25000, unlimited] (skill context tokens only)
+
+For each strategy × budget × task:
+  1. Configure SkillGraphServer with maxTokens = budget
+  2. Run the agent
+  3. Record pass/fail, actual tokens consumed, skills loaded
+
+Outputs:
+  - Pareto frontier plot: strategies that are not dominated on both pass rate AND cost
+  - Budget sensitivity: which strategies degrade gracefully under tight budgets?
+  - Crossover point: at what budget does full-dump start losing to selective strategies?
+```
+
+**Expected outcomes (based on ContextBudget finding):**
+- Progressive disclosure strategies (S4, S5, S6) should maintain performance down to ~5,000 token budgets
+- Full dump (S2) should degrade sharply below its minimum context requirement
+- The crossover point (where selective beats full-dump) should be lower for harder tasks
+
+**New file:** `test/eval/disclosure/budget-curves.test.ts`
+
+### 3.5 Scale Stress Test
+
+**Goal:** Measure how progressive disclosure strategies perform as the skill library grows, testing whether the catalog and loadout layers prevent attention dilution at scale.
+
+**Method:** Fix a set of 10 tasks. Grow the library from 20 to 2,000 skills. Compare strategies S2, S3, S4, S6 at each size.
+
+```
+Library sizes: [20, 50, 100, 200, 500, 1000, 2000]
+
+For each strategy × size × task:
+  1. Populate storage with oracle skills + (N - oracle_count) distractors
+  2. Run the agent
+  3. Record pass/fail, tokens, expand decisions
+
+Outputs:
+  - Pass rate × library size curves per strategy
+  - Token cost × library size curves per strategy
+  - Expand precision × library size (does precision decay at scale?)
+  - Identify the "scaling crossover": at what library size does S6 start outperforming S4?
+```
+
+**Based on literature predictions:**
+- S2 (full dump) should degrade significantly above 200 skills (Lost in the Middle effect)
+- S3 (summaries only) should be stable but have a lower ceiling
+- S4 (summaries + expand) should degrade slowly (routing becomes harder)
+- S6 (served) should be most stable if the loadout compiler filters effectively
+
+**New file:** `test/eval/disclosure/scale-stress.test.ts`
+
+### 3.6 Retrieval Strategy Optimization
+
+**Goal:** Use Phase 3 experimental data to optimize skill-tree's retrieval and disclosure defaults.
+
+**Analysis (not a test — post-hoc analysis of 3.1–3.5 results):**
+
+```
+Questions to answer:
+  1. What is the optimal default maxExpanded? (from 3.4 budget curves)
+  2. Should descriptions include instruction previews? (from 3.3 Ψ analysis)
+  3. At what library size should catalog browsing be enabled? (from 3.5 scale curves)
+  4. Should the serving layer expose an uncertainty signal? (from 3.1 S7 results)
+  5. What is the optimal loadout size (maxSkills)? (from 3.4 Pareto frontier)
+  6. Is there a universal best strategy or does it depend on task difficulty? (from 3.1 tiers)
+```
+
+**Concrete outputs:**
+- Recommended default SkillGraphServer configuration per library size tier
+- Description quality guidelines (minimum Ψ threshold, recommended structure)
+- Decision on whether to implement uncertainty-guided expansion
+- Data-driven input for Phase 2.2 serving strategy A/B tests
+
+**New file:** `test/eval/disclosure/analysis.ts` — result aggregation and recommendation generation
+
+### 3.7 Operational Telemetry & Regression Detection
+
+**Goal:** Continuous monitoring infrastructure for serving layer health.
+
+**Telemetry (collected during all Phase 3 runs and optionally in production):**
 
 ```typescript
 interface ServingTelemetry {
   sessionId: string;
+  taskId: string;
+  strategyId: string;
   skillsServed: number;
   skillsExpanded: string[];
+  skillsCollapsed: string[];
   skillsIgnored: string[];
   catalogBrowses: number;
   evictions: number;
+  expandPrecision: number;
+  expandRecall: number;
   tokenOverhead: number;
   totalTokens: number;
+  costOfPass: number | null;
+  durationMs: number;
 }
 ```
 
-### 3.3 Regression Detection
-
-**Goal:** Catch serving layer regressions across releases.
-
-**Method:** Run Phase 1 benchmarks in CI. Store results as JSON artifacts. Compare against the previous release's baseline.
+**CI regression detection:** Run Phase 1 benchmarks + a smoke subset of Phase 3 tests. Compare against stored baselines.
 
 ```
 CI pipeline:
-  1. Run token-budget.bench.ts → token_results.json
-  2. Run retrieval-recall.bench.ts → recall_results.json  
-  3. Run scaling-curve.bench.ts → scaling_results.json
-  4. Compare against baseline:
+  1. Run token-budget.test.ts → token_results.json
+  2. Run retrieval-recall.test.ts → recall_results.json
+  3. Run scaling-curve.test.ts → scaling_results.json
+  4. Run disclosure/strategy-eval.test.ts (smoke subset) → disclosure_results.json
+  5. Compare against baseline:
      - Token budget regression: >10% increase → warning
      - Recall regression: >0.05 drop in Recall@15 → failure
      - Scaling regression: >0.1 drop at any size → warning
+     - Disclosure regression: >0.1 drop in Expand F1 → warning
 ```
 
-**New file:** `test/eval/compare-baseline.ts`
+**New files:**
+- `src/serving/telemetry.ts` — event instrumentation hooks
+- `test/eval/compare-baseline.ts` — CI regression comparator
 
 ## File Plan
 
 ```
 test/eval/
-├── token-budget.bench.ts          # Phase 1.1: Token cost measurement
-├── retrieval-recall.bench.ts      # Phase 1.2: Retrieval quality
-├── scaling-curve.bench.ts         # Phase 1.3: Scaling degradation
-├── compare-baseline.ts            # Phase 3.3: CI regression detection
+├── token-budget.test.ts           # Phase 1.1: Token cost measurement
+├── retrieval-recall.test.ts       # Phase 1.2: Retrieval quality
+├── scaling-curve.test.ts          # Phase 1.3: Scaling degradation
+├── compare-baseline.ts            # Phase 3.7: CI regression detection
 ├── fixtures/
 │   ├── retrieval-cases.json       # Ground-truth query→skill pairs
 │   └── skill-generators.ts        # Synthetic skill bank generation
 ├── integration/                   # Phase 2
 │   ├── runner.ts                  # Task runner orchestrator
 │   ├── conditions.ts              # Four-condition configuration
-│   ├── ab-configs.ts              # A/B test configurations
+│   ├── ab-configs.ts              # A/B test configurations (2.2)
 │   ├── tasks/                     # Task definitions
-│   └── verifiers/                 # Per-task verification scripts
-└── live/                          # Phase 3
-    ├── cases.ts                   # Live evaluation case definitions
-    ├── runner.ts                  # Orchestrator with token tracking
-    └── report.ts                  # Result aggregation
+│   │   └── index.ts               # 5 eval tasks with oracle skills
+│   └── integration-eval.test.ts   # Main 4-condition test harness
+└── disclosure/                    # Phase 3: Progressive disclosure eval
+    ├── strategies.ts              # Strategy definitions (S0–S7)
+    ├── strategy-eval.test.ts      # 3.1: Strategy comparison harness
+    ├── decision-quality.test.ts   # 3.2: Expand/skip decision analysis
+    ├── description-quality.test.ts # 3.3: Information scent & Ψ measurement
+    ├── budget-curves.test.ts      # 3.4: Pareto frontier mapping
+    ├── scale-stress.test.ts       # 3.5: Library size stress test
+    └── analysis.ts                # 3.6: Post-hoc optimization analysis
+
+src/serving/
+└── telemetry.ts                   # Disclosure event instrumentation (3.2, 3.7)
 ```
 
 ## Metrics Summary
 
-| Metric | Phase | What it measures | Target |
-|--------|-------|-----------------|--------|
-| Catalog overview tokens | 1 | Token cost of top-level discovery | ≤300 tokens at any library size |
-| Find-and-load-1 tokens | 1 | Total cost to discover + expand 1 skill | <6,000 from 1,000 skills |
-| Token savings ratio | 1 | served / flat-dump | <0.10 at 1,000 skills |
-| Recall@5 | 1 | Retrieval precision (top 5) | ≥0.70 at 200 skills |
-| Recall@15 | 1 | Retrieval precision (loadout) | ≥0.80 at 200 skills |
-| NDCG@15 | 1 | Ranking quality | ≥0.60 at 200 skills |
-| Scaling R@15 | 1 | Recall stability under growth | ≥0.60 at 1,000 skills |
-| Black-hole rate | 1 | Distractor dominance | <20% appearance rate |
-| Pass@1 delta (D - A) | 2 | Task completion improvement | >0 for ≥80% of tasks |
-| Normalized gain | 2 | Closeness to oracle | ≥0.60 |
-| Token cost (D vs C) | 2 | Serving vs full-dump cost | D < C by ≥40% |
-| Negative delta rate | 2 | Tasks where skills hurt | <15% |
-| Skill discovery rate | 3 | Agent finds the right skill | ≥0.80 |
-| Fallback rate | 3 | Agent ignores served skills | <0.20 |
-| Trigger accuracy | 3 | Skill activates when appropriate | ≥0.85 |
+| Metric | Phase | What it measures | Target | Source |
+|--------|-------|-----------------|--------|--------|
+| Catalog overview tokens | 1 | Token cost of top-level discovery | ≤300 at any size | — |
+| Find-and-load-1 tokens | 1 | Total cost to discover + expand 1 skill | <6,000 from 1,000 skills | — |
+| Token savings ratio | 1 | served / flat-dump | <0.10 at 1,000 skills | — |
+| Recall@5 / Recall@15 | 1 | Retrieval precision | ≥0.70 / ≥0.80 at 200 skills | SkillRet |
+| NDCG@15 | 1 | Ranking quality | ≥0.60 at 200 skills | SkillRet |
+| Scaling R@15 | 1 | Recall stability under growth | ≥0.60 at 1,000 skills | Scaling Laws |
+| Black-hole rate | 1 | Distractor dominance | <20% appearance rate | Scaling Laws |
+| Pass@1 delta (D - A) | 2 | Task completion improvement | >0 for ≥80% of tasks | SkillsBench |
+| Normalized gain | 2 | Closeness to oracle | ≥0.60 | SkillsBench |
+| Token cost (D vs C) | 2 | Serving vs full-dump cost | D < C by ≥40% | Graph-of-Skills |
+| Negative delta rate | 2 | Tasks where skills hurt | <15% | SkillsBench |
+| **Expand Precision** | 3 | Expanded skills that were needed / total expanded | ≥0.70 | When2Tool, SRA-Bench |
+| **Expand Recall** | 3 | Needed skills that were expanded / total needed | ≥0.80 | When2Tool, SRA-Bench |
+| **Expand F1** | 3 | Harmonic mean of expand precision/recall | ≥0.75 | — |
+| **Information Compactness** | 3 | Utilized expansions / total expansions | ≥0.60 | InfoDeepSeek |
+| **Effective Evidence Util.** | 3 | Tasks where expansion led to correct answer | ≥0.70 | InfoDeepSeek |
+| **Distractor Avoidance** | 3 | 1 - (expanded distractors / total expanded) | ≥0.85 | DRBench |
+| **Cost-of-Pass** | 3 | Tokens per successful completion | S6 < S2 by ≥30% | Efficient Agents |
+| **Routing Accuracy@3** | 3 | Correct skill in top-3 from descriptions | ≥0.60 at D2 level | SkillRouter |
+| **Description Ψ** | 3 | Critical instruction survival in descriptions | ≥0.40 | Instruction Survival |
+| **Budget resilience** | 3 | Pass rate maintained at 5K token budget | ≥80% of unlimited | ContextBudget |
+| **Scale crossover** | 3 | Library size where S6 > S2 | ≤200 skills | Lost in the Middle |
+| **Trajectory utility** | 3 | Process efficiency weighted by outcome | — (exploratory) | TRACE |
 
 ## Dependencies
 
 **Phase 1:** No external dependencies. Uses MemoryStorageAdapter, existing serving layer classes, and synthetic skill generation. Runnable in CI today.
 
 **Phase 2:** Requires:
-- Docker for containerized task execution
-- Claude API access (Haiku for cost-effective runs, Sonnet for accuracy)
-- SkillsBench task subset (MIT licensed) or equivalent hand-authored tasks
+- Claude CLI installed and authenticated
+- `RUN_INTEGRATION_EVAL=1` environment flag
+- Configurable model via `EVAL_MODEL` (default: haiku for cost; sonnet for accuracy runs)
 
 **Phase 3:** Requires:
-- `claude` CLI installed and authenticated (same as existing `test/live-agent.test.ts`)
-- `RUN_LIVE_AGENT_TESTS=1` environment flag
+- Claude CLI installed and authenticated
+- `RUN_DISCLOSURE_EVAL=1` environment flag
+- Telemetry instrumentation in SkillGraphServer (`src/serving/telemetry.ts`)
+- Harder task definitions (medium/hard tiers with <70% no-skills baseline)
+- For 3.3 (description quality): LLM-as-judge for semantic similarity of instruction survival
+- For 3.6 (analysis): post-hoc analysis scripts, not gated by env flag
 
 ## References
 
-- [SkillsBench](https://arxiv.org/abs/2602.12670) — First standardized skill evaluation benchmark
-- [SkillRet](https://arxiv.org/abs/2605.05726) — Large-scale skill retrieval benchmark
-- [SkillFlow](https://arxiv.org/abs/2504.06188) — Multi-stage skill retrieval pipeline
+### Skill Evaluation & Retrieval
+- [SkillsBench](https://arxiv.org/abs/2602.12670) — First standardized skill evaluation benchmark (84 tasks, 3 conditions)
+- [SRA-Bench](https://arxiv.org/abs/2604.24594) — Skill retrieval → incorporation → application decomposition (5,400 instances)
+- [SkillRet](https://arxiv.org/abs/2605.05726) — Large-scale skill retrieval benchmark (17,810 skills)
+- [SkillFlow](https://arxiv.org/abs/2504.06188) — Multi-stage skill retrieval pipeline (36K skills)
+- [SkillRouter](https://arxiv.org/abs/2603.22455) — Retrieve-and-rerank at scale; 31–44pp drop from hiding bodies
+- [SkillRL](https://arxiv.org/abs/2602.08234) — Hierarchical skill organization via recursive RL
 - [Graph-of-Skills](https://arxiv.org/abs/2604.05333) — Dependency-aware budget-constrained retrieval
 - [SkillReducer](https://arxiv.org/abs/2603.29919) — Token compression for agent skills
 - [Scaling Laws of Skills](https://arxiv.org/abs/2605.16508) — Routing accuracy vs library size
-- [ITR](https://arxiv.org/abs/2602.17046) — Dynamic system instructions and tool exposure
-- [ETH Evaluating AGENTS.md](https://arxiv.org/abs/2602.11988) — Instruction file effectiveness study
-- [Anthropic Agent Evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) — pass@k vs pass^k guidance
-- [Anthropic Context Engineering](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents) — Minimal effective context
 - [SoK: Agentic Skills](https://arxiv.org/abs/2602.20867) — Skill lifecycle taxonomy
-- [SkillRouter](https://arxiv.org/abs/2603.22455) — Retrieve-and-rerank at scale
 - [SkillLearnBench](https://arxiv.org/abs/2604.20087) — Continual skill learning evaluation
 - [OpenSkillEval](https://arxiv.org/abs/2605.23657) — Automated skill auditing
+
+### Adaptive Retrieval & Active Context
+- [Adaptive Retrieval Paradox](https://arxiv.org/abs/2602.07213) — Value comes from correctly deciding *not* to retrieve
+- [When2Tool](https://arxiv.org/abs/2605.09252) — Selective tool invocation; 20–56% call reduction
+- [To Call or Not to Call](https://arxiv.org/abs/2605.00737) — Necessity/utility/affordability framework for tool decisions
+- [CaRT](https://arxiv.org/abs/2510.08517) — Knowing when you know enough (NeurIPS 2025)
+- [DTR](https://arxiv.org/abs/2601.03908) — Uncertainty-guided retrieval triggering
+- [Self-RAG](https://arxiv.org/abs/2310.11511) — On-demand retrieval via reflection tokens (ICLR 2024 Oral)
+- [Adaptive-RAG](https://arxiv.org/abs/2403.14403) — Complexity-routed retrieval depth (NAACL 2024)
+- [DRAGIN](https://aclanthology.org/2024.acl-long.702/) — Token-level entropy triggers retrieval (ACL 2024)
+- [RAGRouter-Bench](https://arxiv.org/abs/2602.00296) — Adaptive RAG routing with measured cost tradeoffs
+
+### Context Management & Budget
+- [ContextBudget](https://arxiv.org/abs/2604.01664) — Budget-aware deferred observation loading
+- [MemAct](https://arxiv.org/abs/2510.12635) — Working memory as learnable policy actions
+- [ActiveContext](https://arxiv.org/abs/2604.11462) — RL-trained context curation for WebArena
+- [Sculptor](https://arxiv.org/abs/2508.04664) — Hide/restore tools for context management
+- [ContextWeaver](https://arxiv.org/abs/2604.23069) — Dependency-structured memory selection
+- [Codified Context](https://arxiv.org/abs/2602.20478) — Three-tier hot/warm/cold architecture
+- [MCE](https://arxiv.org/abs/2601.21557) — Learnable context engineering skills (ICML 2026)
+- [ACON](https://arxiv.org/abs/2510.00615) — Gradient-free context compression optimization
+- [OPENDEV](https://arxiv.org/abs/2603.05344) — Lazy tool discovery in production coding agents
+- [MemTool](https://arxiv.org/abs/2507.21428) — Short-term tool context management
+- [BATS](https://arxiv.org/abs/2511.17006) — Budget-aware tool-use scaling
+
+### Attention, Information Density & Compression
+- [Lost in the Middle](https://arxiv.org/abs/2307.03172) — Positional attention bias in long contexts
+- [NeedleBench](https://arxiv.org/abs/2407.11963) — Information density stress test
+- [Less is More](https://arxiv.org/abs/2502.11811) — Compact clue selection for RAG (WWW '26)
+- [LongLLMLingua](https://arxiv.org/abs/2310.06839) — Question-aware prompt compression (ACL 2024)
+- [Instruction Survival Probability](https://arxiv.org/abs/2603.23527) — Compression benchmark-dependence (Ψ metric)
+- [Information Foraging for LLMs](https://arxiv.org/abs/2505.09316) — Cost-value framework for search
+- [IFT for Chatbots](https://arxiv.org/abs/2406.04452) — Adapting Information Foraging Theory to LLMs
+- [PRISM](https://arxiv.org/abs/2510.14278) — Iterative precision-recall retrieval loop
+- [Context-Picker](https://arxiv.org/abs/2512.14465) — Minimal sufficient evidence selection via two-stage RL
+
+### Multi-Turn Tool Use & Agent Benchmarks
+- [LoCoBench-Agent](https://arxiv.org/abs/2511.13998) — Interactive codebase exploration benchmark
+- [InfoDeepSeek](https://arxiv.org/abs/2505.15872) — Multi-turn agentic information seeking (IC, EEU metrics)
+- [AgencyBench](https://arxiv.org/abs/2601.11044) — 1M-token autonomous agent benchmark (ACL 2026)
+- [TRACE](https://arxiv.org/abs/2602.21230) — Trajectory-aware deep research evaluation
+- [DRBench](https://arxiv.org/abs/2510.00172) — Enterprise deep research benchmark (ICLR 2026)
+- [CostBench](https://arxiv.org/abs/2511.02734) — Cost-optimal multi-turn planning
+- [Efficient Agents](https://arxiv.org/abs/2508.02694) — Cost-of-pass metric for agent evaluation
+- [MINT](https://arxiv.org/abs/2309.10691) — Multi-turn interaction with tools (ICLR 2024)
+- [PAE](https://arxiv.org/abs/2603.03116) — Procedure-aware evaluation beyond task completion
+- [tau-bench](https://arxiv.org/abs/2406.12045) — Tool-agent-user interaction benchmark
+
+### AGENTS.md & Instruction Files
+- [ETH Evaluating AGENTS.md](https://arxiv.org/abs/2602.11988) — Context files reduce success by ~3%
+- [Impact of AGENTS.md](https://arxiv.org/abs/2601.20404) — 28.6% lower runtime, 16.6% fewer tokens (ICSE 2026)
+- [Knowledge Activation](https://arxiv.org/abs/2603.14805) — Skills as institutional knowledge primitives
+- [Externalization Survey](https://arxiv.org/abs/2604.08224) — Unified review of memory, skills, protocols, harness
+
+### Agent Memory
+- [MemoryAgentBench](https://arxiv.org/abs/2507.05257) — Incremental multi-turn memory evaluation
+- [StructMemEval](https://arxiv.org/abs/2602.11243) — Evaluating memory structure in LLM agents
+
+### Infrastructure & Industry
+- [ITR](https://arxiv.org/abs/2602.17046) — Dynamic system instructions and tool exposure
+- [Anthropic Agent Evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) — pass@k vs pass^k guidance
+- [Anthropic Context Engineering](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents) — Minimal effective context
 - [NVIDIA Verified Agent Skills](https://developer.nvidia.com/blog/nvidia-verified-agent-skills-provide-capability-governance-for-ai-agents/) — Enterprise verification pipeline
 - [Inspect AI](https://github.com/UKGovernmentBEIS/inspect_ai) — General-purpose eval harness
 - [METR Task Standard](https://github.com/METR/task-standard) — Portable task format
+- [RAGCap-Bench](https://arxiv.org/abs/2510.13910) — Intermediate RAG capability evaluation
+- [Reasoning in Token Economies](https://arxiv.org/abs/2406.06461) — Budget-normalized reasoning evaluation
+- [CARROT](https://arxiv.org/abs/2411.00744) — Cost-constrained retrieval optimization
