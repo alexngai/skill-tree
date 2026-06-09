@@ -602,6 +602,49 @@ Outputs:
 
 **New file:** `test/eval/disclosure/scale-stress.test.ts`
 
+### Phase 3: Measured Results
+
+#### 3.1 Strategy Comparison
+
+Run with `RUN_DISCLOSURE_EVAL=1 EVAL_MODEL=haiku` on 2026-06-09.
+8 tasks (2 easy, 3 medium, 3 hard) × 5 strategies, 51 skills per bank.
+
+```
+Strategy          | Pass Rate | Avg Tokens | Cost-of-Pass | Savings vs S2
+------------------|-----------|------------|--------------|---------------
+S0 (No Skills)    | 8/8 (100%)| 48,388     | 48,388       | 23.3%
+S1 (Oracle)       | 8/8 (100%)| 49,983     | 49,983       | 20.8%
+S2 (Full Dump)    | 8/8 (100%)| 63,121     | 63,121       | —
+S3 (Summaries)    | 8/8 (100%)| 57,310     | 57,310       | 9.2%
+S6 (Served)       | 8/8 (100%)| 51,109     | 51,109       | 19.0%
+```
+
+**Key findings:**
+- **Token savings confirmed:** S6 (served) saves 19% vs S2 (full dump). S3 (summaries only) saves 9.2%.
+- **S6 is near-optimal:** closest to S0 in token cost while including skill content — the loadout compiler filters effectively.
+- **Ceiling effect persists:** Haiku achieves 100% across all strategies, including hard tasks (trie, topological sort, JSON Patch). The tasks need to be even harder, or we need a weaker model, to differentiate strategies on pass rate.
+- **No negative deltas:** zero tasks where served skills hurt performance.
+- **Full dump is the most expensive:** S2 adds ~14,700 tokens vs S0 (30% overhead) with no pass-rate benefit for these tasks.
+
+#### 3.3 Description Quality (Ψ)
+
+Instruction Survival Probability measured for medium/hard tasks:
+
+```
+Task                 | Ψ (desc) | Ψ (instr) | Comment
+---------------------|----------|-----------|--------
+lru-cache            | 0.33     | 1.00      | Desc mentions O(1) but not Map trick
+promise-pool         | 0.00     | 1.00      | Desc has no algorithmic keywords
+event-emitter        | 0.33     | 1.00      | Desc mentions lifecycle, not Set/WeakMap
+trie-autocomplete    | 0.00     | 1.00      | Desc has no impl keywords
+dependency-resolver  | 0.33     | 1.00      | Desc mentions dependency but not coloring
+json-patch           | 0.00     | 1.00      | Desc has no RFC-specific keywords
+                     |          |           |
+Average              | 16.7%    | 100.0%    |
+```
+
+**Key finding:** Description Ψ = 16.7% — well below the 30% target. Current descriptions carry almost no algorithmic signal. This confirms the SkillRouter finding: summary-level context is insufficient for routing on complex tasks. **Recommendation:** enrich descriptions with "key insight" previews (first 1-2 critical instructions) to raise Ψ above 40%.
+
 ### 3.6 Retrieval Strategy Optimization
 
 **Goal:** Use Phase 3 experimental data to optimize skill-tree's retrieval and disclosure defaults.
