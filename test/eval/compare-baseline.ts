@@ -62,7 +62,7 @@ function compareNumeric(
   higherIsBetter: boolean,
 ): RegressionResult {
   const delta = current - baseline;
-  const deltaPercent = baseline !== 0 ? delta / baseline : delta;
+  const deltaPercent = baseline !== 0 ? delta / baseline : (current !== 0 ? 1 : 0);
   const regression = higherIsBetter ? -deltaPercent : deltaPercent;
 
   let severity: 'ok' | 'warning' | 'failure' = 'ok';
@@ -140,6 +140,13 @@ export function compareBaseline(
       results.push(compareNumeric(
         'psiD3Average', baseline.descriptionQuality.psiD3Average,
         current.descriptionQuality.psiD3Average,
+        THRESHOLDS.psiDrop, true,
+      ));
+    }
+    if (current.descriptionQuality.psiD4Average !== undefined) {
+      results.push(compareNumeric(
+        'psiD4Average', baseline.descriptionQuality.psiD4Average,
+        current.descriptionQuality.psiD4Average,
         THRESHOLDS.psiDrop, true,
       ));
     }

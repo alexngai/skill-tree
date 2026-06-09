@@ -5,8 +5,8 @@
  * disclosure spectrum, from no skills through full dump to
  * selective serving with summaries-only.
  *
- * Strategies S0-S3 and S6 are single-turn (system prompt only).
- * Strategies S4, S5, S7 require multi-turn MCP interaction (future).
+ * Strategies S0-S3, S6, and S7 are single-turn (system prompt only).
+ * Strategies S4, S5 require multi-turn MCP interaction (future).
  */
 
 import type { Skill } from '../../../src/types.js';
@@ -307,13 +307,7 @@ export async function setupS7(
   distractorCount: number,
   expandThreshold: number = 0.15,
 ): Promise<StrategySetup> {
-  const storage = new MemoryStorageAdapter();
-  await storage.initialize();
-
-  await storage.saveSkill(task.oracleSkill);
   const distractors = generateSkillBank(distractorCount);
-  for (const d of distractors) await storage.saveSkill(d);
-
   const allSkills = [task.oracleSkill, ...distractors];
 
   // Score each skill's relevance to the task
@@ -381,13 +375,13 @@ export async function setupStrategy(
 }
 
 /** Single-turn strategies (system prompt only). */
-export const SINGLE_TURN_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6'];
+export const SINGLE_TURN_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6', 'S7'];
 
 /** Multi-turn strategies (require MCP server). */
 export const MULTI_TURN_STRATEGY_IDS: StrategyId[] = ['S4', 'S5'];
 
 /** All strategies available for evaluation. */
-export const STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6'];
+export const STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6', 'S7'];
 
 export const ALL_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'];
 
