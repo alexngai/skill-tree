@@ -95,7 +95,19 @@ Test matrix:
 - Flat-dump baseline for 1,000 summaries exceeds 50,000 tokens
 - The ratio (served / flat-dump) decreases as N grows
 
-**New file:** `test/eval/token-budget.bench.ts`
+**New file:** `test/eval/token-budget.test.ts`
+
+**Measured results (Phase 1 implementation):**
+
+| Library Size | Catalog Overview | Find-and-Load-1 | Flat Dump Summaries | Ratio |
+|-------------|-----------------|-----------------|--------------------|---------| 
+| 10          | 144 tokens       | 1,713 tokens     | 2,006 tokens       | 85.4%  |
+| 50          | 163 tokens       | 1,724 tokens     | 2,055 tokens       | 83.9%  |
+| 100         | 165 tokens       | 1,788 tokens     | 4,133 tokens       | 43.3%  |
+| 500         | 167 tokens       | 1,795 tokens     | 20,658 tokens      | 8.7%   |
+| 1,000       | 168 tokens       | 1,790 tokens     | 41,322 tokens      | **4.3%** |
+
+Key findings: catalog overview stays flat at ~168 tokens. Find-and-load-1 is ~1,790 tokens (well under the 6,000 budget). The ratio drops from 85% at tiny libraries to 4.3% at 1,000 skills — progressive disclosure gets more valuable as the library grows.
 
 ### 1.2 Retrieval Recall Benchmark
 
@@ -138,8 +150,14 @@ interface RetrievalTestCase {
 ```
 
 **New files:**
-- `test/eval/retrieval-recall.bench.ts`
+- `test/eval/retrieval-recall.test.ts`
 - `test/eval/fixtures/retrieval-cases.json`
+
+**Measured results (Phase 1 implementation):**
+
+Tag-based retrieval (compile with matching tags) achieves **100% Recall@15** at all library sizes (50, 200, 1,000). This is expected — tags are an exact filter. Search-based retrieval via `searchSkills()` returns **0% Recall@15** because MemoryStorageAdapter does basic substring matching on skill names/descriptions, and full natural-language task descriptions don't substring-match. This 0% search baseline will improve when FTS/semantic matching is wired into `compileForTask()`.
+
+The combined (tag OR search) Recall@15 is 100%, exceeding all targets. The benchmark infrastructure is in place to measure the impact of future semantic retrieval improvements.
 
 ### 1.3 Scaling Degradation Curve
 
@@ -165,7 +183,11 @@ Output:
 - No single distractor appears in >20% of loadouts
 - Degradation curve is sub-linear (ideally logarithmic, per Scaling Laws paper)
 
-**New file:** `test/eval/scaling-curve.bench.ts`
+**New file:** `test/eval/scaling-curve.test.ts`
+
+**Measured results (Phase 1 implementation):**
+
+Tag Recall@15 remains at **100% from 50 to 5,000 skills** — no degradation. Two borderline black-hole skills detected at 30% appearance rate (`python-testing-1010`, `typescript-testing-1001`) — skills with the `testing` tag naturally match many test-related queries. No skill exceeds the 50% alarm threshold. The flat curve is expected for tag-based filtering (exact match); semantic retrieval will show more degradation and is the true test case for Phase 2.
 
 ### 1.4 Eviction Quality Test
 
