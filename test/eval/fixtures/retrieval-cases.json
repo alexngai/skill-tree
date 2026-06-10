@@ -1,0 +1,122 @@
+[
+  {
+    "id": "rc-01",
+    "taskDescription": "Debug a Python application that crashes with a traceback",
+    "expectedSkillIds": ["target-python-debugging"],
+    "tags": ["python", "debugging"]
+  },
+  {
+    "id": "rc-02",
+    "taskDescription": "Write unit tests for a TypeScript library using vitest",
+    "expectedSkillIds": ["target-typescript-testing"],
+    "tags": ["typescript", "testing"]
+  },
+  {
+    "id": "rc-03",
+    "taskDescription": "Implement OAuth2 login flow with JWT tokens",
+    "expectedSkillIds": ["target-security-auth"],
+    "tags": ["security", "auth"]
+  },
+  {
+    "id": "rc-04",
+    "taskDescription": "Containerize a Node.js app with Docker for production deployment",
+    "expectedSkillIds": ["target-devops-docker"],
+    "tags": ["devops", "docker"]
+  },
+  {
+    "id": "rc-05",
+    "taskDescription": "Clean up messy git history using interactive rebase",
+    "expectedSkillIds": ["target-git-rebasing"],
+    "tags": ["git", "rebasing"]
+  },
+  {
+    "id": "rc-06",
+    "taskDescription": "Write a zero-downtime database migration for PostgreSQL",
+    "expectedSkillIds": ["target-database-migrations"],
+    "tags": ["database", "migrations"]
+  },
+  {
+    "id": "rc-07",
+    "taskDescription": "Design a RESTful API with proper resource naming and pagination",
+    "expectedSkillIds": ["target-api-rest"],
+    "tags": ["api", "rest"]
+  },
+  {
+    "id": "rc-08",
+    "taskDescription": "Set up end-to-end tests with Playwright for a web app",
+    "expectedSkillIds": ["target-testing-e2e"],
+    "tags": ["testing", "e2e"]
+  },
+  {
+    "id": "rc-09",
+    "taskDescription": "Add Redis caching layer to reduce API response times",
+    "expectedSkillIds": ["target-performance-caching"],
+    "tags": ["performance", "caching"]
+  },
+  {
+    "id": "rc-10",
+    "taskDescription": "Generate API documentation with OpenAPI spec and Swagger UI",
+    "expectedSkillIds": ["target-documentation-api-docs"],
+    "tags": ["documentation", "api-docs"]
+  },
+  {
+    "id": "rc-11",
+    "taskDescription": "Convert synchronous Python code to use asyncio and task groups",
+    "expectedSkillIds": ["target-python-async"],
+    "tags": ["python", "async"]
+  },
+  {
+    "id": "rc-12",
+    "taskDescription": "Set up a TypeScript monorepo with pnpm workspaces and Turborepo",
+    "expectedSkillIds": ["target-typescript-monorepo"],
+    "tags": ["typescript", "monorepo"]
+  },
+  {
+    "id": "rc-13",
+    "taskDescription": "Scan npm dependencies for known vulnerabilities and fix them",
+    "expectedSkillIds": ["target-security-dependency-audit"],
+    "tags": ["security", "dependency-audit"]
+  },
+  {
+    "id": "rc-14",
+    "taskDescription": "Set up Prometheus and Grafana monitoring for a microservice",
+    "expectedSkillIds": ["target-devops-monitoring"],
+    "tags": ["devops", "monitoring"]
+  },
+  {
+    "id": "rc-15",
+    "taskDescription": "Add pre-commit hooks for linting and commit message validation",
+    "expectedSkillIds": ["target-git-hooks"],
+    "tags": ["git", "hooks"]
+  },
+  {
+    "id": "rc-16",
+    "taskDescription": "Optimize slow database queries by adding proper indexes",
+    "expectedSkillIds": ["target-database-indexing"],
+    "tags": ["database", "indexing"]
+  },
+  {
+    "id": "rc-17",
+    "taskDescription": "Build a GraphQL API with efficient dataloader batching",
+    "expectedSkillIds": ["target-api-graphql"],
+    "tags": ["api", "graphql"]
+  },
+  {
+    "id": "rc-18",
+    "taskDescription": "Refactor tests to use dependency injection and proper mocking",
+    "expectedSkillIds": ["target-testing-mocking"],
+    "tags": ["testing", "mocking"]
+  },
+  {
+    "id": "rc-19",
+    "taskDescription": "Profile a Node.js application to find memory leaks and CPU bottlenecks",
+    "expectedSkillIds": ["target-performance-profiling"],
+    "tags": ["performance", "profiling"]
+  },
+  {
+    "id": "rc-20",
+    "taskDescription": "Write Architecture Decision Records for the team's design choices",
+    "expectedSkillIds": ["target-documentation-architecture-decisions"],
+    "tags": ["documentation", "architecture-decisions"]
+  }
+]

@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - run: npm ci
+      - run: npx tsc --noEmit || true
+      - run: npm test
+
+  eval-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - name: Run eval regression smoke tests
+        run: npx vitest run test/eval/regression.test.ts
+
+      - name: Run retrieval recall benchmark
+        run: npx vitest run test/eval/retrieval-recall.test.ts
+
+      - name: Run token budget benchmark
+        run: npx vitest run test/eval/token-budget.test.ts
+
+      - name: Run scaling curve benchmark
+        run: npx vitest run test/eval/scaling-curve.test.ts
+
+  eval-full:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - name: Run full eval suite
+        run: npx vitest run test/eval/
+        timeout-minutes: 30

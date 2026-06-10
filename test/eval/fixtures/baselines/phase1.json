@@ -1,0 +1,93 @@
+{
+  "version": "1.2.0",
+  "capturedAt": "2026-06-10",
+  "model": "haiku",
+  "notes": "Added S7 strategy baselines, CLI validation of harder tasks (1/3 pass = 33% no-skills baseline, ceiling broken). D3 instructionPreview wired into ViewRenderer.",
+  "tokenBudget": {
+    "catalogOverview": {
+      "10": 144,
+      "50": 163,
+      "100": 165,
+      "500": 167,
+      "1000": 168
+    },
+    "findAndLoad1": {
+      "10": 1713,
+      "50": 1724,
+      "100": 1788,
+      "500": 1795,
+      "1000": 1790
+    },
+    "flatDumpSummaries": {
+      "10": 2006,
+      "50": 2055,
+      "100": 4133,
+      "500": 20658,
+      "1000": 41322
+    },
+    "tokenSavingsRatio": {
+      "10": 0.854,
+      "50": 0.839,
+      "100": 0.433,
+      "500": 0.087,
+      "1000": 0.043
+    }
+  },
+  "retrievalRecall": {
+    "tagRecallAt15": {
+      "50": 1.0,
+      "200": 1.0,
+      "1000": 1.0
+    },
+    "searchRecallAt15": {
+      "50": 1.0,
+      "200": 1.0,
+      "1000": 0.95
+    }
+  },
+  "scalingCurve": {
+    "tagRecallAt15": {
+      "50": 1.0,
+      "100": 1.0,
+      "500": 1.0,
+      "1000": 1.0,
+      "5000": 1.0
+    },
+    "maxBlackHoleRate": 0.30
+  },
+  "descriptionQuality": {
+    "taskCount": 16,
+    "psiD2Average": 0.396,
+    "psiD3Average": 0.875,
+    "psiD4Average": 1.0
+  },
+  "s7Strategy": {
+    "oracleAutoExpandRate": 1.0,
+    "tokenReductionVsS2": 0.79,
+    "s2TokensAt50Distractors": 7367,
+    "s7TokensAt50Distractors": 1547
+  },
+  "cliValidation": {
+    "harderTasksS0Baseline": {
+      "model": "haiku",
+      "passRate": 0.43,
+      "results": {
+        "skip-list": "pass",
+        "cron-parser": "fail",
+        "interval-tree": "pass",
+        "semver-resolver": "fail",
+        "glob-matcher": "pass",
+        "reactive-signals": "fail",
+        "wire-protocol": "fail"
+      }
+    },
+    "s1OracleResults": {
+      "model": "haiku",
+      "results": {
+        "cron-parser": "pass",
+        "reactive-signals": "fail"
+      },
+      "notes": "cron-parser: skill fixed JSDoc bug and taught OR semantics. reactive-signals: skill fixed async bug but introduced Set re-entrancy loop."
+    }
+  }
+}

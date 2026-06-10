@@ -380,23 +380,9 @@ export class SkillGraphServer {
    * Returns skill summaries for display
    */
   async agentSearchSkills(query: string, limit: number = 5): Promise<SkillSummary[]> {
-    // Get all active skills from storage
-    const allSkills = await this.storage.listSkills({ status: ['active'] });
+    const matches = await this.storage.searchSkills(query);
 
-    // Simple text search (semantic matching would be used if available)
-    const queryLower = query.toLowerCase();
-    const matches = allSkills
-      .filter(
-        (skill) =>
-          skill.name.toLowerCase().includes(queryLower) ||
-          skill.description.toLowerCase().includes(queryLower) ||
-          skill.instructions.toLowerCase().includes(queryLower) ||
-          skill.tags.some((tag) => tag.toLowerCase().includes(queryLower))
-      )
-      .slice(0, limit);
-
-    // Convert to summaries
-    return matches.map((skill) => ({
+    return matches.slice(0, limit).map((skill) => ({
       id: skill.id,
       name: skill.name,
       description: this.getSummary(skill),

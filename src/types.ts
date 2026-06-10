@@ -72,6 +72,8 @@ export interface Skill {
 export interface SkillServingMetadata {
   /** Short summary for collapsed view (defaults to description) */
   summary?: string;
+  /** Key insight preview shown in collapsed view to aid routing decisions */
+  instructionPreview?: string;
   /** Estimated token count for context budgeting */
   tokenEstimate?: number;
   /** Auto-expand triggers */

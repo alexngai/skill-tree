@@ -40,6 +40,13 @@ export { SkillGraphServer } from './graph-server.js';
 export { CatalogRenderer } from './catalog-renderer.js';
 export type { TaxonomyTreeNode } from './catalog-renderer.js';
 export { escapeXml, getSkillSummary } from './xml-utils.js';
+export {
+  TelemetryCollector,
+  computeDecisionMetrics,
+  type DisclosureEvent,
+  type DisclosureTrace,
+  type DecisionMetrics,
+} from './telemetry.js';
 
 // Built-in profiles
 export {

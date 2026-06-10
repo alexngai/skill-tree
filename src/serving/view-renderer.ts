@@ -97,6 +97,9 @@ export class ViewRenderer {
         lines.push(`<skill id="${this.escapeXml(id)}" state="available">`);
         lines.push(`  <name>${this.escapeXml(skill.name)}</name>`);
         lines.push(`  <description>${this.escapeXml(summary)}</description>`);
+        if (skill.serving?.instructionPreview) {
+          lines.push(`  <key_insight>${this.escapeXml(skill.serving.instructionPreview)}</key_insight>`);
+        }
         if (skill.tags.length > 0) {
           lines.push(`  <tags>${skill.tags.map(t => this.escapeXml(t)).join(', ')}</tags>`);
         }
@@ -279,7 +282,10 @@ export class ViewRenderer {
    */
   private estimateSummaryTokens(skill: Skill): number {
     const summary = this.getSummary(skill);
-    const content = [skill.name, summary, skill.tags.join(' ')].join(' ');
-    return Math.ceil(content.length / 4);
+    const parts = [skill.name, summary, skill.tags.join(' ')];
+    if (skill.serving?.instructionPreview) {
+      parts.push(skill.serving.instructionPreview);
+    }
+    return Math.ceil(parts.join(' ').length / 4);
   }
 }

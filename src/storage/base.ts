@@ -159,22 +159,86 @@ export abstract class BaseStorageAdapter implements StorageAdapter {
    * Simple text search across skill fields
    */
   protected textSearch(skills: Skill[], query: string): Skill[] {
-    const lowerQuery = query.toLowerCase();
-    const terms = lowerQuery.split(/\s+/).filter((t) => t.length > 0);
+    const queryTerms = this.tokenize(query);
+    if (queryTerms.length === 0) return [];
 
-    return skills.filter((skill) => {
-      const searchText = [
-        skill.name,
-        skill.description,
-        skill.instructions,
-        ...skill.tags,
-      ]
-        .join(' ')
-        .toLowerCase();
+    const N = skills.length;
+    const k1 = 1.5;
+    const b = 0.75;
 
-      // All terms must match
-      return terms.every((term) => searchText.includes(term));
+    const docs = skills.map(skill => ({
+      skill,
+      terms: this.tokenize(
+        [skill.name, skill.description, ...skill.tags].join(' ')
+      ),
+    }));
+
+    const avgDl = docs.reduce((sum, d) => sum + d.terms.length, 0) / (N || 1);
+
+    const df = new Map<string, number>();
+    for (const doc of docs) {
+      const unique = new Set(doc.terms);
+      for (const t of unique) {
+        df.set(t, (df.get(t) ?? 0) + 1);
+      }
+    }
+
+    const scored = docs.map(doc => {
+      let score = 0;
+      const tf = new Map<string, number>();
+      for (const t of doc.terms) {
+        tf.set(t, (tf.get(t) ?? 0) + 1);
+      }
+
+      for (const qt of queryTerms) {
+        const termDf = df.get(qt) ?? 0;
+        if (termDf === 0) continue;
+        const idf = Math.log((N - termDf + 0.5) / (termDf + 0.5) + 1);
+        const termTf = tf.get(qt) ?? 0;
+        const tfNorm = (termTf * (k1 + 1)) / (termTf + k1 * (1 - b + b * doc.terms.length / avgDl));
+        score += idf * tfNorm;
+      }
+
+      return { skill: doc.skill, score };
     });
+
+    return scored
+      .filter(s => s.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(s => s.skill);
+  }
+
+  private static readonly STOP_WORDS = new Set([
+    'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+    'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could',
+    'should', 'may', 'might', 'shall', 'can', 'to', 'of', 'in', 'for',
+    'on', 'with', 'at', 'by', 'from', 'as', 'into', 'through', 'and',
+    'but', 'or', 'not', 'so', 'yet', 'if', 'when', 'that', 'this', 'it',
+    'its', 'also', 'which', 'what', 'how', 'why', 'where',
+  ]);
+
+  private tokenize(text: string): string[] {
+    return text
+      .toLowerCase()
+      .split(/\W+/)
+      .filter(t => t.length > 1 && !BaseStorageAdapter.STOP_WORDS.has(t))
+      .map(t => BaseStorageAdapter.stem(t));
+  }
+
+  private static stem(word: string): string {
+    if (word.length <= 3) return word;
+    let w = word;
+    w = w.replace(/ies$/, 'y');
+    w = w.replace(/(ation|tion)$/, 't');
+    w = w.replace(/sion$/, 's');
+    w = w.replace(/(ing|ment|ness|able|ible|ous|ive|ful|less|ize|ise|ance|ence)$/, '');
+    w = w.replace(/([^aeiou])ed$/, '$1');
+    w = w.replace(/es$/, '');
+    w = w.replace(/([^s])s$/, '$1');
+    // Deduplicate trailing consonant (e.g. debugg -> debug)
+    w = w.replace(/(.)\1$/, '$1');
+    if (w.length <= 1) return word;
+    return w;
   }
 }
 
