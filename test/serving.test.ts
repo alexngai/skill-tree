@@ -585,6 +585,55 @@ async function runTests() {
     }
   });
 
+  await test('renders instruction preview in collapsed state', async () => {
+    const renderer = new ViewRenderer();
+    const skill = createTestSkill({
+      id: 'test-skill',
+      name: 'Test Skill',
+      description: 'A test skill',
+      tags: ['testing'],
+      serving: {
+        instructionPreview: 'Use Map for O(1) ordering — delete then re-set to move to end.',
+      },
+    });
+
+    const state: LoadoutState = {
+      available: new Map([['test-skill', skill]]),
+      expanded: new Set(),
+      pending: new Set(),
+    };
+
+    const xml = renderer.renderXml(state);
+
+    if (!xml.includes('<key_insight>')) {
+      throw new Error('Should include key_insight element for collapsed skill with instructionPreview');
+    }
+    if (!xml.includes('Use Map for O(1) ordering')) {
+      throw new Error('Should include the instruction preview content');
+    }
+  });
+
+  await test('omits key_insight when no instructionPreview set', async () => {
+    const renderer = new ViewRenderer();
+    const skill = createTestSkill({
+      id: 'test-skill',
+      name: 'Test Skill',
+      description: 'A test skill',
+    });
+
+    const state: LoadoutState = {
+      available: new Map([['test-skill', skill]]),
+      expanded: new Set(),
+      pending: new Set(),
+    };
+
+    const xml = renderer.renderXml(state);
+
+    if (xml.includes('<key_insight>')) {
+      throw new Error('Should not include key_insight when no instructionPreview');
+    }
+  });
+
   await test('renders expanded skills with full content', async () => {
     const renderer = new ViewRenderer();
     const skill = createTestSkill({
@@ -1744,6 +1793,84 @@ async function runTests() {
     const state = server.getState();
     if (state.expanded.has('skill-0')) throw new Error('skill-0 should be evicted (LRU)');
     if (state.expanded.size > 3) throw new Error('Should respect maxExpanded');
+  });
+
+  await test('priority eviction removes skill without expansionGroup first', async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    await storage.saveSkill(createTestSkill({
+      id: 'high-priority',
+      serving: { expansionGroup: 'core' },
+    }));
+    await storage.saveSkill(createTestSkill({
+      id: 'low-priority',
+    }));
+    await storage.saveSkill(createTestSkill({
+      id: 'also-high',
+      serving: { expansionGroup: 'core' },
+    }));
+    await storage.saveSkill(createTestSkill({ id: 'newcomer' }));
+
+    const server = new SkillGraphServer(storage, {
+      maxExpanded: 2,
+      evictionStrategy: 'priority',
+      autoExpandRelated: false,
+    });
+    await server.addSkills(['high-priority', 'low-priority', 'also-high', 'newcomer']);
+
+    server.expandSkill('high-priority');
+    server.expandSkill('low-priority');
+
+    // Expanding newcomer should evict low-priority (no expansionGroup = priority 0)
+    server.expandSkill('newcomer');
+
+    const state = server.getState();
+    if (state.expanded.has('low-priority')) {
+      throw new Error('low-priority should be evicted (no expansionGroup)');
+    }
+    if (!state.expanded.has('high-priority')) {
+      throw new Error('high-priority should survive eviction');
+    }
+    if (state.expanded.size > 2) throw new Error('Should respect maxExpanded');
+  });
+
+  await test('manual eviction prevents auto-eviction', async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    for (let i = 0; i < 4; i++) {
+      await storage.saveSkill(createTestSkill({ id: `skill-${i}` }));
+    }
+
+    const server = new SkillGraphServer(storage, {
+      maxExpanded: 2,
+      evictionStrategy: 'manual',
+      autoExpandRelated: false,
+    });
+    await server.addSkills(['skill-0', 'skill-1', 'skill-2', 'skill-3']);
+
+    server.expandSkill('skill-0');
+    server.expandSkill('skill-1');
+
+    // With manual strategy, expanding a third adds it without evicting existing ones
+    server.expandSkill('skill-2');
+
+    const state = server.getState();
+    if (!state.expanded.has('skill-0') || !state.expanded.has('skill-1')) {
+      throw new Error('Original skills should remain expanded with manual strategy');
+    }
+    if (!state.expanded.has('skill-2')) {
+      throw new Error('New skill should be expanded (manual strategy allows overflow)');
+    }
+
+    // Manual collapse reduces the count
+    server.collapseSkill('skill-0');
+    const after = server.getState();
+    if (after.expanded.has('skill-0')) {
+      throw new Error('skill-0 should be collapsed after manual collapse');
+    }
+    if (after.expanded.size !== 2) {
+      throw new Error(`Expected 2 expanded after collapse, got ${after.expanded.size}`);
+    }
   });
 
   await test('handles combined filter criteria (tags + tagsAll + author)', async () => {
