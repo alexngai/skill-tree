@@ -816,10 +816,13 @@ The three-phase evaluation produced a coherent picture, though not the one we ex
 
 The 33% pass rate confirms the harder tasks break the ceiling effect. Remaining 4 tasks (interval-tree, semver-resolver, glob-matcher, wire-protocol) are expected to show similar difficulty.
 
-**Now unblocked:**
-- Pass@1 delta measurement (skills vs no-skills)
-- Negative delta detection
-- S4/S5 multi-turn expansion validation
+**S1 oracle results (skills provided):**
+- `cron-parser`: **PASS** (S0→S1: skill fixed JSDoc bug, taught OR semantics correctly)
+- `reactive-signals`: **FAIL** (S0→S1: skill fixed async bug but introduced Set re-entrancy loop)
+
+This demonstrates measurable Pass@1 delta: skills improve cron-parser from FAIL to PASS. For reactive-signals, the skill shifts the failure mode from architectural (async) to implementation-level (Set iteration safety), a partial improvement.
+
+**Now unblocked:** Negative delta detection, full strategy comparison on harder tasks.
 
 #### Gap 2: S7 (Adaptive Strategy) *(Implemented)*
 
@@ -846,9 +849,11 @@ SkillsBench tested across GPT-4, Claude-3, and Llama-3; our results are Haiku-sp
 
 **Impact: Low (deprioritized).** The serving strategy A/B test (varying maxExpanded, evictionStrategy, enableCatalog, maxTokens, maxSkills across tasks) was planned but not built. The ceiling effect makes this low-value: all configurations would produce 100% pass rates, yielding no signal. Re-prioritize after harder tasks are available.
 
-#### Gap 6: Semantic Retrieval in compileForTask()
+#### Gap 6: Semantic Retrieval in compileForTask() *(Resolved)*
 
-**Impact: Medium.** Phase 1.2 showed that `compileForTask()` uses substring matching only — search-based Recall@15 is 0%. Tag-based retrieval achieves 100%, masking this gap. For real-world tasks where the user's query doesn't include exact tag names, the serving layer would fail to route correctly. The evaluation doesn't stress this because tasks are designed with matching tags.
+**Status: Resolved.** BM25 scoring with stemming replaces substring matching in `BaseStorageAdapter.textSearch()`. Search-based Recall@15 improved from 0% to 95–100% across all library sizes. `agentSearchSkills()` now delegates to `storage.searchSkills()` (BM25) instead of inline whole-query substring matching.
+
+The lightweight suffix stemmer normalizes morphological variants (debug/debugging → debug, test/testing → test), enabling natural language queries to match skill descriptions. BM25 parameters (k1=1.5, b=0.75) provide document-length normalization.
 
 #### Gap 7: Production Telemetry Validation *(Partially Addressed)*
 
