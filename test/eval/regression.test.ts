@@ -13,6 +13,7 @@
 import { describe, it, expect } from 'vitest';
 import { DISCLOSURE_TASKS } from './disclosure/tasks.js';
 import { computePsi, getEnrichedDescription } from './disclosure/description-quality-utils.js';
+import { setupS7, setupStrategy } from './disclosure/strategies.js';
 
 describe('CI Regression: Evaluation Framework', () => {
 
@@ -80,5 +81,31 @@ describe('CI Regression: Evaluation Framework', () => {
       expect(task.verify.filesExist?.length ?? 0).toBeGreaterThanOrEqual(1);
       expect(task.verify.fileContains?.length ?? 0).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it('S7 auto-expands oracle skill for non-easy tasks', async () => {
+    let oracleExpanded = 0;
+    let total = 0;
+
+    for (const task of DISCLOSURE_TASKS) {
+      if (task.difficulty === 'easy') continue;
+      const setup = await setupS7(task, 20);
+      const hasOracle = setup.systemPromptAppendix.includes(`id="${task.oracleSkill.id}" state="expanded"`);
+      if (hasOracle) oracleExpanded++;
+      total++;
+    }
+
+    const rate = oracleExpanded / total;
+    console.log(`S7 oracle auto-expand rate: ${oracleExpanded}/${total} (${(rate * 100).toFixed(0)}%)`);
+    expect(rate).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('S7 produces fewer tokens than S2 full dump', async () => {
+    const task = DISCLOSURE_TASKS.find(t => t.difficulty === 'hard')!;
+    const s2 = await setupStrategy('S2', task, 50);
+    const s7 = await setupStrategy('S7', task, 50);
+
+    console.log(`S2 tokens: ${s2.skillContextTokens} | S7 tokens: ${s7.skillContextTokens}`);
+    expect(s7.skillContextTokens).toBeLessThan(s2.skillContextTokens);
   });
 });
