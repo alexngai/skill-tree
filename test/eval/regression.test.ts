@@ -15,8 +15,9 @@ import { DISCLOSURE_TASKS } from './disclosure/tasks.js';
 import { computePsi, getEnrichedDescription } from './disclosure/description-quality-utils.js';
 import { setupS7, setupStrategy } from './disclosure/strategies.js';
 import baseline from './fixtures/baselines/phase1.json';
-import { MemoryStorageAdapter, SkillGraphServer } from '../../src/index.js';
-import { generateTargetAndDistractors } from './fixtures/skill-generators.js';
+import { MemoryStorageAdapter, SkillGraphServer, LoadoutCompiler, CatalogRenderer } from '../../src/index.js';
+import { generateTargetAndDistractors, generateSkillBank } from './fixtures/skill-generators.js';
+import { compareBaseline } from './compare-baseline.js';
 
 describe('CI Regression: Evaluation Framework', () => {
 
@@ -143,6 +144,32 @@ describe('CI Regression: Evaluation Framework', () => {
     const avgDistractorExpansion = totalDistraExpanded / totalTasks;
     console.log(`S7 avg distractor expansions per task: ${avgDistractorExpansion.toFixed(1)}`);
     expect(avgDistractorExpansion).toBeLessThan(10);
+  });
+
+  it('token budget has not regressed vs baseline', async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    const skills = generateSkillBank(100);
+    for (const s of skills) await storage.saveSkill(s);
+
+    const catalogRenderer = new CatalogRenderer(storage);
+    const overviewXml = await catalogRenderer.renderOverview();
+    const catalogTokens = Math.ceil(overviewXml.length / 4);
+
+    const results = compareBaseline(baseline as any, {
+      tokenBudget: {
+        catalogOverview: { '100': catalogTokens },
+        findAndLoad1: {},
+        flatDumpSummaries: {},
+        tokenSavingsRatio: {},
+      },
+    });
+
+    const failures = results.filter(r => r.severity === 'failure');
+    if (failures.length > 0) {
+      console.log('Token budget regressions:', failures.map(f => f.message).join('; '));
+    }
+    expect(failures.length).toBe(0);
   });
 
   it('BM25 search recall has not regressed (spot check)', async () => {
