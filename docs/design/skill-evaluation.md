@@ -940,7 +940,7 @@ All components implemented:
 2. `test/eval/compare-baseline.ts` compares current vs baseline with thresholds: token budget 10%/25%, recall 3%/5%, scaling 5%/10%, Ψ 5%/10% (including D2, D3, and D4)
 3. `test/eval/regression.test.ts` runs 6 smoke tests on every commit: task completeness, difficulty tier coverage, D3 Ψ ≥ 40%, critical instructions, multi-skill tasks, verification specs
 
-CI pipeline implemented in `.github/workflows/ci.yml`: unit tests on Node 20/22, plus eval regression suite (regression, retrieval recall, token budget, scaling curve). **Remaining:** Weekly schedule for full eval runs.
+CI pipeline implemented in `.github/workflows/ci.yml`: unit tests on Node 20/22, eval regression suite (regression, retrieval recall, token budget, scaling curve) on every PR, and weekly full eval run (Mondays 06:00 UTC).
 
 ### 3.7 Operational Telemetry & Regression Detection
 

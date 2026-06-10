@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'
 
 jobs:
   test:
@@ -45,3 +47,18 @@ jobs:
 
       - name: Run scaling curve benchmark
         run: npx vitest run test/eval/scaling-curve.test.ts
+
+  eval-full:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - name: Run full eval suite
+        run: npx vitest run test/eval/
+        timeout-minutes: 30

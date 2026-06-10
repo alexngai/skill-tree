@@ -126,6 +126,25 @@ describe('CI Regression: Evaluation Framework', () => {
     expect(passCount / results.length).toBeCloseTo(s0.passRate, 1);
   });
 
+  it('S7 does not over-expand distractors', async () => {
+    const harderTasks = DISCLOSURE_TASKS.filter(t => t.difficulty === 'hard');
+    let totalDistraExpanded = 0;
+    let totalTasks = 0;
+
+    for (const task of harderTasks.slice(0, 5)) {
+      const setup = await setupS7(task, 50);
+      const expandedMatches = setup.systemPromptAppendix.match(/state="expanded"/g) ?? [];
+      const oracleExpanded = setup.systemPromptAppendix.includes(`id="${task.oracleSkill.id}" state="expanded"`);
+      const distractorExpanded = expandedMatches.length - (oracleExpanded ? 1 : 0);
+      totalDistraExpanded += distractorExpanded;
+      totalTasks++;
+    }
+
+    const avgDistractorExpansion = totalDistraExpanded / totalTasks;
+    console.log(`S7 avg distractor expansions per task: ${avgDistractorExpansion.toFixed(1)}`);
+    expect(avgDistractorExpansion).toBeLessThan(10);
+  });
+
   it('BM25 search recall has not regressed (spot check)', async () => {
     const { targets, distractors } = generateTargetAndDistractors(20, 80);
     const storage = new MemoryStorageAdapter();
