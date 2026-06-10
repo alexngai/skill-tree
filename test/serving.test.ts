@@ -483,11 +483,54 @@ async function runTests() {
       tags: ['testing'],
     }));
 
-    // Without semantic matcher, it just returns all skills
     const result = await compiler.compileForTask('security review');
 
     if (result.length === 0) {
       throw new Error('Should return skills');
+    }
+    // BM25 semantic filter should boost security skill to first position
+    if (result[0].id !== 'security-skill') {
+      throw new Error(`Expected security-skill first, got ${result[0].id}`);
+    }
+  });
+
+  await test('BM25 search ranks relevant skills higher', async () => {
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+
+    await storage.saveSkill(createTestSkill({
+      id: 'cache-skill',
+      name: 'LRU Cache Pattern',
+      description: 'How to implement an O(1) LRU cache using Map for ordering',
+      tags: ['cache', 'data-structure', 'lru'],
+    }));
+    await storage.saveSkill(createTestSkill({
+      id: 'trie-skill',
+      name: 'Trie Data Structure',
+      description: 'Prefix tree for autocomplete and spell checking',
+      tags: ['data-structure', 'trie', 'autocomplete'],
+    }));
+    await storage.saveSkill(createTestSkill({
+      id: 'sort-skill',
+      name: 'Sorting Algorithms',
+      description: 'Comparison and distribution sorting implementations',
+      tags: ['algorithms', 'sorting'],
+    }));
+
+    const results = await storage.searchSkills('cache eviction lru');
+    if (results.length === 0) {
+      throw new Error('BM25 should find cache skill');
+    }
+    if (results[0].id !== 'cache-skill') {
+      throw new Error(`Expected cache-skill first, got ${results[0].id}`);
+    }
+
+    const results2 = await storage.searchSkills('autocomplete prefix');
+    if (results2.length === 0) {
+      throw new Error('BM25 should find trie skill');
+    }
+    if (results2[0].id !== 'trie-skill') {
+      throw new Error(`Expected trie-skill first, got ${results2[0].id}`);
     }
   });
 
@@ -1261,18 +1304,18 @@ async function runTests() {
   await test('agent searches skills by tags', async () => {
     const storage = new MemoryStorageAdapter();
     await storage.initialize();
-    await storage.saveSkill(createTestSkill({ id: 'skill-1', name: 'Skill 1', tags: ['security'] }));
-    await storage.saveSkill(createTestSkill({ id: 'skill-2', name: 'Skill 2', tags: ['testing'] }));
+    await storage.saveSkill(createTestSkill({ id: 'skill-1', name: 'Security Skill', description: 'Security vulnerability scanning', tags: ['security'] }));
+    await storage.saveSkill(createTestSkill({ id: 'skill-2', name: 'Testing Skill', description: 'Automated testing patterns', tags: ['testing'] }));
 
     const server = new SkillGraphServer(storage);
 
     const results = await server.agentSearchSkills('testing');
 
-    if (results.length !== 1) {
-      throw new Error(`Expected 1 result, got ${results.length}`);
+    if (results.length === 0) {
+      throw new Error('Expected at least 1 result');
     }
     if (results[0].id !== 'skill-2') {
-      throw new Error(`Expected skill-2, got ${results[0].id}`);
+      throw new Error(`Expected skill-2 ranked first, got ${results[0].id}`);
     }
   });
 
