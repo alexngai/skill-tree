@@ -861,9 +861,9 @@ The lightweight suffix stemmer normalizes morphological variants (debug/debuggin
 
 #### Gap 7: Production Telemetry Validation *(Partially Addressed)*
 
-**Status: Baseline storage and regression comparator implemented; CI pipeline integration remains.** Phase 1 baselines are stored in `test/eval/fixtures/baselines/phase1.json`. The `compareBaseline()` function in `test/eval/compare-baseline.ts` compares current runs against stored baselines with severity thresholds (token budget: 10%/25%, recall: 3%/5%, Ψ: 5%/10%). Six CI smoke tests run in `test/eval/regression.test.ts` on every commit.
+**Status: Resolved.** Phase 1 baselines are stored in `test/eval/fixtures/baselines/phase1.json`. The `compareBaseline()` function in `test/eval/compare-baseline.ts` compares current runs against stored baselines with severity thresholds (token budget: 10%/25%, recall: 3%/5%, Ψ: 5%/10%). Eleven CI smoke tests run in `test/eval/regression.test.ts` on every commit. Weekly full eval runs are scheduled in CI (Mondays 06:00 UTC).
 
-**What's still needed:** Integration into CI pipeline (weekly schedule for full eval runs), and production telemetry ingestion.
+**What's still needed:** Production telemetry ingestion.
 
 #### Gap 8: Multi-Skill Tasks *(Implemented)*
 
@@ -994,25 +994,34 @@ test/eval/
 ├── token-budget.test.ts           # Phase 1.1: Token cost measurement
 ├── retrieval-recall.test.ts       # Phase 1.2: Retrieval quality
 ├── scaling-curve.test.ts          # Phase 1.3: Scaling degradation
-├── compare-baseline.ts            # Phase 3.7: CI regression detection
+├── regression.test.ts             # CI smoke tests (11 tests)
+├── compare-baseline.ts            # CI regression comparator
 ├── fixtures/
 │   ├── retrieval-cases.json       # Ground-truth query→skill pairs
-│   └── skill-generators.ts        # Synthetic skill bank generation
+│   ├── skill-generators.ts        # Synthetic skill bank generation
+│   └── baselines/
+│       └── phase1.json            # Stored Phase 1 baselines (v1.2.0)
 ├── integration/                   # Phase 2
 │   ├── runner.ts                  # Task runner orchestrator
 │   ├── conditions.ts              # Four-condition configuration
-│   ├── ab-configs.ts              # A/B test configurations (2.2)
 │   ├── tasks/                     # Task definitions
 │   │   └── index.ts               # 5 eval tasks with oracle skills
 │   └── integration-eval.test.ts   # Main 4-condition test harness
 └── disclosure/                    # Phase 3: Progressive disclosure eval
+    ├── tasks.ts                   # 18 evaluation tasks (easy/medium/hard/harder/multi)
     ├── strategies.ts              # Strategy definitions (S0–S7)
-    ├── strategy-eval.test.ts      # 3.1: Strategy comparison harness
+    ├── runner.ts                  # Task execution framework
+    ├── strategy-eval.test.ts      # 3.1: Strategy comparison + negative delta detection
     ├── decision-quality.test.ts   # 3.2: Expand/skip decision analysis
     ├── description-quality.test.ts # 3.3: Information scent & Ψ measurement
+    ├── description-quality-utils.ts # D3 enrichment, Ψ computation
     ├── budget-curves.test.ts      # 3.4: Pareto frontier mapping
     ├── scale-stress.test.ts       # 3.5: Library size stress test
-    └── analysis.ts                # 3.6: Post-hoc optimization analysis
+    ├── analysis.ts                # 3.6: Post-hoc optimization analysis
+    ├── mcp-server.ts              # MCP server for multi-turn strategies (S4/S5)
+    └── multi-turn-runner.ts       # Multi-turn execution
+
+.github/workflows/ci.yml           # CI: tests + eval regression + weekly full eval
 
 src/serving/
 └── telemetry.ts                   # Disclosure event instrumentation (3.2, 3.7)
@@ -1025,11 +1034,17 @@ src/serving/
 | Catalog overview tokens | 1 | ≤300 at any size | 144–168 tokens | **PASS** |
 | Find-and-load-1 tokens | 1 | <6,000 from 1,000 skills | 1,790 tokens | **PASS** |
 | Token savings ratio | 1 | <0.10 at 1,000 skills | 0.043 (4.3%) | **PASS** |
-| Recall@5 / Recall@15 | 1 | ≥0.70 / ≥0.80 at 200 | 1.00 / 1.00 (tags) | **PASS** (tag-only) |
+| Tag Recall@5 / @15 | 1 | ≥0.70 / ≥0.80 at 200 | 1.00 / 1.00 | **PASS** |
+| Search Recall@15 (BM25) | 1 | ≥0.80 at 200 | 0.95–1.00 | **PASS** |
 | NDCG@15 | 1 | ≥0.60 at 200 | N/A (tag recall is binary) | N/A |
 | Scaling R@15 | 1 | ≥0.60 at 1,000 | 1.00 (tags, flat to 5K) | **PASS** |
-| Black-hole rate | 1 | <50% appearance | 30% max (2 borderline) | **PASS** |
-| Pass@1 delta (D − A) | 2 | >0 for ≥80% of tasks | 0 (ceiling effect) | **UNTESTABLE** |
+| Black-hole rate | 1 | <50% appearance | 30% max (tag-based only) | **PASS** |
+| S0 baseline (harder) | CLI | <50% | 43% (3/7 pass) | **PASS** |
+| S1 oracle Pass@1 delta | CLI | >0 | cron-parser FAIL→PASS | **PASS** |
+| S7 oracle auto-expand | — | ≥50% | 100% (16/16) | **PASS** |
+| S7 token reduction vs S2 | — | ≥30% | 79% | **PASS** |
+| S7 distractor expansion | — | <10 avg | 0.0 avg | **PASS** |
+| Pass@1 delta (D − A) | 2 | >0 for ≥80% of tasks | 0 (ceiling effect on easy tasks) | **UNTESTABLE** |
 | Normalized gain | 2 | ≥0.60 | undefined (B − A = 0) | **UNTESTABLE** |
 | Token cost (D vs C) | 2 | D < C by ≥40% | D < C by 12% (54K vs 62K) | **PARTIAL** |
 | Negative delta rate | 2 | <15% | 0% | **PASS** (trivially) |
