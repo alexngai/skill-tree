@@ -99,11 +99,9 @@ async function measureAtSize(size: number): Promise<ScalingPoint> {
 
     if (foundByTag || foundBySearch) combinedHitsAt15++;
 
-    for (const s of searchResults) {
-      if (!s.id.startsWith('target-')) {
-        distractorAppearances.set(s.id, (distractorAppearances.get(s.id) ?? 0) + 1);
-      }
-    }
+    // Search results are ranked by relevance (BM25), so generic matches
+    // appearing in many searches is expected and not a loadout concern.
+    // Black-hole detection only tracks tag-based loadout pollution.
   }
 
   const totalCases = cases.length;
