@@ -184,22 +184,24 @@ describeOrSkip('Phase 3.1: Strategy Comparison', () => {
 
     // Negative delta detection
     console.log('\n--- Negative Delta Detection ---');
-    let negativeDeltaCount = 0;
-    for (const task of DISCLOSURE_TASKS) {
-      const s0Result = allResults.find(r => r.taskId === task.id && r.strategyId === 'S0');
-      const s6Result = allResults.find(r => r.taskId === task.id && r.strategyId === 'S6');
-      if (s0Result?.passed && !s6Result?.passed) {
-        negativeDeltaCount++;
-        console.log(`  ⚠ ${task.id}: passed without skills but FAILED with served`);
+    for (const sid of ['S6', 'S7'] as const) {
+      let negativeDeltaCount = 0;
+      for (const task of DISCLOSURE_TASKS) {
+        const s0Result = allResults.find(r => r.taskId === task.id && r.strategyId === 'S0');
+        const sResult = allResults.find(r => r.taskId === task.id && r.strategyId === sid);
+        if (s0Result?.passed && !sResult?.passed) {
+          negativeDeltaCount++;
+          console.log(`  ⚠ ${task.id}: passed S0 but FAILED ${sid}`);
+        }
       }
-    }
-    if (negativeDeltaCount === 0) {
-      console.log('  No negative deltas detected.');
-    } else {
-      console.log(
-        `  ${negativeDeltaCount}/${total} tasks showed negative delta ` +
-        `(${(negativeDeltaCount / total * 100).toFixed(0)}%)`,
-      );
+      if (negativeDeltaCount === 0) {
+        console.log(`  ${sid}: No negative deltas detected.`);
+      } else {
+        console.log(
+          `  ${sid}: ${negativeDeltaCount}/${total} tasks showed negative delta ` +
+          `(${(negativeDeltaCount / total * 100).toFixed(0)}%)`,
+        );
+      }
     }
   }, DISCLOSURE_TASKS.length * STRATEGY_IDS.length * 150_000);
 
@@ -232,16 +234,29 @@ describeOrSkip('Phase 3.1: Strategy Comparison', () => {
     expect(s3Tokens).toBeLessThan(s2Tokens);
   });
 
-  it('negative delta rate is below 20%', () => {
+  it('negative delta rate is below 20% for S6 and S7', () => {
     if (allResults.length === 0) return;
-    let negativeDeltaCount = 0;
-    for (const task of DISCLOSURE_TASKS) {
-      const s0Result = allResults.find(r => r.taskId === task.id && r.strategyId === 'S0');
-      const s6Result = allResults.find(r => r.taskId === task.id && r.strategyId === 'S6');
-      if (s0Result?.passed && !s6Result?.passed) {
-        negativeDeltaCount++;
+    for (const sid of ['S6', 'S7'] as const) {
+      let negativeDeltaCount = 0;
+      for (const task of DISCLOSURE_TASKS) {
+        const s0Result = allResults.find(r => r.taskId === task.id && r.strategyId === 'S0');
+        const sResult = allResults.find(r => r.taskId === task.id && r.strategyId === sid);
+        if (s0Result?.passed && !sResult?.passed) {
+          negativeDeltaCount++;
+        }
       }
+      expect(negativeDeltaCount / DISCLOSURE_TASKS.length).toBeLessThan(0.2);
     }
-    expect(negativeDeltaCount / DISCLOSURE_TASKS.length).toBeLessThan(0.2);
+  });
+
+  it('adaptive strategy (S7) uses fewer tokens than full dump (S2)', () => {
+    if (allResults.length === 0) return;
+    const s2Tokens = allResults
+      .filter(r => r.strategyId === 'S2')
+      .reduce((sum, r) => sum + r.tokenCost, 0);
+    const s7Tokens = allResults
+      .filter(r => r.strategyId === 'S7')
+      .reduce((sum, r) => sum + r.tokenCost, 0);
+    expect(s7Tokens).toBeLessThan(s2Tokens);
   });
 });
