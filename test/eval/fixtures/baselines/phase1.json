@@ -68,15 +68,26 @@
     "s7TokensAt50Distractors": 1547
   },
   "cliValidation": {
-    "harderTasksBaseline": {
+    "harderTasksS0Baseline": {
       "model": "haiku",
-      "tasksRun": ["skip-list", "cron-parser", "reactive-signals"],
-      "passRate": 0.33,
+      "passRate": 0.43,
       "results": {
         "skip-list": "pass",
         "cron-parser": "fail",
-        "reactive-signals": "fail"
+        "interval-tree": "pass",
+        "semver-resolver": "fail",
+        "glob-matcher": "pass",
+        "reactive-signals": "fail",
+        "wire-protocol": "fail"
       }
+    },
+    "s1OracleResults": {
+      "model": "haiku",
+      "results": {
+        "cron-parser": "pass",
+        "reactive-signals": "fail"
+      },
+      "notes": "cron-parser: skill fixed JSDoc bug and taught OR semantics. reactive-signals: skill fixed async bug but introduced Set re-entrancy loop."
     }
   }
 }
