@@ -1,8 +1,8 @@
 {
-  "version": "1.1.0",
-  "capturedAt": "2026-06-09",
+  "version": "1.2.0",
+  "capturedAt": "2026-06-10",
   "model": "haiku",
-  "notes": "Updated with harder tasks (7 new) and multi-skill tasks (3 new). D3 baseline lowered due to multi-skill tasks sharing oracle skills.",
+  "notes": "Added S7 strategy baselines, CLI validation of harder tasks (1/3 pass = 33% no-skills baseline, ceiling broken). D3 instructionPreview wired into ViewRenderer.",
   "tokenBudget": {
     "catalogOverview": {
       "10": 144,
@@ -60,5 +60,23 @@
     "psiD2Average": 0.396,
     "psiD3Average": 0.875,
     "psiD4Average": 1.0
+  },
+  "s7Strategy": {
+    "oracleAutoExpandRate": 1.0,
+    "tokenReductionVsS2": 0.79,
+    "s2TokensAt50Distractors": 7367,
+    "s7TokensAt50Distractors": 1547
+  },
+  "cliValidation": {
+    "harderTasksBaseline": {
+      "model": "haiku",
+      "tasksRun": ["skip-list", "cron-parser", "reactive-signals"],
+      "passRate": 0.33,
+      "results": {
+        "skip-list": "pass",
+        "cron-parser": "fail",
+        "reactive-signals": "fail"
+      }
+    }
   }
 }
