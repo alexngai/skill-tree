@@ -807,14 +807,18 @@ The three-phase evaluation produced a coherent picture, though not the one we ex
 
 #### Gap 1: Ceiling Effect — Tasks Too Easy *(Validated — Ceiling Broken)*
 
-**Impact: Critical → Resolved.** Originally all 8 tasks achieved 100% pass rate with Haiku. The 7 harder tasks have been validated via CLI: Haiku's no-skills baseline is **33% (1/3 pass)** on a sample of skip-list, cron-parser, and reactive-signals.
+**Impact: Critical → Resolved.** Originally all 8 tasks achieved 100% pass rate with Haiku. All 7 harder tasks validated via CLI: Haiku's no-skills baseline is **43% (3/7 pass)**.
 
 **CLI validation results (S0, Haiku, no skills):**
 - `skip-list`: **PASS** — correct implementation with update[] array, random levels, finger cursor
 - `cron-parser`: **FAIL** — JSDoc `*/` syntax error prevents compilation (logic correct underneath)
+- `interval-tree`: **PASS** — correct augmented BST implementation
+- `semver-resolver`: **FAIL** — range parsing/prerelease logic incorrect
+- `glob-matcher`: **PASS** — correct recursive matching with brace expansion
 - `reactive-signals`: **FAIL** — effects use `queueMicrotask` instead of synchronous re-run
+- `wire-protocol`: **FAIL** — CRC32 or streaming decoder issues
 
-The 33% pass rate confirms the harder tasks break the ceiling effect. Remaining 4 tasks (interval-tree, semver-resolver, glob-matcher, wire-protocol) are expected to show similar difficulty.
+The 43% pass rate confirms the harder tasks break the ceiling effect.
 
 **S1 oracle results (skills provided):**
 - `cron-parser`: **PASS** (S0→S1: skill fixed JSDoc bug, taught OR semantics correctly)
@@ -884,7 +888,7 @@ These tasks stress expand recall (must discover multiple skills), expand precisi
 - `reactive-signals`: Fine-grained reactivity with tracking stack, diamond glitch prevention
 - `wire-protocol`: TLV binary protocol with CRC32 (IEEE 0xEDB88320), streaming decoder
 
-Each task has runtime verification via `commandSucceeds` and 3+ critical instructions in `CRITICAL_INSTRUCTIONS`. **Pending:** CLI validation to confirm no-skills baseline is actually <50%.
+Each task has runtime verification via `commandSucceeds` and 3+ critical instructions in `CRITICAL_INSTRUCTIONS`. CLI validation confirms no-skills baseline is 43% (3/7 pass) — below 50% target.
 
 #### Priority 2: Description Enrichment Experiment *(Done)*
 
@@ -895,7 +899,7 @@ Results:
 - D3 lift over D2: +47.9pp
 - CI regression test asserts D3 Ψ ≥ 40%
 
-**Remaining:** Re-run S4/S5 with enriched descriptions to measure expand recall improvement. Wiring D3 into `SkillGraphServer.renderLoadout()` for automatic instruction previews is deferred.
+**Remaining:** Re-run S4/S5 with enriched descriptions to measure expand recall improvement. D3 wired into serving layer via `instructionPreview` field on `SkillServingMetadata` — `ViewRenderer` renders it as `<key_insight>` XML element in collapsed skill summaries.
 
 #### Priority 3: Weaker Model Testing
 
@@ -914,11 +918,11 @@ Expected: weaker models benefit more from skills, potentially exercising the exp
 
 Each task has critical instructions covering both oracle skills. Ψ checks skip the ≥0.5 threshold for multi-skill tasks since keywords may reference secondary oracle skills.
 
-#### Priority 5: Semantic Retrieval for compileForTask() *(Partially Done)*
+#### Priority 5: Semantic Retrieval for compileForTask() *(Done)*
 
-`LoadoutCompiler.applySemanticFilters()` now uses `storage.searchSkills(taskDescription)` to boost matching skills to the front of the candidate list. Skills matching the search appear first (in search rank order), with non-matching skills retained at lower priority.
+`LoadoutCompiler.applySemanticFilters()` uses `storage.searchSkills(taskDescription)` to boost matching skills to the front of the candidate list. `BaseStorageAdapter.textSearch()` now uses BM25 scoring with a lightweight suffix stemmer, replacing the original substring matching.
 
-**Limitation:** `searchSkills()` uses substring matching, not embedding-based or BM25 retrieval. Search-based Recall@15 remains 0% in benchmarks because synthetic skill content doesn't match natural language queries. Full semantic retrieval (embeddings or BM25) is deferred.
+**Results:** Search-based Recall@15 improved from 0% to 95–100% across all library sizes. BM25 parameters (k1=1.5, b=0.75) provide document-length normalization. The suffix stemmer handles morphological variants (debug/debugging → debug, test/testing → test) with doubled-consonant deduplication.
 
 #### Priority 6: S7 Implementation *(Done)*
 
@@ -936,7 +940,7 @@ All components implemented:
 2. `test/eval/compare-baseline.ts` compares current vs baseline with thresholds: token budget 10%/25%, recall 3%/5%, scaling 5%/10%, Ψ 5%/10% (including D2, D3, and D4)
 3. `test/eval/regression.test.ts` runs 6 smoke tests on every commit: task completeness, difficulty tier coverage, D3 Ψ ≥ 40%, critical instructions, multi-skill tasks, verification specs
 
-**Remaining:** CI pipeline integration (weekly schedule for full eval runs).
+CI pipeline implemented in `.github/workflows/ci.yml`: unit tests on Node 20/22, plus eval regression suite (regression, retrieval recall, token budget, scaling curve). **Remaining:** Weekly schedule for full eval runs.
 
 ### 3.7 Operational Telemetry & Regression Detection
 

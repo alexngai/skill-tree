@@ -14,6 +14,9 @@ import { describe, it, expect } from 'vitest';
 import { DISCLOSURE_TASKS } from './disclosure/tasks.js';
 import { computePsi, getEnrichedDescription } from './disclosure/description-quality-utils.js';
 import { setupS7, setupStrategy } from './disclosure/strategies.js';
+import baseline from './fixtures/baselines/phase1.json';
+import { MemoryStorageAdapter, SkillGraphServer } from '../../src/index.js';
+import { generateTargetAndDistractors } from './fixtures/skill-generators.js';
 
 describe('CI Regression: Evaluation Framework', () => {
 
@@ -107,5 +110,37 @@ describe('CI Regression: Evaluation Framework', () => {
 
     console.log(`S2 tokens: ${s2.skillContextTokens} | S7 tokens: ${s7.skillContextTokens}`);
     expect(s7.skillContextTokens).toBeLessThan(s2.skillContextTokens);
+  });
+
+  it('phase1 baseline data is structurally valid', () => {
+    expect(baseline.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(baseline.tokenBudget.catalogOverview).toBeDefined();
+    expect(baseline.retrievalRecall.tagRecallAt15).toBeDefined();
+    expect(baseline.scalingCurve.tagRecallAt15).toBeDefined();
+    expect(baseline.descriptionQuality.psiD3Average).toBeGreaterThanOrEqual(0.4);
+
+    const s0 = baseline.cliValidation.harderTasksS0Baseline;
+    expect(s0.passRate).toBeLessThan(0.5);
+    const results = Object.values(s0.results);
+    const passCount = results.filter(r => r === 'pass').length;
+    expect(passCount / results.length).toBeCloseTo(s0.passRate, 1);
+  });
+
+  it('BM25 search recall has not regressed (spot check)', async () => {
+    const { targets, distractors } = generateTargetAndDistractors(20, 80);
+    const storage = new MemoryStorageAdapter();
+    await storage.initialize();
+    for (const s of [...targets, ...distractors.slice(0, 80)]) {
+      await storage.saveSkill(s);
+    }
+
+    const server = new SkillGraphServer(storage, { autoExpandRelated: false });
+    const cacheResults = await server.agentSearchSkills('caching strategies with Redis and invalidation', 15);
+    expect(cacheResults.length).toBeGreaterThan(0);
+    expect(cacheResults[0].id).toContain('caching');
+
+    const authResults = await server.agentSearchSkills('authentication OAuth JWT session', 15);
+    expect(authResults.length).toBeGreaterThan(0);
+    expect(authResults[0].id).toContain('auth');
   });
 });
