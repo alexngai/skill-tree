@@ -8,7 +8,7 @@
  */
 
 import type { DisclosureRunResult } from './runner.js';
-import { isInfraFailure } from './runner.js';
+import { isInfraFailure, isTimeout } from './runner.js';
 import type { MultiTurnRunResult } from './multi-turn-runner.js';
 import type { DecisionMetrics } from '../../../src/serving/telemetry.js';
 import {
@@ -38,18 +38,24 @@ export interface ParetoPoint {
 export interface Cell {
   taskId: string;
   strategyId: string;
-  /** Pass/fail per clean (non-infra) repeat. */
+  /** Pass/fail per clean (non-infra) repeat. Timeouts are included as `false`. */
   passes: boolean[];
   /** Token cost per clean repeat. */
   tokens: number[];
+  /** Wall-clock ms per clean repeat. */
+  durations: number[];
   /** Repeats discarded as infra failures (rate-limit / crash artifacts). */
   infraCount: number;
+  /** Clean repeats that were timeout-class failures (counted in `passes` as false). */
+  timeouts: number;
 }
 
 /**
  * Group raw results into per-(task,strategy) cells. Infra failures are split
  * out (counted, not scored) so rate-limit artifacts can't masquerade as
- * strategy failures — the same discipline Runs 1–3 applied by hand.
+ * strategy failures — the same discipline Runs 1–3 applied by hand. Timeouts
+ * are kept as scored failures (a real strategy outcome) and also tallied
+ * separately for the Phase 1 timeout-class metric.
  */
 export function groupCells(results: DisclosureRunResult[]): Map<string, Cell> {
   const cells = new Map<string, Cell>();
@@ -57,7 +63,10 @@ export function groupCells(results: DisclosureRunResult[]): Map<string, Cell> {
     const key = `${r.taskId}::${r.strategyId}`;
     let cell = cells.get(key);
     if (!cell) {
-      cell = { taskId: r.taskId, strategyId: r.strategyId, passes: [], tokens: [], infraCount: 0 };
+      cell = {
+        taskId: r.taskId, strategyId: r.strategyId,
+        passes: [], tokens: [], durations: [], infraCount: 0, timeouts: 0,
+      };
       cells.set(key, cell);
     }
     if (isInfraFailure(r)) {
@@ -65,6 +74,8 @@ export function groupCells(results: DisclosureRunResult[]): Map<string, Cell> {
     } else {
       cell.passes.push(r.passed);
       cell.tokens.push(r.tokenCost);
+      cell.durations.push(r.durationMs);
+      if (isTimeout(r)) cell.timeouts++;
     }
   }
   return cells;
@@ -78,12 +89,17 @@ export interface StrategyStats {
   tokens: CI;
   /** Token cost per *passing* clean run, with bootstrap 95% CI. */
   tokensPerPass: CI;
+  /** Wall-clock ms per clean run, with bootstrap 95% CI. */
+  durationMs: CI;
   /** Fraction of cells whose repeats disagree (variance signal). */
   flip: { rate: number; flipped: number; eligible: number };
   /** Fraction of cells where every repeat passed (pass^k reliability). */
   passPowerK: { rate: number; allPass: number; total: number };
   /** Total infra-failed repeats excluded from scoring. */
   infraExcluded: number;
+  /** Timeout-class failures among scored repeats, and their rate. */
+  timeoutCount: number;
+  timeoutRate: number;
   /** Cells with at least one clean repeat. */
   cellCount: number;
 }
@@ -101,18 +117,79 @@ export function computeStrategyStats(
     const stratCells = [...cells.values()].filter(c => c.strategyId === sid && c.passes.length > 0);
     const flatPasses = stratCells.flatMap(c => c.passes);
     const flatTokens = stratCells.flatMap(c => c.tokens);
+    const flatDurations = stratCells.flatMap(c => c.durations);
     const passTokens = stratCells.flatMap(c => c.tokens.filter((_, i) => c.passes[i]));
+    const timeoutCount = stratCells.reduce((s, c) => s + c.timeouts, 0);
     return {
       strategyId: sid,
       passRate: bootstrapProportionCI(flatPasses, { seed: `pass-${sid}` }),
       tokens: bootstrapMeanCI(flatTokens, { seed: `tok-${sid}` }),
       tokensPerPass: bootstrapMeanCI(passTokens, { seed: `tokpass-${sid}` }),
+      durationMs: bootstrapMeanCI(flatDurations, { seed: `dur-${sid}` }),
       flip: cellFlipRate(stratCells.map(c => c.passes)),
       passPowerK: passPowerK(stratCells.map(c => c.passes)),
       infraExcluded: [...cells.values()].filter(c => c.strategyId === sid).reduce((s, c) => s + c.infraCount, 0),
+      timeoutCount,
+      timeoutRate: flatPasses.length > 0 ? timeoutCount / flatPasses.length : 0,
       cellCount: stratCells.length,
     };
   });
+}
+
+export interface HarmAnalysis {
+  strategyId: string;
+  baselineId: string;
+  /** Tasks where the strategy's pass rate is below baseline's (skills hurt). */
+  harmedTasks: string[];
+  /** Tasks where the strategy's pass rate is above baseline's (skills rescue). */
+  rescuedTasks: string[];
+  /** Tasks where both strategy and baseline have ≥1 clean repeat. */
+  comparableTasks: number;
+  /** harmedTasks / comparableTasks — the SkillsBench harm rate (they saw 16/84 ≈ 19%). */
+  harmRate: number;
+  /** rescuedTasks / comparableTasks. */
+  rescueRate: number;
+}
+
+/**
+ * Per-task harm/rescue vs a baseline. A task is "harmed" when the strategy's
+ * cell pass rate is strictly below the baseline's on the same task, and
+ * "rescued" when strictly above. This is the negative-delta metric the roadmap
+ * wants tracked per strategy (SkillsBench found ~19% of tasks harmed by skills).
+ */
+export function harmAnalysis(
+  results: DisclosureRunResult[],
+  strategyId: string,
+  baselineId = 'S0',
+): HarmAnalysis {
+  const cells = groupCells(results);
+  const rate = (passes: boolean[]) => passes.reduce((s, p) => s + (p ? 1 : 0), 0) / passes.length;
+
+  const harmedTasks: string[] = [];
+  const rescuedTasks: string[] = [];
+  let comparable = 0;
+
+  const taskIds = new Set([...cells.values()].map(c => c.taskId));
+  for (const taskId of taskIds) {
+    const s = cells.get(`${taskId}::${strategyId}`);
+    const b = cells.get(`${taskId}::${baselineId}`);
+    if (!s || !b || s.passes.length === 0 || b.passes.length === 0) continue;
+    comparable++;
+    const sr = rate(s.passes);
+    const br = rate(b.passes);
+    if (sr < br) harmedTasks.push(taskId);
+    else if (sr > br) rescuedTasks.push(taskId);
+  }
+
+  return {
+    strategyId,
+    baselineId,
+    harmedTasks,
+    rescuedTasks,
+    comparableTasks: comparable,
+    harmRate: comparable > 0 ? harmedTasks.length / comparable : 0,
+    rescueRate: comparable > 0 ? rescuedTasks.length / comparable : 0,
+  };
 }
 
 export interface SignificanceVerdict {

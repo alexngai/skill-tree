@@ -22,8 +22,10 @@ import {
   computeStrategyStats,
   significanceVsBaseline,
   tokenSavingsVsBaseline,
+  harmAnalysis,
 } from './analysis.js';
 import { formatPctCI, formatTokenCI } from './stats.js';
+import { buildHarmEvents, appendLedger, summarizeLedger } from './harm-ledger.js';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -198,9 +200,9 @@ function printSummary(allResults: DisclosureRunResult[]) {
   const stats = computeStrategyStats(allResults, [...STRATEGY_IDS]);
   console.log(
     'Strat  ' + 'PassRate [95% CI]'.padEnd(22) +
-    'Tokens [95% CI]'.padEnd(22) + 'flip   pass^k  cells  infra',
+    'Tokens [95% CI]'.padEnd(22) + 'flip   pass^k  cells  infra  t/o',
   );
-  console.log('─'.repeat(96));
+  console.log('─'.repeat(100));
   for (const s of stats) {
     if (s.cellCount === 0) {
       console.log(`${s.strategyId.padEnd(7)}(no clean runs)`);
@@ -213,7 +215,8 @@ function printSummary(allResults: DisclosureRunResult[]) {
       `${(s.flip.rate * 100).toFixed(0)}%`.padEnd(7) +
       `${(s.passPowerK.rate * 100).toFixed(0)}%`.padEnd(8) +
       `${s.cellCount}`.padEnd(7) +
-      `${s.infraExcluded}`,
+      `${s.infraExcluded}`.padEnd(7) +
+      `${s.timeoutCount}`,
     );
   }
 
@@ -278,19 +281,31 @@ function printSummary(allResults: DisclosureRunResult[]) {
     console.log(`  ${STRATEGY_LABELS[sid].padEnd(16)}: ${costOfPass} tokens/pass (${passed.length} passes)`);
   }
 
-  // Negative delta detection
-  console.log('\n--- Negative Deltas ---');
-  for (const sid of ['S6', 'S7'] as const) {
-    let count = 0;
-    for (const task of DISCLOSURE_TASKS) {
-      const s0 = allResults.find(r => r.taskId === task.id && r.strategyId === 'S0');
-      const s = allResults.find(r => r.taskId === task.id && r.strategyId === sid);
-      if (s0?.passed && !s?.passed) {
-        count++;
-        console.log(`  ⚠ ${task.id}: passed S0 but FAILED ${sid}`);
-      }
+  // Phase 1: harm / rescue per strategy (CI-aware, cell-level vs S0).
+  console.log('\n--- Harm / Rescue vs S0 (per-task, SkillsBench harm metric) ---');
+  for (const sid of STRATEGY_IDS) {
+    if (sid === 'S0') continue;
+    const h = harmAnalysis(allResults, sid, 'S0');
+    if (h.comparableTasks === 0) continue;
+    const flag = h.harmRate > 0.15 ? ' ⚠ >15% (SkillsBench band)' : '';
+    console.log(
+      `  ${sid}: harm ${(h.harmRate * 100).toFixed(0)}% (${h.harmedTasks.length}/${h.comparableTasks})` +
+      ` | rescue ${(h.rescueRate * 100).toFixed(0)}% (${h.rescuedTasks.length}/${h.comparableTasks})${flag}`,
+    );
+    if (h.harmedTasks.length > 0) console.log(`      harmed: ${h.harmedTasks.join(', ')}`);
+    if (h.rescuedTasks.length > 0) console.log(`      rescued: ${h.rescuedTasks.join(', ')}`);
+  }
+
+  // Phase 1: timeout-class failures (the reactive-signals harm signature).
+  const timeoutStrats = stats.filter(s => s.timeoutCount > 0);
+  console.log('\n--- Timeout-class Failures ---');
+  if (timeoutStrats.length === 0) {
+    console.log('  None — no strategy drove the model past EVAL_TIMEOUT.');
+  } else {
+    for (const s of timeoutStrats) {
+      console.log(`  ${s.strategyId}: ${s.timeoutCount} timeout repeat(s) (${(s.timeoutRate * 100).toFixed(0)}% of scored runs)`);
     }
-    if (count === 0) console.log(`  ${sid}: No negative deltas.`);
+    console.log('  (Upfront-injection strategies should dominate here; deferExpansion should drive S8→0.)');
   }
 
   // S3 vs S2 comparison
@@ -330,6 +345,27 @@ if (command === 'archive') {
 } else if (command === 'summary') {
   const all = mergeAllResults();
   printSummary(all);
+} else if (command === 'ledger') {
+  // Append the current results' harm events to the persistent cross-run ledger,
+  // then print the per-skill recurrence summary. Separate from `summary` so the
+  // read-only report can be run repeatedly without duplicating ledger entries.
+  const all = mergeAllResults();
+  const ledgerPath = path.join(SCRIPT_DIR, 'harm-ledger.json');
+  const runId = process.env.EVAL_RUN_ID ?? new Date().toISOString();
+  const events = buildHarmEvents(all, [...DISCLOSURE_TASKS], { strategies: [...STRATEGY_IDS], runId });
+  const merged = appendLedger(ledgerPath, events);
+  console.log(`Recorded ${events.length} harm event(s) for run ${runId} → ${path.relative(SCRIPT_DIR, ledgerPath)} (${merged.length} total)`);
+  console.log('\n--- Skill Harm Ledger (most-implicated first) ---');
+  const summaries = summarizeLedger(merged);
+  if (summaries.length === 0) {
+    console.log('  No skills implicated in harm across any run.');
+  } else {
+    for (const s of summaries) {
+      const flag = s.runs >= 2 ? ' ⚠ demotion candidate (≥2 runs)' : '';
+      console.log(`  ${s.skillId} "${s.skillName}": ${s.events} event(s), ${s.runs} run(s), strategies [${s.strategies.join(', ')}]${flag}`);
+      console.log(`      tasks: ${s.tasks.join(', ')}`);
+    }
+  }
 } else {
   const startIdx = Number(process.argv[2] ?? 0);
   const endIdx = Number(process.argv[3] ?? DISCLOSURE_TASKS.length);

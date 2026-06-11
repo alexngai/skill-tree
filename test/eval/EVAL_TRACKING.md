@@ -544,15 +544,38 @@ haiku smoke (repeat accumulation + save/resume against the real CLI).
 
 The ceiling can't kill efficiency or harm metrics, so make them first-class now.
 
-**Steps:**
-- Promote tokens-to-pass, steps, and wall-clock to the summary table.
-- Add **per-task negative-delta rate** per strategy: % of tasks where the
-  strategy fails and S0 passes (the SkillsBench harm metric — they saw 16/84).
-- Track the timeout class (reactive-signals pattern) separately; verify P8
-  `deferExpansion` eliminates it at k=3.
-- Maintain a cross-run **harm ledger** per skill: a skill that repeatedly
-  appears in negative-delta cells is a demotion candidate (this signal should
-  eventually feed skill-tree confidence scores — see "Feedback into serving").
+**Status: instrumentation DONE (2026-06-11); reads out once the Phase 0 grid lands.**
+
+**Built and unit-tested** (deterministic; 12 tests in `harm.test.ts`):
+- **Timeout vs infra fix (load-bearing).** `runner.ts` now captures the real kill
+  signal (`timedOut` = SIGTERM/killed) and `isTimeout()` classifies it. Previously a
+  reactive-signals timeout and a rate-limit crash both surfaced as `exit null` and the
+  classifier dropped *both* as infra — so the headline harm signal was silently
+  excluded from scoring. Now timeouts are scored as real failures; only no-output
+  crashes are infra. (This also stops the grid wasting 4 retries × 300s spinning on
+  timeout-prone cells.)
+- **Harm / rescue per strategy** (`harmAnalysis`, cell-level vs S0): per-task harm rate
+  (strategy < S0) and rescue rate (strategy > S0) — the SkillsBench metric.
+- **Timeout-class tracking** in `computeStrategyStats` (`timeoutCount`/`timeoutRate`).
+- **Wall-clock** (`durationMs` CI) added to strategy stats.
+- **Cross-run harm ledger** (`harm-ledger.ts`): per-skill, append-only, keyed to each
+  task's oracle skill; `ledger` command appends the run's harm events and ranks
+  demotion candidates by distinct-run recurrence. (Scope: implicated skill = the
+  oracle; distractor attribution is a later iteration.)
+- Summary now prints harm/rescue, timeout-class, and the trust gate; the legacy
+  single-run "Negative Deltas" block is replaced by the CI-aware version.
+
+Validated on a synthetic timeout-harm fixture: S1/S2/S3 (upfront injection) showed
+3 timeouts each → 50% pass → **REGRESSION vs S0 (disjoint CIs)**, while S6/S7/S8
+(on-demand) stayed at 100% with **S8 −40% tokens CONFIRMED** — and the ledger
+attributed all 3 harm events to the reactive-signals oracle skill. Exactly the P8
+deferExpansion thesis, now measurable.
+
+**Reads out from the Phase 0 grid** (no extra runs needed — same results power both):
+```bash
+npx tsx test/eval/disclosure/batch-runner.ts summary   # harm/rescue + timeout sections
+npx tsx test/eval/disclosure/batch-runner.ts ledger     # append + rank skill harm
+```
 
 **Signals to watch:**
 - Upfront-injection strategies (S1/S2/S3) should show higher harm rates than
@@ -561,9 +584,13 @@ The ceiling can't kill efficiency or harm metrics, so make them first-class now.
   diagnosable per-skill via the ledger.
 
 **Acceptance criteria:**
-- [ ] A defensible claim of the form "equal pass rate, −X% tokens (CI)" for S8.
-- [ ] S8 harm rate ≤ Phase-0 flip-rate noise.
-- [ ] Zero timeout-class regressions under deferExpansion at k=3.
+- [x] Instrumentation: harm rate, timeout class, wall-clock, and ledger all emitted
+      with CIs; timeouts correctly scored (not dropped as infra).
+- [ ] A defensible claim of the form "equal pass rate, −X% tokens (CI)" for S8
+      (from the real grid).
+- [ ] S8 harm rate ≤ Phase-0 flip-rate noise (from the real grid).
+- [ ] Zero timeout-class regressions under deferExpansion at k=3 (needs an S8-with-
+      `deferExpansion` arm; the S8 setup uses on-demand serving, so expect 0 — confirm).
 
 ---
 
