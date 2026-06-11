@@ -20,7 +20,7 @@ import { termSimilarity } from '../../../src/serving/term-similarity.js';
 import { generateSkillBank } from '../fixtures/skill-generators.js';
 import type { DisclosureTask } from './tasks.js';
 
-export type StrategyId = 'S0' | 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8';
+export type StrategyId = 'S0' | 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8' | 'SP';
 
 export interface StrategySetup {
   id: StrategyId;
@@ -372,6 +372,29 @@ export async function setupS8(
 }
 
 /**
+ * SP: Placebo — a single wrong-family skill pre-expanded with the SAME framing
+ * as S1 (Oracle). Identical presentation, irrelevant content: isolates "the
+ * specific insight helped" (oracle delta) from "any plausible skill text
+ * helped" (placebo delta). Requires task.placeboSkill (family suite only).
+ */
+export async function setupSP(task: DisclosureTask): Promise<StrategySetup> {
+  if (!task.placeboSkill) {
+    throw new Error(`SP (placebo) requires task.placeboSkill — not set for ${task.id}`);
+  }
+  const xml = wrapSkillsXml(
+    'These skills contain relevant guidance for the current task.',
+    renderSkillXml(task.placeboSkill, true),
+  );
+  return {
+    id: 'SP',
+    label: 'Placebo',
+    systemPromptAppendix: xml,
+    skillCount: 1,
+    skillContextTokens: estimateTokens(xml),
+  };
+}
+
+/**
  * Set up a strategy by ID.
  */
 export async function setupStrategy(
@@ -389,6 +412,7 @@ export async function setupStrategy(
     case 'S6': return setupS6(task, distractorCount);
     case 'S7': return setupS7(task, distractorCount);
     case 'S8': return setupS8(task, distractorCount);
+    case 'SP': return setupSP(task);
     default:
       throw new Error(`Unknown strategy: ${strategyId}`);
   }
@@ -415,4 +439,12 @@ export const STRATEGY_LABELS: Record<StrategyId, string> = {
   'S6': 'Served',
   'S7': 'Adaptive',
   'S8': 'Hybrid',
+  'SP': 'Placebo',
 };
+
+/**
+ * Phase 2 family-suite strategy set: baseline, oracle (correct family skill),
+ * placebo (wrong family skill), and two served variants. S0/S1/SP are the
+ * minimum needed for the rescue + placebo acceptance criteria.
+ */
+export const FAMILY_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'SP', 'S6', 'S8'];

@@ -75,7 +75,7 @@ export function isTimeout(result: DisclosureRunResult): boolean {
   return result.timedOut === true;
 }
 
-interface VerifyDetail {
+export interface VerifyDetail {
   check: string;
   passed: boolean;
   detail?: string;
@@ -184,8 +184,18 @@ export function runTaskWithStrategy(
   }
 }
 
-function verifyTask(spec: VerifySpec, cwd: string): VerifyDetail[] {
+export function verifyTask(spec: VerifySpec, cwd: string): VerifyDetail[] {
   const details: VerifyDetail[] = [];
+
+  // Drop any behavioral test harness files before running commands. Written
+  // after the agent finishes so the agent can't see (or overwrite) the tests.
+  if (spec.writeFiles) {
+    for (const { path: filePath, content } of spec.writeFiles) {
+      const fullPath = path.join(cwd, filePath);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+      fs.writeFileSync(fullPath, content);
+    }
+  }
 
   if (spec.filesExist) {
     for (const file of spec.filesExist) {

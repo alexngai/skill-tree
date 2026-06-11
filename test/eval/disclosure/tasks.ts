@@ -24,12 +24,25 @@ export interface DisclosureTask {
   oracleSkillIds: string[];
   distractorTags: string[];
   verify: VerifySpec;
+  /**
+   * Phase 2 placebo: a plausible-but-wrong-family skill, injected by strategy
+   * SP with the same framing as the oracle (S1). Lets us separate "the specific
+   * insight transferred" from "any skill text helped". Set only for family tasks.
+   */
+  placeboSkill?: Skill;
 }
 
 export interface VerifySpec {
   filesExist?: string[];
   fileContains?: { path: string; pattern: string }[];
   commandSucceeds?: string[];
+  /**
+   * Files written into the agent's working dir *before* `commandSucceeds` runs.
+   * Used by the Phase 2 family suite to drop a behavioral test harness next to
+   * the agent's solution, so verification executes the code against real cases
+   * instead of regex-matching its source (executable+verified > structural).
+   */
+  writeFiles?: { path: string; content: string }[];
 }
 
 function makeSkill(

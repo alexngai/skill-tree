@@ -599,6 +599,43 @@ npx tsx test/eval/disclosure/batch-runner.ts ledger     # append + rank skill ha
 Restructure the task set so cross-task skill reuse becomes measurable, and
 recalibrate difficulty so a delta has room to exist.
 
+**Status: suite + instrumentation DONE (2026-06-11); calibration + grid PENDING a Bedrock window.**
+
+**Built and validated** (62 deterministic tests; no agent needed):
+- **6 families × 4 instances = 24 tasks**, each with ONE family-level oracle skill:
+  `eviction-caches` (LRU/MRU/LFU/TTL), `async-coordination` (promise-pool/semaphore/
+  rate-limiter/batcher), `pattern-matching` (glob/semver/query-string/csv),
+  `augmented-trees` (trie/fenwick/interval-tree/union-find), `reactive-graph`
+  (signal-computed/effect/undo-redo/observable-store), `stream-state` (line-splitter/
+  frame-decoder/json-patch/ring-buffer). Files: `families/*.ts`, registry `families.ts`,
+  kit `family-kit.ts`.
+- **Behavioral verification** (executable+verified — the literature's #1 design factor):
+  `VerifySpec.writeFiles` drops a test harness next to the agent's solution and runs it
+  with the project's tsx. Every instance is validated in `families.test.ts` by a
+  reference solution (must PASS) and a wrong solution (must FAIL) — **48/48 discriminate**,
+  so "rescue" is actually measurable, not regex-theater.
+- **Placebo arm (SP)**: injects a wrong-family skill with identical framing to the oracle
+  (S1). Each family task carries `placeboSkill` = a sibling family's oracle (rotation).
+- **Family analysis** (`family-analysis.ts`): `rescueAnalysis` (S0 majority-fails →
+  strategy majority-passes), `placeboAnalysis` (SPECIFIC INSIGHT vs CONFOUND vs
+  INCONCLUSIVE verdict), `perFamilyAnalysis` (per-family transfer with CIs).
+- **Plumbing**: `EVAL_TASK_SET=families` runs the suite; `EVAL_STRATEGIES` subsets
+  strategies (e.g. `S0` for headroom calibration). `FAMILY_STRATEGY_IDS = [S0,S1,SP,S6,S8]`.
+
+Validated end-to-end on synthetic data: rescue counts, the **SPECIFIC INSIGHT** placebo
+verdict (oracle +Npp sig, placebo n.s.), and per-family transfer all render correctly.
+
+**Remaining (needs Bedrock):**
+1. **Calibrate headroom first** — cheap S0-only pass to confirm S0 ∈ [30,60]%:
+   ```bash
+   EVAL_TASK_SET=families EVAL_STRATEGIES=S0 EVAL_REPEATS=3 \
+   EVAL_MODEL=us.anthropic.claude-sonnet-4-5-20250929-v1:0 AWS_REGION=us-west-1 \
+   CLAUDE_CODE_USE_BEDROCK=1 npx tsx test/eval/disclosure/batch-runner.ts 0 24
+   ```
+   If S0 is too high (>~70%), raise difficulty or drop to a weaker model before the full grid.
+2. **Full family grid** — `EVAL_TASK_SET=families EVAL_REPEATS=3` over all 24 tasks ×
+   [S0,S1,SP,S6,S8]; then `EVAL_TASK_SET=families ... summary` for rescue/placebo/transfer.
+
 **Design:**
 - **≥6 families × ≥4 instances** (24+ tasks), one oracle skill per *family*
   (written at family level, not per task). Candidate families from existing
@@ -622,9 +659,11 @@ recalibrate difficulty so a delta has room to exist.
   altitude — same lesson as P1's Ψ work).
 
 **Acceptance criteria:**
-- [ ] S0 ∈ [30%, 60%] on the family suite.
-- [ ] Skill arms beat S0 with disjoint 95% CIs at k=3.
-- [ ] Placebo arm delta ≈ 0 (CI includes 0).
+- [x] Suite built: ≥6 families × ≥4 instances, behavioral verify discriminates
+      correct vs wrong (48/48), placebo arm + family analysis wired and tested.
+- [ ] S0 ∈ [30%, 60%] on the family suite (calibration run).
+- [ ] Skill arms beat S0 with disjoint 95% CIs at k=3 (grid).
+- [ ] Placebo arm delta ≈ 0 / not significant (grid → `placeboAnalysis` SPECIFIC INSIGHT).
 - [ ] Result reproduces across 2 task orderings.
 
 **Kill criterion:** if S0 can't be pushed below ~70% without artificial tasks,

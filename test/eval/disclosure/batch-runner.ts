@@ -10,13 +10,16 @@
  *   npx tsx test/eval/disclosure/batch-runner.ts summary  # print summary from merged
  */
 
-import { DISCLOSURE_TASKS } from './tasks.js';
+import { DISCLOSURE_TASKS as _DISCLOSURE_TASKS } from './tasks.js';
 import {
-  STRATEGY_IDS,
+  STRATEGY_IDS as _STRATEGY_IDS,
+  FAMILY_STRATEGY_IDS,
   STRATEGY_LABELS,
   setupStrategy,
   type StrategyId,
 } from './strategies.js';
+import { FAMILY_TASKS, TASK_FAMILY_MAP } from './families.js';
+import { rescueAnalysis, placeboAnalysis, perFamilyAnalysis } from './family-analysis.js';
 import { runTaskWithStrategy, isInfraFailure, type DisclosureRunResult } from './runner.js';
 import {
   computeStrategyStats,
@@ -54,6 +57,16 @@ function backoffMs(attempt: number): number {
 }
 /** Phase 0: number of clean (non-infra) repeats to collect per (task×strategy) cell. */
 const REPEATS = Number(process.env.EVAL_REPEATS) || 1;
+
+// Phase 2: select the task set and strategy set from the environment. The
+// canonical names below resolve to the ACTIVE set so the rest of the file is
+// unchanged: EVAL_TASK_SET=families switches to the family suite; EVAL_STRATEGIES
+// (comma-separated) subsets strategies (e.g. "S0" for headroom calibration).
+const TASK_SET = process.env.EVAL_TASK_SET === 'families' ? 'families' : 'disclosure';
+const DISCLOSURE_TASKS = TASK_SET === 'families' ? FAMILY_TASKS : _DISCLOSURE_TASKS;
+const STRATEGY_IDS: StrategyId[] = process.env.EVAL_STRATEGIES
+  ? (process.env.EVAL_STRATEGIES.split(',').map(s => s.trim()) as StrategyId[])
+  : (TASK_SET === 'families' ? FAMILY_STRATEGY_IDS : _STRATEGY_IDS);
 
 function cleanResults(results: DisclosureRunResult[], strategyId: string): DisclosureRunResult[] {
   return results.filter(r => r.strategyId === strategyId && !isInfraFailure(r));
@@ -306,6 +319,33 @@ function printSummary(allResults: DisclosureRunResult[]) {
       console.log(`  ${s.strategyId}: ${s.timeoutCount} timeout repeat(s) (${(s.timeoutRate * 100).toFixed(0)}% of scored runs)`);
     }
     console.log('  (Upfront-injection strategies should dominate here; deferExpansion should drive S8→0.)');
+  }
+
+  // Phase 2: family-suite-specific analysis (rescue, placebo, per-family transfer).
+  if (TASK_SET === 'families') {
+    console.log('\n--- Rescue (S0 majority-fails → strategy majority-passes) ---');
+    let bestRescue = 0;
+    for (const sid of STRATEGY_IDS) {
+      if (sid === 'S0') continue;
+      const r = rescueAnalysis(allResults, sid, 'S0');
+      if (r.comparableTasks === 0) continue;
+      bestRescue = Math.max(bestRescue, r.rescueCount);
+      const brokeNote = r.brokenTasks.length ? ` | broke ${r.brokenTasks.length}: ${r.brokenTasks.join(', ')}` : '';
+      console.log(`  ${sid}: ${r.rescueCount} rescue(s)${r.rescuedTasks.length ? ` (${r.rescuedTasks.join(', ')})` : ''}${brokeNote}`);
+    }
+    console.log(`  Target ≥5 rescues across the suite (best strategy: ${bestRescue}).`);
+
+    if (STRATEGY_IDS.includes('S1') && STRATEGY_IDS.includes('SP')) {
+      console.log('\n--- Placebo Control (oracle S1 vs wrong-family SP vs S0) ---');
+      console.log(`  ${placeboAnalysis(allResults, { oracleId: 'S1', placeboId: 'SP', baselineId: 'S0' }).verdict}`);
+    }
+
+    console.log('\n--- Per-Family Transfer (S1 oracle vs S0) ---');
+    for (const f of perFamilyAnalysis(allResults, TASK_FAMILY_MAP, 'S1', 'S0')) {
+      if (f.strategyRate.n === 0) continue;
+      const mark = f.transfers ? '✓ transfers' : (f.deltaPp > 0 ? '~ weak' : '✗ no transfer');
+      console.log(`  ${f.familyId.padEnd(20)} S0 ${(f.baselineRate.mean * 100).toFixed(0)}% → S1 ${(f.strategyRate.mean * 100).toFixed(0)}% (Δ${f.deltaPp >= 0 ? '+' : ''}${f.deltaPp.toFixed(0)}pp) ${mark}`);
+    }
   }
 
   // S3 vs S2 comparison
