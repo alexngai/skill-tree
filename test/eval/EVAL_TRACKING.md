@@ -437,6 +437,298 @@ Current eval tracks pass rate and token cost separately. A combined metric (e.g.
 
 ---
 
+## Eval Roadmap v2 — Literature-Informed Plan (2026-06-11)
+
+Findings from a survey of the skill-learning literature (Voyager, AWM, SkillWeaver,
+ExpeL, Reflexion, Dynamic Cheatsheet, ACE, CLIN, AutoManual, Memp, SkillsBench,
+"Skills in the Wild") plus an audit of this eval and cognitive-core's harness
+(`../cognitive-core/EVALUATION.md`). Goal: evolve the disclosure eval into a system
+that can (a) detect real skill-learning deltas with statistical confidence and
+(b) generate signals that feed back into skill-tree's serving design.
+
+### Survey findings that bind on us
+
+| # | Finding | Evidence | Implication here |
+|---|---------|----------|------------------|
+| 1 | **Verified-before-store is the keystone.** Gains attach to skills validated by an external success check before commit | Voyager −73% without self-verification (2305.16291); SkillsBench: curated skills +16.2pp vs self-generated **−1.3pp** (2602.12670); Huang et al.: self-improvement w/o oracle often goes negative (2310.01798) | Every win we've shown so far used hand-authored knowledge (oracle skills here; B1 seeds in cognitive-core). The learned-skill loop has never been run gated + held-out. That's the missing experiment (Phase 3) |
+| 2 | **Gains need headroom + task redundancy.** Lit baselines sit at 18–42%; gains concentrate where one artifact pays off repeatedly (ALFWorld's 6 templates, WebArena intent templates, Game of 24's one solver: 10%→99%) | AWM +12pp off 23.5% (2409.07429); Memp +35.7pp off 42% (2508.06433); Evo-Memory ReMem 0.18→0.92 | Our S0 is 89–100% on unique katas with one bespoke oracle skill each — max detectable delta < run noise, and no skill can amortize. Phase 2 fixes both |
+| 3 | **Retrieval is the binding constraint at scale** | "Skills in the Wild" (2604.04323): curated+forced 55.4% → realistic retrieval 38.4% vs 35.4% no-skill; best retriever Recall@5 = 65.5% over 34k skills | Our 51-distractor pool is tiny. Selection quality is skill-tree's moat — benchmark it directly (Phase 4), don't infer it from end-task SR |
+| 4 | **Curation/update policy beats accumulation** | DC curated 50% vs full-history 26.7% (2504.07952); ACE's context collapse: 18,282 → 122 tokens in one rewrite (2510.04618); Memp: reflect-and-revise > append-only | Confidence-tiered expansion + relevance eviction are the right primitives; add a harm ledger so chronically harmful skills get demoted |
+| 5 | **Negative deltas are common and underreported** | SkillsBench: 16/84 tasks *harmed* by curated skills; almost no paper reports per-task harm rates | Our reactive-signals finding (upfront injection → timeout) is a real instance of this class, with a mitigation (P8 deferExpansion). Make harm rate a first-class metric (Phase 1) |
+| 6 | **Efficiency is a legitimate headline** | Memp reports −37% steps alongside SR; AWM reports fewer steps/solve | S8's 124K vs S0's 205K avg tokens (−40%) at equal pass rate is our most defensible current claim — and the ceiling can't kill it |
+| 7 | **Pitfalls that inflate paper numbers** | n=1 / no CIs (ACE reports none; AIME n=30 → 1 q = 3.3pp); relative-% off weak baselines (Voyager 15.3x vs zero-progress baselines); test-split adaptation (ACE online); LM-judge feedback (AgentRewardBench 2504.08942) | Don't chase headline numbers built on these. Our own checklist (§ Contamination & rigor) already bans them — meet our own bar before comparing |
+
+### Honest diagnosis of the current eval
+
+What Runs 1–3 **do** validate: disclosure-strategy ranking given oracle skills,
+token-efficiency of the serving layer, infra-failure classification, and one
+genuine rescue (trie-autocomplete: S0 fails, all 5 skill arms pass).
+
+What they **cannot** show, by construction:
+
+1. **Ceiling:** S0 = 89% (Run 2), 100% clean (Run 3). Headroom ≈ 1–2 tasks.
+2. **No redundancy:** 18 unique tasks × 1 bespoke oracle skill each → zero
+   cross-task reuse, so library amortization is unmeasurable.
+3. **No power:** n=1 per cell. S6 94% vs S0 89% is one task flipping once;
+   single-run pass@1 varies 2–6pp. Several "results" (lru-cache Run 2) were
+   already revealed as noise.
+4. **Not learning:** all skills are hand-authored. This eval measures serving;
+   any claim against AWM/ExpeL/ACE requires learned skills on held-out tasks.
+
+**Answer to "is it just bootstrap scale?":** No — scaling the current task set
+buys tighter CIs around a null. The bootstrap that works is redundancy ×
+headroom × verified storage × n≥3 repeats, in that order of construction.
+
+---
+
+### Phase 0 — Statistical floor (unconditional hygiene)
+
+**Status: instrumentation DONE (2026-06-11), grid run PENDING an un-throttled window.**
+
+**Instrumentation built and unit-tested** (deterministic, no Bedrock needed):
+- `stats.ts` (new) — seeded PRNG (mulberry32/FNV-1a, no `Math.random`), percentile
+  bootstrap CIs for proportions and means, `disjoint()` significance, `cellFlipRate()`,
+  `passPowerK()`. 27 unit tests in `stats.test.ts`, all green.
+- `analysis.ts` — `groupCells()` (splits infra failures out of scoring),
+  `computeStrategyStats()` (pooled pass rate ± CI, token ± CI, tokens/pass ± CI,
+  flip rate, pass^k, infra-excluded count), `significanceVsBaseline()` (disjoint-CI
+  gate), `tokenSavingsVsBaseline()` (CI-gated efficiency claim).
+- `runner.ts` — `DisclosureRunResult.repeat` field; `isInfraFailure()` exported and
+  shared (was duplicated as `isRetriable` in batch-runner).
+- `batch-runner.ts` — `EVAL_REPEATS` (default 1) fills k *clean* repeats per cell,
+  keyed by `(strategy, repeat)`, counting only non-infra results toward the target so
+  a rate-limit window leaves the cell short and a later resume finishes it. New
+  `archive` command sets aside the mixed-config Run-1/2/3 files. `EVAL_RESULTS_DIR`
+  override isolates experimental runs. Summary now prints the CI table, significance
+  vs S0, token-efficiency verdicts, and a flip-rate trust gate.
+
+End-to-end validated on a synthetic k=3 fixture (full `summary` path) and a live
+haiku smoke (repeat accumulation + save/resume against the real CLI).
+
+**Remaining steps (need the un-throttled window):**
+1. Archive the existing mixed-config results:
+   `npx tsx test/eval/disclosure/batch-runner.ts archive`
+2. Run the full 18×7 grid at **k=3** (378 clean runs), batched to respect limits.
+   Resume is automatic (skips cells already at k clean):
+   ```bash
+   EVAL_REPEATS=3 EVAL_MODEL=us.anthropic.claude-sonnet-4-5-20250929-v1:0 \
+   AWS_REGION=us-west-1 CLAUDE_CODE_USE_BEDROCK=1 \
+   npx tsx test/eval/disclosure/batch-runner.ts 0 18
+   ```
+   (or 3 parallel batches `0 6` / `6 12` / `12 18`)
+3. `npx tsx test/eval/disclosure/batch-runner.ts summary` → record the CI tables here.
+
+**Signals to watch:**
+- **Per-cell flip rate** (now printed as the Trust Gate). >10% ⇒ historical
+  single-run tables (Runs 1–3) are noise-bound — annotate them as such.
+- S8's token advantage shrinking across repeats → eviction nondeterminism.
+- Which tasks flip: flippers are bad eval tasks (verify-spec fragility) or
+  genuinely variance-dominated — either way, flag them.
+
+**Acceptance criteria:**
+- [x] Instrumentation: every reported delta carries a bootstrap CI; the summary
+      refuses to headline a single run (renders `n/k` + CI, not bare PASS/FAIL).
+- [ ] S8 token claim (−40% vs S0) holds at k=3 with disjoint token CIs
+      (`tokenSavingsVsBaseline` → CONFIRMED).
+- [ ] S6/S8 pass-rate advantage over S0 is either confirmed (disjoint CIs) or
+      explicitly retired as undetectable at this ceiling (`significanceVsBaseline`).
+
+> Note: in the synthetic validation, a raw **+17pp** S6/S8 pass-rate edge came back
+> `UNDETECTABLE` at n=6 while the **−34%** token claim came back `CONFIRMED` — a
+> preview of the expected real outcome and the reason Phase 1 re-headlines on
+> efficiency. The ceiling makes pass-rate the wrong axis to headline.
+
+---
+
+### Phase 1 — Re-headline at ceiling: efficiency + harm
+
+The ceiling can't kill efficiency or harm metrics, so make them first-class now.
+
+**Steps:**
+- Promote tokens-to-pass, steps, and wall-clock to the summary table.
+- Add **per-task negative-delta rate** per strategy: % of tasks where the
+  strategy fails and S0 passes (the SkillsBench harm metric — they saw 16/84).
+- Track the timeout class (reactive-signals pattern) separately; verify P8
+  `deferExpansion` eliminates it at k=3.
+- Maintain a cross-run **harm ledger** per skill: a skill that repeatedly
+  appears in negative-delta cells is a demotion candidate (this signal should
+  eventually feed skill-tree confidence scores — see "Feedback into serving").
+
+**Signals to watch:**
+- Upfront-injection strategies (S1/S2/S3) should show higher harm rates than
+  on-demand (S6/S8) — if they don't, the reactive-signals theory is wrong.
+- Any strategy with harm rate > ~15% mirrors the SkillsBench finding and is
+  diagnosable per-skill via the ledger.
+
+**Acceptance criteria:**
+- [ ] A defensible claim of the form "equal pass rate, −X% tokens (CI)" for S8.
+- [ ] S8 harm rate ≤ Phase-0 flip-rate noise.
+- [ ] Zero timeout-class regressions under deferExpansion at k=3.
+
+---
+
+### Phase 2 — Task families: redundancy + headroom (skill-tree-native)
+
+Restructure the task set so cross-task skill reuse becomes measurable, and
+recalibrate difficulty so a delta has room to exist.
+
+**Design:**
+- **≥6 families × ≥4 instances** (24+ tasks), one oracle skill per *family*
+  (written at family level, not per task). Candidate families from existing
+  tasks: text-parsers (cron, glob, semver, query-string), caches (LRU, LFU,
+  TTL, two-tier), async-coordination (promise-pool, rate-limiter, semaphore,
+  batch-scheduler), reactivity/state (signals, form-validator, store,
+  undo-redo), binary/wire protocols, tree/graph structures.
+- **Calibrate headroom:** pick model × difficulty so S0 lands in **30–60%**
+  (haiku 4.5 on hard variants, or harder instances for Sonnet). Run S0-only
+  first to calibrate before burning budget on the grid.
+- **Placebo control:** an arm served the *wrong family's* skill. Distinguishes
+  "the specific insight transfers" from "any plausible skill text helps".
+
+**Signals to watch:**
+- **Rescue count** (S0 fails → skill arm passes) becomes a number, not an
+  anecdote. Target ≥5 rescues across the suite; trie-autocomplete was 1.
+- Placebo delta > 0 → generic-hint confound; family skills aren't doing
+  family-specific work.
+- Per-family variance: a family where the skill never transfers within-family
+  means the skill is task-shaped, not family-shaped (rewrite at higher
+  altitude — same lesson as P1's Ψ work).
+
+**Acceptance criteria:**
+- [ ] S0 ∈ [30%, 60%] on the family suite.
+- [ ] Skill arms beat S0 with disjoint 95% CIs at k=3.
+- [ ] Placebo arm delta ≈ 0 (CI includes 0).
+- [ ] Result reproduces across 2 task orderings.
+
+**Kill criterion:** if S0 can't be pushed below ~70% without artificial tasks,
+drop the native suite for headline claims and concentrate Phase 3 on ALFWorld.
+
+---
+
+### Phase 3 — Learn → freeze → held-out eval (the missing experiment)
+
+Runs on cognitive-core's harness (`EVALUATION.md` §7b); this doc owns the
+cross-repo protocol. This is the experiment that converts "serving works" into
+"learning works."
+
+**Prereqs:** G1 (reflexion read-back) wired; goal-keyed retrieval (done);
+an un-throttled run window; Phase 2 family suite or ALFWorld stratified split.
+
+**Protocol (pre-register before running — no peeking/tuning on the held-out set):**
+1. **Training phase:** 60–100 episodes (ALFWorld stratified, or family-suite
+   training instances), learning ON. **Verification gate at commit:** distill
+   only from ground-truth-verified successes, AND re-test each promoted skill
+   on one fresh instance of its task type before promotion (SkillWeaver-style
+   honing, cheap).
+2. **Freeze** the skill bank.
+3. **Held-out eval:** N ≥ 30 episodes/arm, ≥5 seeds, paired episode selection
+   across arms (same games per arm, as the harness already does).
+
+**Arms:**
+| Arm | Bank contents | Measures |
+|-----|---------------|----------|
+| A | empty (no skills) | baseline |
+| B | learned, gated | the headline claim |
+| C | hand-curated seeds (B1) | known-good ceiling; distillation target |
+| D | learned, ungated | value of the verification gate |
+
+**Signals to watch:**
+- **Learning curve during training:** lit says steepest gains in the first
+  ~40 episodes (AWM). Flat at 60+ → distillation or retrieval is broken;
+  don't extend the run hoping.
+- **B vs C gap = distillation quality.** SkillsBench predicts ungated
+  self-generated ≈ −1.3pp; the gate should close most of the B–C gap.
+- **D ≈ B** → the gate isn't binding (either distillation is already clean or
+  the gate is too loose to matter).
+- **C ≈ A** → the protocol/domain has no skill headroom — fix the benchmark
+  before blaming learning. (C > A is the precondition for interpreting B.)
+- Steps/tokens per success in B vs A — efficiency payoff often appears before
+  success-rate payoff (Memp).
+
+**Acceptance criteria (primary, pre-registered):**
+- [ ] B > A with disjoint 95% CIs (success rate).
+- [ ] Secondary: B < A on steps/tokens at equal-or-better success.
+- [ ] Report B/C ratio as "distillation efficiency" — the % of curated-skill
+      value recovered by learned skills.
+
+---
+
+### Phase 4 — Retrieval at scale
+
+**Steps:**
+- Grow the distractor pool 51 → 500 → 1000+ (SkillNet import gives realistic
+  heterogeneous skills cheaply).
+- At each pool size measure: **Recall@k of the oracle/family skill** (extend
+  `scale-stress.test.ts` / cognitive-core's `retrieval-quality` pattern),
+  end-task delta, and harm rate.
+
+**Signals to watch:**
+- The in-the-wild degradation curve is the reference: 55.4% → 38.4% vs 35.4%
+  baseline at 34k skills, Recall@5 = 65.5%. Find **our** cliff.
+- Harm rate rising with pool size → distractor expansion returning; check the
+  `overlap < 2` guard and confidence thresholds at scale.
+
+**Acceptance criteria:**
+- [ ] Recall@5 ≥ 0.9 at 500 distractors, **or** a documented cliff plus one
+      tested mitigation (embedding provider, hybrid search, tiered catalogs,
+      per-domain banks).
+- [ ] End-task delta vs Recall@k relationship documented (how much selection
+      quality buys task success).
+
+---
+
+### Phase 5 — External comparability
+
+Only after Phases 2–3 pass: run inside Evo-Memory's harness (option B in
+cognitive-core's docs) or the AWM/WebArena protocol — same split, same model,
+same scoring.
+
+**Acceptance:** one apples-to-apples table against a published method. Until
+then, no cross-paper number comparisons (different models/splits/protocols
+make them meaningless — see caveats in `../cognitive-core/EVALUATION.md`).
+
+---
+
+### Standing instrumentation (every run, all phases)
+
+- k≥3 repeats + bootstrap CIs; infra-failure classification (keep current).
+- **Skill consumption tracking:** log expansion events and whether expanded
+  content actually entered context; cheap usage proxy = string overlap between
+  the skill's key insight and the produced solution. Distinguishes "skill
+  served" from "skill used".
+- Per-task deltas vs S0 in every report, not just aggregates.
+- Token attribution: skill-context tokens vs total tokens.
+- Cross-run harm ledger per skill (Phase 1) — append-only, reviewed per run.
+
+### Diagnostic decision tree (after Phase 3)
+
+| Outcome | Reading | Next move |
+|---------|---------|-----------|
+| B > A and B ≈ C | Learning works, distillation near-curated quality | Scale up; Phases 4–5; write it up |
+| B ≈ A but C > A | Serving fine; **distillation is the bottleneck** | Improve skill authoring: executable content, Ψ-gated descriptions, stricter re-test gate |
+| C ≈ A | Domain/protocol lacks skill headroom | Fix the benchmark (difficulty, redundancy) before touching the learner |
+| B > A on tokens/steps only | Efficiency-first result | Legitimate claim (Memp precedent); retarget headline, keep iterating on success-rate |
+| D ≈ B | Verification gate not binding | Tighten the gate or accept distillation is already clean; A/B a stricter gate |
+
+### Feedback into skill-tree serving (signals → product)
+
+- **Harm ledger → confidence scores:** chronically harmful skills get demoted/
+  deprecated automatically. This is the negative-feedback channel the serving
+  layer currently lacks.
+- **Recall@k cliff → architecture:** if Phase 4 finds an early cliff, that
+  motivates tiered catalogs / per-domain banks / embedding providers as
+  serving features, with the benchmark as the regression test.
+- **Formalize Ψ:** P1's +17% was the single biggest content win. Make
+  description→instruction signal survival a measurable gate on skill save
+  (`description-quality.test.ts` is the seed of this).
+- **Executable-skill A/B:** same skill as prose vs prose+code snippet. The lit
+  is unanimous that executable/checkable beats declarative (Voyager, DC's
+  Game-of-24 solver, SkillsBench's procedural>prose finding). If code wins
+  here too, skill-tree should support a first-class snippet field rather than
+  burying code in markdown.
+
+---
+
 ## Methodology Notes
 
 ### Strategies Tested

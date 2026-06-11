@@ -17,25 +17,44 @@ import {
   setupStrategy,
   type StrategyId,
 } from './strategies.js';
-import { runTaskWithStrategy, type DisclosureRunResult } from './runner.js';
+import { runTaskWithStrategy, isInfraFailure, type DisclosureRunResult } from './runner.js';
+import {
+  computeStrategyStats,
+  significanceVsBaseline,
+  tokenSavingsVsBaseline,
+} from './analysis.js';
+import { formatPctCI, formatTokenCI } from './stats.js';
 import * as fs from 'fs';
 import * as path from 'path';
 
 const SCRIPT_DIR = path.dirname(new URL(import.meta.url).pathname);
-const RESULTS_DIR = path.join(SCRIPT_DIR, 'results');
+// Results dir is overridable so parallel/experimental runs (e.g. a Phase 2
+// family suite, or a smoke test) can target an isolated dir and never pool with
+// the canonical grid's data.
+const RESULTS_DIR = process.env.EVAL_RESULTS_DIR
+  ? path.resolve(process.env.EVAL_RESULTS_DIR)
+  : path.join(SCRIPT_DIR, 'results');
 const MERGED_FILE = path.join(SCRIPT_DIR, 'results.json');
 const DISTRACTOR_COUNT = 50;
-const MAX_RETRIES = 3;
+const MAX_RETRIES = 4;
 const BASE_BACKOFF_MS = 30_000;
 
-function isRetriable(result: DisclosureRunResult): boolean {
-  if (result.passed) return false;
-  if (!result.error) return false;
-  // exit 1 with no model output (tokens ≈ skill context) = API/rate limit error
-  if (result.error.includes('exit 1') && result.tokenCost <= result.skillContextTokens + 500) return true;
-  // exit null = connection/process error
-  if (result.error.includes('exit null')) return true;
-  return false;
+/**
+ * Exponential backoff with jitter for infra (rate-limit) retries. Exponential
+ * so a sustained Bedrock throttle window is waited out (30s → 60s → 120s →
+ * 240s); jittered (±25%) so concurrent batches decorrelate instead of
+ * hammering the TPM bucket in lockstep on resume.
+ */
+function backoffMs(attempt: number): number {
+  const base = BASE_BACKOFF_MS * 2 ** (attempt - 1);
+  const jitter = base * 0.25 * (Math.random() * 2 - 1);
+  return Math.round(base + jitter);
+}
+/** Phase 0: number of clean (non-infra) repeats to collect per (task×strategy) cell. */
+const REPEATS = Number(process.env.EVAL_REPEATS) || 1;
+
+function cleanResults(results: DisclosureRunResult[], strategyId: string): DisclosureRunResult[] {
+  return results.filter(r => r.strategyId === strategyId && !isInfraFailure(r));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -73,48 +92,66 @@ function mergeAllResults(): DisclosureRunResult[] {
 
 async function runBatch(startIdx: number, endIdx: number) {
   const tasks = DISCLOSURE_TASKS.slice(startIdx, endIdx);
-  console.log(`Running tasks ${startIdx}-${endIdx - 1} (${tasks.length} tasks, ${STRATEGY_IDS.length} strategies each)`);
+  console.log(
+    `Running tasks ${startIdx}-${endIdx - 1} (${tasks.length} tasks, ` +
+    `${STRATEGY_IDS.length} strategies × ${REPEATS} repeat(s) each)`,
+  );
 
   for (const task of tasks) {
     console.log(`\n========== Task: ${task.id} (${task.difficulty}) ==========`);
     const taskResults = loadTaskResults(task.id);
 
     for (const strategyId of STRATEGY_IDS) {
-      const existing = taskResults.find(r => r.strategyId === strategyId);
-      if (existing) {
-        console.log(`  ${strategyId} — cached: ${existing.passed ? 'PASS' : 'FAIL'}`);
+      let clean = cleanResults(taskResults, strategyId);
+      if (clean.length >= REPEATS) {
+        console.log(
+          `  ${strategyId} — cached: ${clean.slice(0, REPEATS).map(r => (r.passed ? 'P' : 'F')).join('')} ` +
+          `(${clean.length}/${REPEATS} clean)`,
+        );
         continue;
       }
 
       const strategy = await setupStrategy(strategyId, task, DISTRACTOR_COUNT);
-      console.log(`  ${strategyId} (${strategy.label})...`);
 
-      let result = runTaskWithStrategy(task, strategy);
+      // Fill remaining clean repeat slots. Each slot retries infra failures
+      // inline; if infra persists past MAX_RETRIES we leave the cell short and
+      // let a later resume finish it (rate-limit windows recover).
+      while (clean.length < REPEATS) {
+        const rep = clean.length;
+        console.log(`  ${strategyId} (${strategy.label}) repeat ${rep + 1}/${REPEATS}...`);
 
-      for (let attempt = 1; attempt <= MAX_RETRIES && isRetriable(result); attempt++) {
-        const backoff = BASE_BACKOFF_MS * attempt;
-        console.log(`    ↻ Retriable failure (attempt ${attempt}/${MAX_RETRIES}), waiting ${backoff / 1000}s...`);
-        await sleep(backoff);
-        result = runTaskWithStrategy(task, strategy);
+        let result = runTaskWithStrategy(task, strategy);
+        for (let attempt = 1; attempt <= MAX_RETRIES && isInfraFailure(result); attempt++) {
+          const backoff = backoffMs(attempt);
+          console.log(`    ↻ Infra failure (attempt ${attempt}/${MAX_RETRIES}), waiting ${Math.round(backoff / 1000)}s...`);
+          await sleep(backoff);
+          result = runTaskWithStrategy(task, strategy);
+        }
+
+        result.repeat = rep;
+        taskResults.push(result);
+        saveTaskResults(task.id, taskResults);
+
+        if (isInfraFailure(result)) {
+          console.log(`    ⚠ infra failure persisted after ${MAX_RETRIES} retries — leaving ${strategyId} short for resume`);
+          break;
+        }
+
+        console.log(
+          `    ${result.passed ? 'PASS' : 'FAIL'} | tokens: ${result.tokenCost} ` +
+          `| skill ctx: ${result.skillContextTokens} | ${result.durationMs}ms`,
+        );
+        if (result.error) console.log(`    Error: ${result.error.slice(0, 200)}`);
+
+        clean = cleanResults(taskResults, strategyId);
       }
-
-      taskResults.push(result);
-
-      const status = result.passed ? 'PASS' : 'FAIL';
-      console.log(
-        `    ${status} | tokens: ${result.tokenCost} ` +
-        `| skill ctx: ${result.skillContextTokens} | ${result.durationMs}ms`,
-      );
-      if (result.error) {
-        console.log(`    Error: ${result.error.slice(0, 200)}`);
-      }
-
-      saveTaskResults(task.id, taskResults);
     }
   }
 
   const all = mergeAllResults();
-  console.log(`\n--- ${all.length}/${DISCLOSURE_TASKS.length * STRATEGY_IDS.length} total runs complete ---`);
+  const target = DISCLOSURE_TASKS.length * STRATEGY_IDS.length * REPEATS;
+  const cleanTotal = all.filter(r => !isInfraFailure(r)).length;
+  console.log(`\n--- ${cleanTotal}/${target} clean runs complete (${all.length - cleanTotal} infra-excluded) ---`);
 }
 
 function printSummary(allResults: DisclosureRunResult[]) {
@@ -127,9 +164,13 @@ function printSummary(allResults: DisclosureRunResult[]) {
 
   for (const task of DISCLOSURE_TASKS) {
     const cols = STRATEGY_IDS.map(sid => {
-      const r = allResults.find(r => r.taskId === task.id && r.strategyId === sid);
-      if (!r) return '---';
-      return r.passed ? `PASS` : `FAIL`;
+      const clean = allResults.filter(
+        r => r.taskId === task.id && r.strategyId === sid && !isInfraFailure(r),
+      );
+      if (clean.length === 0) return '—';
+      const passes = clean.filter(r => r.passed).length;
+      // n/k when repeats collected; bare PASS/FAIL when single-run.
+      return clean.length === 1 ? (passes ? 'PASS' : 'FAIL') : `${passes}/${clean.length}`;
     });
     console.log(`${task.id.padEnd(28)}\t${task.difficulty.padEnd(8)}\t${cols.join('\t')}`);
   }
@@ -150,6 +191,57 @@ function printSummary(allResults: DisclosureRunResult[]) {
       `(${(passCount / Math.max(results.length, 1) * 100).toFixed(0)}%) | ` +
       `avg tokens: ${avgTokens} | skill ctx: ${avgSkillCtx}`,
     );
+  }
+
+  // Phase 0: bootstrap-CI strategy stats (the only numbers safe to headline)
+  console.log('\n--- Phase 0 Stats (bootstrap 95% CI, infra-excluded) ---');
+  const stats = computeStrategyStats(allResults, [...STRATEGY_IDS]);
+  console.log(
+    'Strat  ' + 'PassRate [95% CI]'.padEnd(22) +
+    'Tokens [95% CI]'.padEnd(22) + 'flip   pass^k  cells  infra',
+  );
+  console.log('─'.repeat(96));
+  for (const s of stats) {
+    if (s.cellCount === 0) {
+      console.log(`${s.strategyId.padEnd(7)}(no clean runs)`);
+      continue;
+    }
+    console.log(
+      `${s.strategyId.padEnd(7)}` +
+      formatPctCI(s.passRate).padEnd(22) +
+      formatTokenCI(s.tokens).padEnd(22) +
+      `${(s.flip.rate * 100).toFixed(0)}%`.padEnd(7) +
+      `${(s.passPowerK.rate * 100).toFixed(0)}%`.padEnd(8) +
+      `${s.cellCount}`.padEnd(7) +
+      `${s.infraExcluded}`,
+    );
+  }
+
+  // Significance vs S0 — the roadmap's acceptance gate.
+  console.log('\n--- Significance vs S0 (disjoint 95% CIs) ---');
+  for (const v of significanceVsBaseline(allResults, [...STRATEGY_IDS], 'S0')) {
+    console.log(`  ${v.verdict}`);
+  }
+
+  // Token-efficiency claims (the ceiling-proof headline).
+  console.log('\n--- Token Efficiency vs S0 ---');
+  for (const sid of ['S6', 'S7', 'S8'] as const) {
+    const t = tokenSavingsVsBaseline(allResults, sid, 'S0');
+    if (t) console.log(`  ${t.verdict}`);
+  }
+
+  // Flip-rate trust gate.
+  const worstFlip = stats.filter(s => s.flip.eligible > 0).sort((a, b) => b.flip.rate - a.flip.rate)[0];
+  if (worstFlip) {
+    const overall = stats.reduce((acc, s) => ({ f: acc.f + s.flip.flipped, e: acc.e + s.flip.eligible }), { f: 0, e: 0 });
+    const rate = overall.e > 0 ? overall.f / overall.e : 0;
+    console.log(`\n--- Trust Gate ---`);
+    console.log(`  Overall cell flip rate: ${(rate * 100).toFixed(0)}% (${overall.f}/${overall.e} multi-repeat cells disagree)`);
+    if (rate > 0.1) {
+      console.log(`  ⚠ Flip rate > 10% — single-run tables (Runs 1–3) are variance-bound; trust only CI'd deltas.`);
+    } else if (overall.e > 0) {
+      console.log(`  ✓ Flip rate ≤ 10% — cells are reasonably stable at this repeat count.`);
+    }
   }
 
   // By difficulty
@@ -217,7 +309,21 @@ function printSummary(allResults: DisclosureRunResult[]) {
 // --- CLI entry point ---
 const command = process.argv[2];
 
-if (command === 'merge') {
+if (command === 'archive') {
+  // Set aside existing per-task result files so a fresh k-repeat grid starts
+  // clean. Old files mix model/config across Runs 1–3 and must not be pooled
+  // with a new uniform run. Archived to results-archive/<timestamp>/.
+  if (!fs.existsSync(RESULTS_DIR)) {
+    console.log('No results dir to archive.');
+  } else {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const dest = path.join(SCRIPT_DIR, 'results-archive', stamp);
+    fs.mkdirSync(dest, { recursive: true });
+    const files = fs.readdirSync(RESULTS_DIR).filter(f => f.endsWith('.json'));
+    for (const f of files) fs.renameSync(path.join(RESULTS_DIR, f), path.join(dest, f));
+    console.log(`Archived ${files.length} result files → ${path.relative(SCRIPT_DIR, dest)}`);
+  }
+} else if (command === 'merge') {
   const all = mergeAllResults();
   fs.writeFileSync(MERGED_FILE, JSON.stringify(all, null, 2));
   console.log(`Merged ${all.length} results from ${fs.readdirSync(RESULTS_DIR).filter(f => f.endsWith('.json')).length} task files`);

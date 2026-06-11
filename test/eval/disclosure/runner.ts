@@ -28,6 +28,30 @@ export interface DisclosureRunResult {
   durationMs: number;
   agentOutput: string;
   error?: string;
+  /**
+   * Repeat index within a (task × strategy) cell. Absent on legacy single-run
+   * result files; treated as 0 by the stats layer. Set by the batch runner
+   * when EVAL_REPEATS > 1.
+   */
+  repeat?: number;
+}
+
+/**
+ * Classify a result as an infrastructure failure (rate limit / process crash)
+ * rather than a genuine strategy failure. Heuristic: the CLI exited non-zero
+ * (or with a null status) having produced essentially no model output — token
+ * cost barely exceeds the injected skill context, meaning the agent never got
+ * to work. These are excluded from scoring and re-attempted on resume.
+ *
+ * Shared by the batch runner (retry + repeat accounting) and the stats layer
+ * (cell grouping) so both agree on what counts.
+ */
+export function isInfraFailure(result: DisclosureRunResult): boolean {
+  if (result.passed) return false;
+  if (!result.error) return false;
+  if (result.error.includes('exit 1') && result.tokenCost <= result.skillContextTokens + 500) return true;
+  if (result.error.includes('exit null')) return true;
+  return false;
 }
 
 interface VerifyDetail {
