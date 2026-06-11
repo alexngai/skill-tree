@@ -12,7 +12,8 @@
  */
 
 import type { Skill, SkillStatus, StorageAdapter } from '../types.js';
-import type { LoadoutCriteria, LoadoutCompilerConfig } from './types.js';
+import type { LoadoutCriteria, LoadoutCompilerConfig, ScoredSkill, ConfidenceThresholds } from './types.js';
+import { scoreSkillRelevance } from './term-similarity.js';
 
 /**
  * Default configuration for LoadoutCompiler
@@ -85,6 +86,65 @@ export class LoadoutCompiler {
       priorityOrder: 'relevance',
       maxSkills: this.config.defaultMaxSkills,
     });
+  }
+
+  /**
+   * Compile with term-similarity scoring against a task description.
+   * Returns skills annotated with relevance scores, sorted by descending
+   * relevance. Used by the hybrid loadout strategy to determine which
+   * skills should be auto-expanded vs shown as summaries.
+   */
+  async compileWithScoring(
+    taskDescription: string,
+    criteria?: LoadoutCriteria,
+  ): Promise<ScoredSkill[]> {
+    const baseCriteria: LoadoutCriteria = {
+      ...criteria,
+      taskDescription,
+      maxSkills: criteria?.maxSkills ?? this.config.defaultMaxSkills,
+    };
+
+    const skills = await this.compile(baseCriteria);
+
+    const scored: ScoredSkill[] = skills.map(skill => ({
+      skill,
+      relevanceScore: scoreSkillRelevance(
+        taskDescription,
+        skill.name,
+        skill.description,
+        skill.tags,
+      ),
+    }));
+
+    scored.sort((a, b) => b.relevanceScore - a.relevanceScore);
+    return scored;
+  }
+
+  /**
+   * Partition scored skills into confidence tiers.
+   * - High confidence (>= expandAbove): should be auto-expanded
+   * - Medium confidence (>= includeAbove): included as summaries
+   * - Below includeAbove: excluded
+   */
+  partitionByConfidence(
+    scored: ScoredSkill[],
+    thresholds: ConfidenceThresholds,
+  ): { expand: ScoredSkill[]; summarize: ScoredSkill[]; excluded: ScoredSkill[] } {
+    const expand: ScoredSkill[] = [];
+    const summarize: ScoredSkill[] = [];
+    const excluded: ScoredSkill[] = [];
+
+    for (const item of scored) {
+      if (item.relevanceScore >= thresholds.expandAbove) {
+        expand.push(item);
+      } else if (item.relevanceScore >= thresholds.includeAbove) {
+        summarize.push(item);
+      } else {
+        excluded.push(item);
+      }
+    }
+
+    return { expand, summarize, excluded };
   }
 
   /**

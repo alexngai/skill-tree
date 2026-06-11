@@ -17,6 +17,8 @@ export type {
   LoadoutCriteria,
   LoadoutSource,
   LoadoutState,
+  ScoredSkill,
+  ConfidenceThresholds,
   SkillSummary,
   LoadoutView,
   ProjectContext,
@@ -40,6 +42,7 @@ export { SkillGraphServer } from './graph-server.js';
 export { CatalogRenderer } from './catalog-renderer.js';
 export type { TaxonomyTreeNode } from './catalog-renderer.js';
 export { escapeXml, getSkillSummary } from './xml-utils.js';
+export { termSimilarity, scoreSkillRelevance, tokenize } from './term-similarity.js';
 export {
   TelemetryCollector,
   computeDecisionMetrics,

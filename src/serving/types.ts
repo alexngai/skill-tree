@@ -220,9 +220,30 @@ export interface CatalogRendererConfig {
 }
 
 /**
+ * A skill with its computed relevance score from task-based compilation.
+ */
+export interface ScoredSkill {
+  skill: Skill;
+  relevanceScore: number;
+}
+
+/**
+ * Confidence thresholds for hybrid loadout compilation.
+ * Skills above `expandAbove` are auto-expanded; between `expandAbove`
+ * and `includeAbove` are included as summaries; below `includeAbove`
+ * are excluded entirely.
+ */
+export interface ConfidenceThresholds {
+  /** Score above which skills are auto-expanded (default: 0.3) */
+  expandAbove: number;
+  /** Score above which skills are included as summaries (default: 0.15) */
+  includeAbove: number;
+}
+
+/**
  * Eviction strategy when maxExpanded is reached
  */
-export type EvictionStrategy = 'lru' | 'priority' | 'manual';
+export type EvictionStrategy = 'lru' | 'priority' | 'manual' | 'relevance';
 
 /**
  * Configuration for SkillGraphServer
@@ -267,6 +288,12 @@ export interface GraphServerConfig {
   outputFormat?: 'xml' | 'markdown';
   /** Include token estimates in output (default: false) */
   includeTokenEstimates?: boolean;
+
+  // === Hybrid Loadout ===
+  /** Confidence thresholds for task-based auto-expansion */
+  confidenceThresholds?: ConfidenceThresholds;
+  /** Defer showing expanded content until agent explicitly requests it (default: false) */
+  deferExpansion?: boolean;
 
   // === Catalog ===
   /** Enable catalog browsing for large libraries (default: true) */
