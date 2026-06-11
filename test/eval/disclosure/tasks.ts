@@ -125,7 +125,7 @@ Both get and put must be O(1). Do NOT use a simple array scan — that would be 
     oracleSkill: makeSkill(
       'lru-cache-pattern',
       'LRU Cache Implementation Pattern',
-      'How to implement an O(1) LRU cache using a Map for ordering',
+      'O(1) LRU cache using JavaScript Map insertion-order: delete-then-set moves entries to end, Map.keys().next().value gives the LRU entry for eviction',
       `O(1) LRU cache implementation in TypeScript/JavaScript:
 
 The key insight is that JavaScript's built-in Map maintains insertion order AND
@@ -165,7 +165,7 @@ Common mistake: using Object instead of Map (Object keys are unordered in older 
     oracleSkill: makeSkill(
       'concurrency-pool-pattern',
       'Promise Pool / Concurrency Limiter Pattern',
-      'Pattern for limiting concurrent async operations in JavaScript/TypeScript',
+      'Promise pool via worker-slot pattern: launch N worker loops pulling from a shared index counter, storing results by original index for ordered output',
       `Promise pool with concurrency limit — the worker-slot pattern:
 
 The key insight is to pre-allocate N "worker slots" that pull from a shared queue:
@@ -218,7 +218,7 @@ The emitter must handle: listeners added during emit, once() that auto-removes, 
     oracleSkill: makeSkill(
       'typed-event-emitter',
       'Type-Safe Event Emitter in TypeScript',
-      'Building event emitters with full generic type safety and lifecycle management',
+      'Type-safe event emitter: use Map<event, Set<Function>> for O(1) add/delete, iterate a copy of the set during emit to avoid mutation issues, wrap once() listeners to auto-remove',
       `Type-safe event emitter implementation:
 
 Key type pattern: use a generic constraint Events extends Record<string, unknown[]>
@@ -631,15 +631,15 @@ Common mistake: off-by-one on day-of-week (Sunday = 0 in JS Date.getDay(), some 
         `npx tsx -e "
           const { CronExpression } = require('./cron-parser.ts');
           const c = new CronExpression('0 0 * * *');
-          const from = new Date('2026-06-09T12:00:00Z');
+          const from = new Date(2026, 5, 9, 12, 0, 0); // June 9, 2026 noon local
           const n = c.next(from);
           if (n.getHours() !== 0 || n.getMinutes() !== 0) throw new Error('midnight wrong: ' + n);
           if (n <= from) throw new Error('next should be after from');
-          if (!c.matches(new Date('2026-06-10T00:00:00Z'))) throw new Error('should match midnight');
+          if (!c.matches(new Date(2026, 5, 10, 0, 0, 0))) throw new Error('should match midnight');
           // Test OR semantics: '0 0 1 * 5' should match 1st AND Fridays
           const c2 = new CronExpression('0 0 1 * 5');
-          const fri = new Date('2026-06-12T00:00:00Z'); // Friday
-          const first = new Date('2026-06-01T00:00:00Z'); // 1st (Monday)
+          const fri = new Date(2026, 5, 12, 0, 0, 0); // June 12, 2026 = Friday
+          const first = new Date(2026, 5, 1, 0, 0, 0); // June 1, 2026 = Monday (1st)
           if (!c2.matches(fri)) throw new Error('should match Friday');
           if (!c2.matches(first)) throw new Error('should match 1st');
           console.log('PASS');
@@ -865,7 +865,7 @@ Patterns should match against forward-slash-separated paths. Do not use any exte
     oracleSkill: makeSkill(
       'glob-pattern-matching',
       'Glob Pattern Matching Implementation',
-      'Implementing glob matching with ** recursive patterns, character classes, and brace expansion using recursive descent',
+      'Glob matching via glob-to-regex conversion (** → multi-segment, * → single-segment, ? → one char) with recursive brace expansion handling nested braces by depth counting',
       `Glob pattern matching implementation:
 
 Brace expansion (do this FIRST, before matching):
@@ -1392,7 +1392,7 @@ The graph content hash should be deterministic (same graph = same hash regardles
     oracleSkill: makeSkill(
       'lru-cache-pattern',
       'LRU Cache Implementation Pattern',
-      'How to implement an O(1) LRU cache using a Map for ordering',
+      'O(1) LRU cache using JavaScript Map insertion-order: delete-then-set moves entries to end, Map.keys().next().value gives the LRU entry for eviction',
       `O(1) LRU cache implementation in TypeScript/JavaScript:
 
 The key insight is that JavaScript's built-in Map maintains insertion order AND

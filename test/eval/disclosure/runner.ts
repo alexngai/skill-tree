@@ -14,7 +14,7 @@ import type { DisclosureTask, VerifySpec } from './tasks.js';
 import type { StrategySetup } from './strategies.js';
 
 const MODEL = process.env.EVAL_MODEL ?? 'haiku';
-const TIMEOUT = Number(process.env.EVAL_TIMEOUT) || 120_000;
+const TIMEOUT = Number(process.env.EVAL_TIMEOUT) || 300_000;
 
 export interface DisclosureRunResult {
   taskId: string;

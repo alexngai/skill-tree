@@ -16,10 +16,11 @@ import {
   ViewRenderer,
   type LoadoutState,
 } from '../../../src/index.js';
+import { termSimilarity } from '../../../src/serving/term-similarity.js';
 import { generateSkillBank } from '../fixtures/skill-generators.js';
 import type { DisclosureTask } from './tasks.js';
 
-export type StrategyId = 'S0' | 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7';
+export type StrategyId = 'S0' | 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8';
 
 export interface StrategySetup {
   id: StrategyId;
@@ -268,35 +269,6 @@ export async function setupS6(
 }
 
 /**
- * Compute term-overlap similarity between two texts.
- * Returns a score in [0, 1] based on Jaccard-like overlap of
- * lowercased terms (ignoring stop words).
- */
-function termSimilarity(textA: string, textB: string): number {
-  const stops = new Set(['the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been',
-    'being', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could',
-    'should', 'may', 'might', 'shall', 'can', 'to', 'of', 'in', 'for', 'on', 'with',
-    'at', 'by', 'from', 'as', 'into', 'through', 'during', 'before', 'after', 'and',
-    'but', 'or', 'nor', 'not', 'so', 'yet', 'both', 'either', 'neither', 'each',
-    'every', 'all', 'any', 'few', 'more', 'most', 'other', 'some', 'such', 'no',
-    'only', 'own', 'same', 'than', 'too', 'very', 'just', 'because', 'if', 'when',
-    'that', 'this', 'it', 'its', 'also', 'which', 'what', 'how', 'why', 'where']);
-
-  const tokenize = (text: string): Set<string> => {
-    const terms = text.toLowerCase().split(/\W+/).filter(t => t.length > 2 && !stops.has(t));
-    return new Set(terms);
-  };
-
-  const setA = tokenize(textA);
-  const setB = tokenize(textB);
-  if (setA.size === 0 || setB.size === 0) return 0;
-
-  let overlap = 0;
-  for (const t of setA) if (setB.has(t)) overlap++;
-  return overlap / Math.min(setA.size, setB.size);
-}
-
-/**
  * S7: Adaptive — uses term similarity between task description and
  * skill descriptions to decide which skills to auto-expand.
  * Only skills above the threshold are expanded in the system prompt.
@@ -353,6 +325,53 @@ export async function setupS7(
 }
 
 /**
+ * S8: Hybrid — uses SkillGraphServer with confidence-tiered loadout
+ * compilation and relevance-weighted eviction. High-confidence skills
+ * are auto-expanded, medium-confidence shown as summaries, low excluded.
+ *
+ * This is the system-level improvement to S6/S7: it combines S7's
+ * term-similarity scoring with S6's serving infrastructure, using
+ * the new compileWithScoring + partitionByConfidence pipeline.
+ */
+export async function setupS8(
+  task: DisclosureTask,
+  distractorCount: number,
+): Promise<StrategySetup> {
+  const storage = new MemoryStorageAdapter();
+  await storage.initialize();
+
+  await storage.saveSkill(task.oracleSkill);
+  const distractors = generateSkillBank(distractorCount);
+  for (const d of distractors) {
+    await storage.saveSkill(d);
+  }
+
+  const server = new SkillGraphServer(storage, {
+    maxExpanded: 5,
+    autoExpandRelated: false,
+    evictionStrategy: 'relevance',
+    confidenceThresholds: {
+      expandAbove: 0.3,
+      includeAbove: 0.15,
+    },
+  });
+
+  await server.setLoadoutForTask(task.prompt + ' ' + task.description);
+
+  const state = server.getState();
+  const prompt = await server.renderSystemPrompt();
+  const tokens = server.estimateTokens();
+
+  return {
+    id: 'S8',
+    label: `Hybrid (${state.expanded.size} expanded, ${state.available.size - state.expanded.size} summaries)`,
+    systemPromptAppendix: prompt,
+    skillCount: distractorCount + 1,
+    skillContextTokens: tokens,
+  };
+}
+
+/**
  * Set up a strategy by ID.
  */
 export async function setupStrategy(
@@ -369,21 +388,22 @@ export async function setupStrategy(
     case 'S5': return setupS5(task, distractorCount);
     case 'S6': return setupS6(task, distractorCount);
     case 'S7': return setupS7(task, distractorCount);
+    case 'S8': return setupS8(task, distractorCount);
     default:
       throw new Error(`Unknown strategy: ${strategyId}`);
   }
 }
 
 /** Single-turn strategies (system prompt only). */
-export const SINGLE_TURN_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6', 'S7'];
+export const SINGLE_TURN_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6', 'S7', 'S8'];
 
 /** Multi-turn strategies (require MCP server). */
 export const MULTI_TURN_STRATEGY_IDS: StrategyId[] = ['S4', 'S5'];
 
 /** All strategies available for evaluation. */
-export const STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6', 'S7'];
+export const STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S6', 'S7', 'S8'];
 
-export const ALL_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'];
+export const ALL_STRATEGY_IDS: StrategyId[] = ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'];
 
 export const STRATEGY_LABELS: Record<StrategyId, string> = {
   'S0': 'No Skills',
@@ -394,4 +414,5 @@ export const STRATEGY_LABELS: Record<StrategyId, string> = {
   'S5': 'Catalog + Expand',
   'S6': 'Served',
   'S7': 'Adaptive',
+  'S8': 'Hybrid',
 };
