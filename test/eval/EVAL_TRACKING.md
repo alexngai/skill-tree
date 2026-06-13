@@ -677,8 +677,25 @@ Runs on cognitive-core's harness (`EVALUATION.md` §7b); this doc owns the
 cross-repo protocol. This is the experiment that converts "serving works" into
 "learning works."
 
-**Prereqs:** G1 (reflexion read-back) wired; goal-keyed retrieval (done);
-an un-throttled run window; Phase 2 family suite or ALFWorld stratified split.
+**Status: scoped (2026-06-12). It's a BUILD project, not a run — ~70% build /
+30% run, ~6–10 eng-days + an ALFWorld env install (hard blocker).** A read-only
+readiness audit of cognitive-core (HEAD `a0fcff8`) found the measurement
+*instrument* exists (2-arm live ALFWorld runner, goal-keyed retrieval, seeds +
+bootstrap CIs) but the learning-specific machinery does not: **no verification
+gate at commit** (distillation runs over all trajectories, promotion is
+name-dedup only), **no freeze / 4-arm held-out harness**, and **distillation is
+pinned OFF in eval** (`live-runner.ts:560` `minTrajectories=1e6`). Full build
+plan with file:line anchors, milestone rollout, and acceptance criteria:
+**`../cognitive-core/docs/DESIGN-phase3-build-plan.md`**.
+
+Recommended order: P3.0 install ALFWorld env → P3.1 turn on distillation +
+P3.2 the verification gate (the load-bearing pair) → Milestone A/B read-outs →
+P3.4/P3.5 freeze + 4-arm only once a 2-arm distilled run shows signal.
+
+**Prereqs:** ALFWorld env installed; distillation-on (P3.1); verification gate
+(P3.2). Goal-keyed retrieval is DONE; reflexion read-back (G1) is still
+write-only (P3.3, recommended). An un-throttled run window; ALFWorld stratified
+split (step cap ≥ 20).
 
 **Protocol (pre-register before running — no peeking/tuning on the held-out set):**
 1. **Training phase:** 60–100 episodes (ALFWorld stratified, or family-suite
