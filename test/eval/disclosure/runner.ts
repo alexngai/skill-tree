@@ -113,7 +113,13 @@ export function runTaskWithStrategy(
         encoding: 'utf-8',
         cwd: tmpDir,
         timeout: TIMEOUT,
-        env: { ...process.env, NO_COLOR: '1' },
+        // Disable any OMC / orchestration layer in the spawned headless agent.
+        // Two reasons: (1) the OMC plugin/hook/MCP layer hangs headless `claude
+        // -p` calls indefinitely and ignores the execFileSync timeout (observed
+        // 49-min hung procs); (2) it confounds the eval — we want to measure the
+        // base agent + skill-injection strategy, not base + OMC. Lean calls are
+        // also ~5-10x faster.
+        env: { ...process.env, NO_COLOR: '1', DISABLE_OMC: '1', OMC_SKIP_HOOKS: '1' },
       });
     } catch (error: any) {
       const err = error.stderr?.toString() ?? '';

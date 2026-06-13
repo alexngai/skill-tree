@@ -832,25 +832,47 @@ S8 was added in Run 3 to test system-level improvements (P6-P9).
 ### How to Run
 
 ```bash
-# Full run (all 18 tasks, 7 strategies each = 126 runs)
-# Default timeout is 300s; override with EVAL_TIMEOUT if needed
-source ~/.zshrc
-EVAL_MODEL=us.anthropic.claude-sonnet-4-5-20250929-v1:0 \
-AWS_REGION=us-west-1 \
-CLAUDE_CODE_USE_BEDROCK=1 \
+# Full run (all 18 tasks, 7 strategies × EVAL_REPEATS each)
+# Default timeout is 300s; override with EVAL_TIMEOUT if needed.
+# Max-plan Sonnet 4.6 (recommended — no Bedrock throttle, flat cost):
+EVAL_REPEATS=3 EVAL_MODEL=sonnet \
 npx tsx test/eval/disclosure/batch-runner.ts 0 18
 
-# Parallel batches (3 batches of 6 tasks; endIdx is exclusive)
+# Parallel batches (endIdx exclusive). CONCURRENCY LIMITS (learned the hard way):
+#   - easy/medium tasks tolerate 3–6 concurrent batches
+#   - HARD tasks (200K-token runs) need ≤2-way on Bedrock even at Sonnet 4.6's quota
+#   - OMC-off (now forced by runner.ts) removes most contention — 3-way is safe
 npx tsx test/eval/disclosure/batch-runner.ts 0 6 &
 npx tsx test/eval/disclosure/batch-runner.ts 6 12 &
 npx tsx test/eval/disclosure/batch-runner.ts 12 18 &
 
-# Print summary table
+# Archive prior (mixed-config) results before a fresh uniform run:
+npx tsx test/eval/disclosure/batch-runner.ts archive
+
+# Print summary (Phase 0 CI tables, significance, harm/timeout) + harm ledger:
 npx tsx test/eval/disclosure/batch-runner.ts summary
+npx tsx test/eval/disclosure/batch-runner.ts ledger
 ```
 
+**CRITICAL — OMC must be disabled in the spawned agents.** `runner.ts` now forces
+`DISABLE_OMC=1 OMC_SKIP_HOOKS=1` on every `claude -p` subprocess. Without it, the
+OMC orchestration layer (hooks, MCP servers) loads in each headless call and
+**hangs indefinitely, ignoring EVAL_TIMEOUT** (observed: 49-minute zombie
+`claude` procs that the 300s timeout never killed). It also **confounds results** —
+the eval must measure the base agent + skill strategy, not base + OMC. Any results
+produced before this fix (Runs 1–3 and the first 4.6 grid attempt) are
+OMC-contaminated and were archived, not pooled.
+
+**Bedrock vs Max plan.** Bedrock Sonnet 4.5 throttle-stalls this account at 3+
+concurrent (Run 3 + the 4.5 retry: ~2 runs/hour). Sonnet 4.6 (`us.anthropic.
+claude-sonnet-4-6`) has a higher quota but still throttles ≥3-way on hard tasks.
+**Max-plan `--model sonnet` resolves to the same `claude-sonnet-4-6`**, has no
+throttle, and is flat-cost — preferred for the headline grid. Results across
+Bedrock-4.6 and Max-4.6 are the same model (poolable); do NOT pool across model
+*versions* (4.5 vs 4.6) or across OMC-on vs OMC-off.
+
 Results are saved to `test/eval/disclosure/results/<taskId>.json` (gitignored).
-Resume is automatic — cached results are skipped on re-run.
+Resume is automatic — cells already at k=`EVAL_REPEATS` clean repeats are skipped.
 
 ### Key Files
 
