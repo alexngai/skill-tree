@@ -53,17 +53,33 @@ os.execvp(cmd[0], cmd)              # become the actual batch process
 PY
 }
 
-per=$(( (NTASKS + NBATCHES - 1) / NBATCHES ))
+# Distribute exactly the INCOMPLETE tasks across batches (round-robin), instead
+# of contiguous ranges — a contiguous split clumps the remaining hard tasks into
+# one batch and wastes parallelism on resume. NBATCHES is capped at 4: that is
+# the empirical Bedrock rate-limit ceiling (50 RPM / 6M TPM cross-region for
+# Sonnet 4.6); 5+ concurrent multi-turn cells burst over it and cascade 429s.
+INCOMPLETE="$(npx tsx test/eval/disclosure/batch-runner.ts incomplete 2>/dev/null | tail -1)"
+if [ -z "$INCOMPLETE" ]; then
+  echo "All cells already complete — nothing to run. (status: bash test/eval/disclosure/grid-status.sh)"
+  exit 0
+fi
+IFS=',' read -ra IDX <<< "$INCOMPLETE"
+n=${#IDX[@]}
+B=$(( NBATCHES < n ? NBATCHES : n ))
+echo "incomplete tasks: $n → $B detached batch(es) (NBATCHES cap=$NBATCHES; 4-way is the Bedrock rate-limit ceiling)"
+declare -a groups
+for (( i=0; i<n; i++ )); do g=$(( i % B )); groups[$g]="${groups[$g]:+${groups[$g]},}${IDX[$i]}"; done
 launched=0
-for (( s=0; s<NTASKS; s+=per )); do
-  e=$(( s + per )); (( e > NTASKS )) && e=$NTASKS
-  log="$LOGDIR/batch-${s}-${e}.log"
-  daemon "$log" npx tsx test/eval/disclosure/batch-runner.ts "$s" "$e"
+for (( g=0; g<B; g++ )); do
+  export EVAL_TASK_INDICES="${groups[$g]}"
+  log="$LOGDIR/batch-g${g}.log"
+  daemon "$log" npx tsx test/eval/disclosure/batch-runner.ts
   sleep 0.4
   [ -f "$log.pid" ] && cat "$log.pid" >> "$PIDFILE"
-  echo "  launched detached batch [$s,$e) → $(basename "$log")"
+  echo "  launched detached batch g$g → task indices [${groups[$g]}]"
   launched=$(( launched + 1 ))
 done
+unset EVAL_TASK_INDICES
 
 echo ""
 echo "Grid running DETACHED across $launched batches (survives session restart)."

@@ -10,7 +10,7 @@
  *   npx tsx test/eval/disclosure/batch-runner.ts summary  # print summary from merged
  */
 
-import { DISCLOSURE_TASKS as _DISCLOSURE_TASKS } from './tasks.js';
+import { DISCLOSURE_TASKS as _DISCLOSURE_TASKS, type DisclosureTask } from './tasks.js';
 import {
   STRATEGY_IDS as _STRATEGY_IDS,
   FAMILY_STRATEGY_IDS,
@@ -105,10 +105,9 @@ function mergeAllResults(): DisclosureRunResult[] {
   return all;
 }
 
-async function runBatch(startIdx: number, endIdx: number) {
-  const tasks = DISCLOSURE_TASKS.slice(startIdx, endIdx);
+async function runBatch(tasks: DisclosureTask[], label: string) {
   console.log(
-    `Running tasks ${startIdx}-${endIdx - 1} (${tasks.length} tasks, ` +
+    `Running ${label} (${tasks.length} tasks, ` +
     `${STRATEGY_IDS.length} strategies × ${REPEATS} repeat(s) each)`,
   );
 
@@ -382,6 +381,23 @@ if (command === 'archive') {
   const all = mergeAllResults();
   fs.writeFileSync(MERGED_FILE, JSON.stringify(all, null, 2));
   console.log(`Merged ${all.length} results from ${fs.readdirSync(RESULTS_DIR).filter(f => f.endsWith('.json')).length} task files`);
+} else if (command === 'incomplete') {
+  // Print comma-separated indices (into the active task set) of tasks not yet at
+  // k=EVAL_REPEATS clean repeats across all active strategies. Used by run-grid.sh
+  // to distribute exactly the remaining work across balanced batches.
+  const all = mergeAllResults();
+  const clean = new Map<string, number>();
+  for (const r of all) {
+    if (isInfraFailure(r)) continue;
+    const k = `${r.taskId}::${r.strategyId}`;
+    clean.set(k, (clean.get(k) ?? 0) + 1);
+  }
+  const idx: number[] = [];
+  DISCLOSURE_TASKS.forEach((t, i) => {
+    const done = STRATEGY_IDS.every(s => (clean.get(`${t.id}::${s}`) ?? 0) >= REPEATS);
+    if (!done) idx.push(i);
+  });
+  console.log(idx.join(','));
 } else if (command === 'summary') {
   const all = mergeAllResults();
   printSummary(all);
@@ -407,7 +423,20 @@ if (command === 'archive') {
     }
   }
 } else {
-  const startIdx = Number(process.argv[2] ?? 0);
-  const endIdx = Number(process.argv[3] ?? DISCLOSURE_TASKS.length);
-  runBatch(startIdx, endIdx).catch(console.error);
+  // EVAL_TASK_INDICES (comma-separated indices into the active task set) takes
+  // precedence — lets the launcher distribute exactly the incomplete tasks across
+  // N balanced batches (avoids the contiguous-range clump). Else a [start,end) range.
+  let tasks: DisclosureTask[];
+  let label: string;
+  if (process.env.EVAL_TASK_INDICES) {
+    const idx = process.env.EVAL_TASK_INDICES.split(',').map(s => Number(s.trim())).filter(n => !Number.isNaN(n));
+    tasks = idx.map(i => DISCLOSURE_TASKS[i]).filter(Boolean);
+    label = `task indices [${idx.join(',')}]`;
+  } else {
+    const startIdx = Number(process.argv[2] ?? 0);
+    const endIdx = Number(process.argv[3] ?? DISCLOSURE_TASKS.length);
+    tasks = DISCLOSURE_TASKS.slice(startIdx, endIdx);
+    label = `tasks ${startIdx}-${endIdx - 1}`;
+  }
+  runBatch(tasks, label).catch(console.error);
 }
