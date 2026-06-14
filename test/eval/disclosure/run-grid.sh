@@ -24,6 +24,17 @@ cd "$ROOT"
 : "${EVAL_TIMEOUT:=300000}"
 : "${NTASKS:=18}"
 : "${NBATCHES:=4}"
+# Region multiplexing: when on Bedrock, rotate batches across geo inference
+# profiles. Each geo (us./eu./apac.) is a SEPARATE daily-token + RPM/TPM quota
+# bucket, so spreading batches across them multiplies the daily budget AND eases
+# the per-minute rate limit. Same claude-sonnet-4-6 model in every geo → results
+# are poolable. Pairs are "region|model-id", ';'-separated. Set REGION_POOL=""
+# to disable (single region from EVAL_MODEL/AWS_REGION, e.g. for Max plan).
+if [ -n "${CLAUDE_CODE_USE_BEDROCK}" ]; then
+  : "${REGION_POOL:=us-west-1|us.anthropic.claude-sonnet-4-6;eu-central-1|eu.anthropic.claude-sonnet-4-6}"
+else
+  : "${REGION_POOL:=}"   # Max plan / non-Bedrock: no multiplexing
+fi
 LOGDIR="${LOGDIR:-$ROOT/test/eval/disclosure/.grid-logs}"
 export EVAL_REPEATS EVAL_MODEL AWS_REGION CLAUDE_CODE_USE_BEDROCK EVAL_TIMEOUT
 mkdir -p "$LOGDIR"
@@ -69,14 +80,22 @@ B=$(( NBATCHES < n ? NBATCHES : n ))
 echo "incomplete tasks: $n → $B detached batch(es) (NBATCHES cap=$NBATCHES; 4-way is the Bedrock rate-limit ceiling)"
 declare -a groups
 for (( i=0; i<n; i++ )); do g=$(( i % B )); groups[$g]="${groups[$g]:+${groups[$g]},}${IDX[$i]}"; done
+
+# Region/model pool to rotate batches across (multiplex); single entry if disabled.
+if [ -n "$REGION_POOL" ]; then IFS=';' read -ra POOL <<< "$REGION_POOL"; else POOL=("${AWS_REGION}|${EVAL_MODEL}"); fi
+[ ${#POOL[@]} -gt 1 ] && echo "multiplexing across ${#POOL[@]} geos: ${REGION_POOL//;/, }"
+
 launched=0
 for (( g=0; g<B; g++ )); do
+  entry="${POOL[$(( g % ${#POOL[@]} ))]}"
+  export AWS_REGION="${entry%%|*}"
+  export EVAL_MODEL="${entry##*|}"
   export EVAL_TASK_INDICES="${groups[$g]}"
   log="$LOGDIR/batch-g${g}.log"
   daemon "$log" npx tsx test/eval/disclosure/batch-runner.ts
   sleep 0.4
   [ -f "$log.pid" ] && cat "$log.pid" >> "$PIDFILE"
-  echo "  launched detached batch g$g → task indices [${groups[$g]}]"
+  echo "  launched detached batch g$g → tasks [${groups[$g]}] @ $AWS_REGION"
   launched=$(( launched + 1 ))
 done
 unset EVAL_TASK_INDICES
