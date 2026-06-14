@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Hardened, DETACHED disclosure-grid runner — survives Claude Code session restarts.
+#
+# The Bash-tool `run_in_background` tasks are tied to the agent session and get
+# killed when it restarts. This launcher daemonizes each batch (double-fork +
+# setsid via python3, portable to macOS which lacks the `setsid` binary) so the
+# tsx process is reparented to launchd/init and is NOT in the session's process
+# group — it keeps running across restarts. Resume is automatic (batch-runner
+# skips cells already at k=EVAL_REPEATS), so re-running this is idempotent.
+#
+# Usage:
+#   bash test/eval/disclosure/run-grid.sh            # 4 batches over all 18 tasks
+#   NBATCHES=6 bash .../run-grid.sh                  # more parallelism
+#   EVAL_MODEL=sonnet CLAUDE_CODE_USE_BEDROCK= AWS_REGION= bash .../run-grid.sh   # Max plan
+# Defaults: Bedrock Sonnet 4.6, k=3, OMC-off (forced by runner.ts).
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+cd "$ROOT"
+
+: "${EVAL_REPEATS:=3}"
+: "${EVAL_MODEL:=us.anthropic.claude-sonnet-4-6}"
+: "${AWS_REGION:=us-west-1}"
+: "${CLAUDE_CODE_USE_BEDROCK:=1}"
+: "${EVAL_TIMEOUT:=300000}"
+: "${NTASKS:=18}"
+: "${NBATCHES:=4}"
+LOGDIR="${LOGDIR:-$ROOT/test/eval/disclosure/.grid-logs}"
+export EVAL_REPEATS EVAL_MODEL AWS_REGION CLAUDE_CODE_USE_BEDROCK EVAL_TIMEOUT
+mkdir -p "$LOGDIR"
+PIDFILE="$LOGDIR/grid.pids"
+
+if pgrep -f "test/eval/disclosure/batch-runner.ts" >/dev/null 2>&1; then
+  echo "Grid batches already running. Stop them first: bash test/eval/disclosure/stop-grid.sh"
+  exit 1
+fi
+: > "$PIDFILE"
+
+# Daemonize: double-fork + setsid so the command outlives this shell and the
+# agent session. Writes the final pid to <log>.pid. $1=logfile, rest=command.
+daemon() {
+  local log="$1"; shift
+  python3 - "$log" "$@" <<'PY'
+import os, sys
+log, cmd = sys.argv[1], sys.argv[2:]
+if os.fork() > 0: os._exit(0)      # parent returns
+os.setsid()                         # new session — detach from controlling tty/pgrp
+if os.fork() > 0: os._exit(0)      # ensure not a session leader (can't reacquire tty)
+with open(log + ".pid", "w") as f: f.write(str(os.getpid()) + "\n")
+fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+os.dup2(fd, 1); os.dup2(fd, 2)
+os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+os.execvp(cmd[0], cmd)              # become the actual batch process
+PY
+}
+
+per=$(( (NTASKS + NBATCHES - 1) / NBATCHES ))
+launched=0
+for (( s=0; s<NTASKS; s+=per )); do
+  e=$(( s + per )); (( e > NTASKS )) && e=$NTASKS
+  log="$LOGDIR/batch-${s}-${e}.log"
+  daemon "$log" npx tsx test/eval/disclosure/batch-runner.ts "$s" "$e"
+  sleep 0.4
+  [ -f "$log.pid" ] && cat "$log.pid" >> "$PIDFILE"
+  echo "  launched detached batch [$s,$e) → $(basename "$log")"
+  launched=$(( launched + 1 ))
+done
+
+echo ""
+echo "Grid running DETACHED across $launched batches (survives session restart)."
+echo "  model: $EVAL_MODEL | bedrock: ${CLAUDE_CODE_USE_BEDROCK:-off} | k=$EVAL_REPEATS"
+echo "  pids:   $(tr '\n' ' ' < "$PIDFILE")"
+echo "  status: bash test/eval/disclosure/grid-status.sh"
+echo "  stop:   bash test/eval/disclosure/stop-grid.sh"
