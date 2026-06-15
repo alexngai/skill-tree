@@ -164,7 +164,9 @@ Add a cost objective to selection and do Pareto (NSGA-II-style) bundle optimizat
 | Hybrid BM25+body, defaults (cap 5) | **89% (8/9)** | 23% (8/35) |
 | Hybrid + `minConfidence` 0.40 + cap 3 | **89% (8/9)** | **38% (8/21)** |
 
-- **Body indexing (T1.2) is the decisive win: recall 44% → 89%**, robust across thresholds. The cases that returned nothing/wrong under Jaccard (`citation-check`, `dialogue-parser`) now resolve correctly. The lone miss is a generic `senior-data-scientist` skill.
+- **Body indexing (T1.2) is the decisive win: recall 44% → 89%** on this 7-task slice, robust across thresholds. The cases that returned nothing/wrong under Jaccard (`citation-check`, `dialogue-parser`) now resolve correctly.
+
+> ⚠️ **Larger-N correction (the honest representative number):** on the **full 80 text-tractable SkillsBench tasks**, BM25+body selection gets **recall@3 = 50%** (107/212), precision@3 = 45% — *not* 89%. The 7-task slice was unusually lexically-aligned (single curated skill with a clear name match). At N=80, many tasks have multiple curated skills and many aren't lexically/body-matched to the prompt. **50%@3 on a 195-skill pool is mediocre — near the BM25/dense baseline floor the literature reports, not SOTA.** This is the number to cite, and it confirms retrieval is *no longer broken* (was 44% and below baseline) but is *not at parity* either.
 - **Precision is cap-bound, not recall-bound**: the true positives sit in the top 3 every time, so `maxExpanded` 5→3 lifts precision 23%→38% with *zero* recall loss.
 - The ~38% precision ceiling is set by **generic high-surface-area distractors** (`citation-management`, `discover-important-function`, `pptx`) that BM25 over-rewards across *every* task. Lexical scoring cannot separate them — this is the empirical case for **T2.1 (learned execution-grounded utility head)** as the next step, exactly as SkillsInjector predicts (its planner is the dominant component).
 
