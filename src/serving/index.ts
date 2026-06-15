@@ -63,6 +63,17 @@ export {
   type CachingEmbeddingConfig,
 } from './embedding/index.js';
 export {
+  LogisticUtilityScorer,
+  type LogisticUtilityConfig,
+  FeedbackRecorder,
+  type OutcomeCandidate,
+  type TaskOutcome,
+  type UtilityFeatures,
+  type UtilityExample,
+  type UtilityScorer,
+  type UtilityTrainReport,
+} from './utility/index.js';
+export {
   TelemetryCollector,
   computeDecisionMetrics,
   type DisclosureEvent,

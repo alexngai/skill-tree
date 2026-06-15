@@ -4,6 +4,7 @@
  */
 
 import type { Skill, SkillStatus, SkillServingMetadata, ExpandTriggerConfig } from '../types.js';
+import type { UtilityScorer } from './utility/types.js';
 
 // Re-export types from main types.ts for convenience
 export type { SkillServingMetadata, ExpandTriggerConfig };
@@ -335,6 +336,14 @@ export interface HybridRetrievalOptions {
    * thresholds expect.
    */
   bm25Saturation?: number;
+  /**
+   * Optional learned utility scorer (Tier 2, T2.1). When present *and
+   * trained*, its `score(task, skill) ∈ [0,1]` replaces the lexical/dense
+   * blend as the `relevanceScore`, so the confidence gate ranks by *learned
+   * utility* (does this skill help?) rather than raw similarity (does it look
+   * relevant?). Falls back to the blend when absent or untrained.
+   */
+  utilityScorer?: UtilityScorer;
 }
 
 /**

@@ -231,20 +231,27 @@ export async function scoreSkillsHybrid(
     }
   }
 
-  // --- Absolute blended relevance score (renormalized over present signals) ---
+  // --- Absolute relevance score ---
+  // When a *trained* utility scorer is supplied (T2.1), it produces the score
+  // — ranking by learned "does this help?" rather than similarity. Otherwise
+  // fall back to the renormalized lexical/dense blend.
   const sw = options.signalWeights ?? DEFAULTS.signalWeights;
   const wLex = sw.lexical;
   const wDense = denseAbs ? sw.dense : 0;
   const wSum = wLex + wDense || 1;
+  const useUtility = !!options.utilityScorer?.trained;
 
   const scored: ScoredSkill[] = skills.map(s => {
     const l = lexAbs.get(s.id) ?? 0;
     const d = denseAbs?.get(s.id) ?? 0;
-    return { skill: s, relevanceScore: (wLex * l + wDense * d) / wSum };
+    const relevanceScore = useUtility
+      ? options.utilityScorer!.score({ skillId: s.id, lexAbs: l, denseAbs: d })
+      : (wLex * l + wDense * d) / wSum;
+    return { skill: s, relevanceScore };
   });
 
   // --- Ordering ---
-  if ((options.fusion ?? 'weighted') === 'rrf' && denseAbs) {
+  if (!useUtility && (options.fusion ?? 'weighted') === 'rrf' && denseAbs) {
     const rrf = reciprocalRankFusion(
       [rankByScore(lexAbs), rankByScore(denseAbs)],
       options.rrfK ?? DEFAULTS.rrfK,
