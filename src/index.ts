@@ -216,6 +216,22 @@ export {
   type DisclosureEvent,
   type DisclosureTrace,
   type DecisionMetrics,
+  // Hybrid retrieval (Tier 1)
+  scoreSkillsHybrid,
+  bm25Scores,
+  cosineSimilarity,
+  reciprocalRankFusion,
+  DEFAULT_FIELD_WEIGHTS,
+  termSimilarity,
+  scoreSkillRelevance,
+  tokenize,
+  tokenizeList,
+  type ScoredSkill,
+  type ConfidenceThresholds,
+  type EmbeddingProvider,
+  type FieldWeights,
+  type FusionStrategy,
+  type HybridRetrievalOptions,
 } from "./serving/index.js";
 
 // Materialization

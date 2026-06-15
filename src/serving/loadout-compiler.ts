@@ -13,7 +13,7 @@
 
 import type { Skill, SkillStatus, StorageAdapter } from '../types.js';
 import type { LoadoutCriteria, LoadoutCompilerConfig, ScoredSkill, ConfidenceThresholds } from './types.js';
-import { scoreSkillRelevance } from './term-similarity.js';
+import { scoreSkillsHybrid } from './hybrid-retrieval.js';
 
 /**
  * Default configuration for LoadoutCompiler
@@ -22,6 +22,8 @@ const DEFAULT_CONFIG: Required<LoadoutCompilerConfig> = {
   defaultMaxSkills: 15,
   defaultStatus: ['active'],
   semanticThreshold: 0.6,
+  retrieval: {},
+  scoringPoolSize: 200,
 };
 
 /**
@@ -89,10 +91,18 @@ export class LoadoutCompiler {
   }
 
   /**
-   * Compile with term-similarity scoring against a task description.
-   * Returns skills annotated with relevance scores, sorted by descending
-   * relevance. Used by the hybrid loadout strategy to determine which
-   * skills should be auto-expanded vs shown as summaries.
+   * Compile with hybrid-retrieval scoring against a task description
+   * (Tier 1). Returns skills annotated with absolute relevance scores in
+   * [0,1], sorted by descending relevance. Used by the hybrid loadout
+   * strategy to determine which skills should be auto-expanded vs shown
+   * as summaries vs excluded.
+   *
+   * Scoring uses field-weighted BM25 over the skill name/description/body/
+   * tags (the body matters most), optionally fused with dense embeddings
+   * (when an `embedder` is
+   * configured via `retrieval`). The candidate pool is the (filtered) set
+   * up to `scoringPoolSize` — larger than the final loadout — so the ranker
+   * re-ranks a real corpus rather than only a lexically pre-truncated top-N.
    */
   async compileWithScoring(
     taskDescription: string,
@@ -101,23 +111,13 @@ export class LoadoutCompiler {
     const baseCriteria: LoadoutCriteria = {
       ...criteria,
       taskDescription,
-      maxSkills: criteria?.maxSkills ?? this.config.defaultMaxSkills,
+      // Score a broad pool, not the final loadout size. Callers narrow the
+      // result via partitionByConfidence + maxExpanded downstream.
+      maxSkills: criteria?.maxSkills ?? this.config.scoringPoolSize,
     };
 
     const skills = await this.compile(baseCriteria);
-
-    const scored: ScoredSkill[] = skills.map(skill => ({
-      skill,
-      relevanceScore: scoreSkillRelevance(
-        taskDescription,
-        skill.name,
-        skill.description,
-        skill.tags,
-      ),
-    }));
-
-    scored.sort((a, b) => b.relevanceScore - a.relevanceScore);
-    return scored;
+    return scoreSkillsHybrid(taskDescription, skills, this.config.retrieval);
   }
 
   /**
@@ -125,6 +125,14 @@ export class LoadoutCompiler {
    * - High confidence (>= expandAbove): should be auto-expanded
    * - Medium confidence (>= includeAbove): included as summaries
    * - Below includeAbove: excluded
+   *
+   * Abstain floor (Tier 1, T1.3): if `thresholds.minConfidence` is set and
+   * even the single best-scoring skill is below it, the whole loadout
+   * abstains — every skill is excluded and **nothing** is injected. This
+   * makes "no sufficiently relevant skill" a first-class outcome (B=0),
+   * which prevents irrelevant skills from dragging task success below the
+   * no-skill baseline. `scored` is expected to be sorted descending, but we
+   * defensively take the max rather than assume order.
    */
   partitionByConfidence(
     scored: ScoredSkill[],
@@ -133,6 +141,13 @@ export class LoadoutCompiler {
     const expand: ScoredSkill[] = [];
     const summarize: ScoredSkill[] = [];
     const excluded: ScoredSkill[] = [];
+
+    if (thresholds.minConfidence !== undefined) {
+      const topScore = scored.reduce((m, s) => Math.max(m, s.relevanceScore), 0);
+      if (scored.length === 0 || topScore < thresholds.minConfidence) {
+        return { expand, summarize, excluded: [...scored] };
+      }
+    }
 
     for (const item of scored) {
       if (item.relevanceScore >= thresholds.expandAbove) {

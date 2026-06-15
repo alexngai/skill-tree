@@ -19,6 +19,10 @@ export type {
   LoadoutState,
   ScoredSkill,
   ConfidenceThresholds,
+  EmbeddingProvider,
+  FieldWeights,
+  FusionStrategy,
+  HybridRetrievalOptions,
   SkillSummary,
   LoadoutView,
   ProjectContext,
@@ -42,7 +46,14 @@ export { SkillGraphServer } from './graph-server.js';
 export { CatalogRenderer } from './catalog-renderer.js';
 export type { TaxonomyTreeNode } from './catalog-renderer.js';
 export { escapeXml, getSkillSummary } from './xml-utils.js';
-export { termSimilarity, scoreSkillRelevance, tokenize } from './term-similarity.js';
+export { termSimilarity, scoreSkillRelevance, tokenize, tokenizeList } from './term-similarity.js';
+export {
+  scoreSkillsHybrid,
+  bm25Scores,
+  cosineSimilarity,
+  reciprocalRankFusion,
+  DEFAULT_FIELD_WEIGHTS,
+} from './hybrid-retrieval.js';
 export {
   TelemetryCollector,
   computeDecisionMetrics,

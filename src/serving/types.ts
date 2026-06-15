@@ -205,6 +205,19 @@ export interface LoadoutCompilerConfig {
   defaultStatus?: SkillStatus[];
   /** Minimum similarity threshold for semantic matching (default: 0.6) */
   semanticThreshold?: number;
+  /**
+   * Hybrid-retrieval options for `compileWithScoring` (Tier 1). When set,
+   * task scoring uses field-weighted BM25 (incl. the skill body) optionally
+   * fused with dense embeddings, instead of the legacy Jaccard scorer.
+   */
+  retrieval?: HybridRetrievalOptions;
+  /**
+   * Size of the candidate pool that `compileWithScoring` scores over
+   * before confidence-partitioning (default: 200). Larger than
+   * `defaultMaxSkills` so the hybrid ranker re-ranks a real corpus rather
+   * than just the lexically pre-filtered top-N.
+   */
+  scoringPoolSize?: number;
 }
 
 /**
@@ -238,6 +251,90 @@ export interface ConfidenceThresholds {
   expandAbove: number;
   /** Score above which skills are included as summaries (default: 0.15) */
   includeAbove: number;
+  /**
+   * Absolute abstain floor (Tier 1, T1.3). If set, and even the
+   * single best-scoring skill falls below this, the loadout injects
+   * **nothing** — a first-class "no relevant skill" outcome (B=0).
+   *
+   * This is distinct from `includeAbove`: it can be set *higher* than
+   * `includeAbove` to demand strong top-of-pool relevance before any
+   * skill is served, which prevents the documented regression where
+   * irrelevant retrieved skills drag task success *below* the no-skill
+   * baseline (SkillsBench: 16/84 tasks went negative with curated skills;
+   * "Skills in the Wild": retrieval drops weak models below baseline).
+   *
+   * Recommended to calibrate per domain. Default: undefined (no extra
+   * floor beyond `includeAbove`).
+   */
+  minConfidence?: number;
+}
+
+/**
+ * Provider of dense embeddings for hybrid retrieval (Tier 1, T1.1).
+ *
+ * Pluggable so callers can supply any embedding backend (e.g. a local
+ * model, an API, or cognitive-core's provider). When no embedder is
+ * configured, hybrid retrieval gracefully degrades to a field-weighted
+ * BM25 lexical ranking (still a strict improvement over the legacy
+ * Jaccard term-overlap scorer, since BM25 indexes the skill **body**).
+ */
+export interface EmbeddingProvider {
+  /**
+   * Embed a batch of texts into comparable numeric vectors. The first
+   * element is conventionally the query; the rest are skill documents.
+   * Implementations should return vectors of equal dimensionality.
+   */
+  embed(texts: string[]): Promise<number[][]>;
+}
+
+/**
+ * Per-field weights for the BM25(F) lexical signal. Mirrors the
+ * "Skills in the Wild" recipe (name:10 / description:5 / body:5);
+ * tags get a small weight. The skill **body** (instructions) is indexed
+ * because it carries the dominant retrieval signal (SkillRouter: ~92%
+ * of reranker attention is on the body).
+ */
+export interface FieldWeights {
+  name: number;
+  description: number;
+  body: number;
+  tags: number;
+}
+
+/** How the lexical and dense signals are fused for ordering. */
+export type FusionStrategy = 'weighted' | 'rrf';
+
+/**
+ * Options for hybrid retrieval scoring (Tier 1, T1.1 + T1.2).
+ */
+export interface HybridRetrievalOptions {
+  /** Optional dense-embedding provider. Absent → BM25-only. */
+  embedder?: EmbeddingProvider;
+  /** Field weights for BM25 (default: name:10/description:5/body:5/tags:3). */
+  fieldWeights?: FieldWeights;
+  /** Reciprocal-rank-fusion constant (default: 60). */
+  rrfK?: number;
+  /**
+   * Ordering fusion strategy (default: 'weighted'). Both strategies report
+   * the same absolute, calibrated `relevanceScore` (so confidence thresholds
+   * and the abstain floor stay meaningful); they differ only in sort order.
+   * 'rrf' uses reciprocal rank fusion of the lexical and dense rankings
+   * (only meaningful when an embedder is present).
+   */
+  fusion?: FusionStrategy;
+  /** Blend weights for the absolute score (renormalized over available signals). */
+  signalWeights?: { lexical: number; dense: number };
+  /** BM25 term-frequency saturation (default: 1.2). */
+  bm25K1?: number;
+  /** BM25 length normalization (default: 0.75). */
+  bm25B?: number;
+  /**
+   * Saturation constant mapping raw BM25 → absolute [0,1] confidence
+   * (default: 8). Larger = stricter (needs more lexical evidence to look
+   * confident). Keeps the score on the same scale the confidence
+   * thresholds expect.
+   */
+  bm25Saturation?: number;
 }
 
 /**
@@ -292,6 +389,15 @@ export interface GraphServerConfig {
   // === Hybrid Loadout ===
   /** Confidence thresholds for task-based auto-expansion */
   confidenceThresholds?: ConfidenceThresholds;
+  /**
+   * Hybrid-retrieval options for task-based loadouts (Tier 1). Passed
+   * through to the LoadoutCompiler's `compileWithScoring`. When omitted,
+   * scoring uses field-weighted BM25 over name/description/body/tags with
+   * default weights; supply an `embedder` to enable dense+lexical fusion.
+   */
+  retrieval?: HybridRetrievalOptions;
+  /** Candidate pool size scored before confidence-partitioning (default: 200). */
+  scoringPoolSize?: number;
   /** Defer showing expanded content until agent explicitly requests it (default: false) */
   deferExpansion?: boolean;
 

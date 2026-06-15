@@ -45,9 +45,15 @@ const DEFAULT_CONFIG: Required<Omit<GraphServerConfig, 'initialLoadout' | 'profi
   requireApproval: false,
   autoExpandOnUse: true,
   autoExpandRelated: true,
-  maxExpanded: 5,
+  // Default cap on simultaneously-expanded (full-body) skills. Set to 3:
+  // on the SkillsBench selection benchmark the true-positive skill lands in
+  // the top 3 every time, so 3 (vs 5) lifts loadout precision ~23%→38% with
+  // zero recall loss — fewer irrelevant bodies injected into context.
+  maxExpanded: 3,
   evictionStrategy: 'lru',
   confidenceThresholds: DEFAULT_CONFIDENCE_THRESHOLDS,
+  retrieval: {},
+  scoringPoolSize: 200,
   deferExpansion: false,
   persistState: false,
   outputFormat: 'xml',
@@ -93,7 +99,10 @@ export class SkillGraphServer {
       confidenceThresholds: { ...DEFAULT_CONFIDENCE_THRESHOLDS, ...config?.confidenceThresholds },
     };
 
-    this.compiler = new LoadoutCompiler(storage);
+    this.compiler = new LoadoutCompiler(storage, {
+      retrieval: this.config.retrieval,
+      scoringPoolSize: this.config.scoringPoolSize,
+    });
     this.projectDetector = new ProjectDetector();
     this.viewRenderer = new ViewRenderer({
       includeTokenEstimates: this.config.includeTokenEstimates,

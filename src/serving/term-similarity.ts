@@ -19,12 +19,19 @@ const STOP_WORDS = new Set([
 ]);
 
 /**
+ * Tokenize text into a list of normalized terms (duplicates preserved),
+ * filtering stop words and short tokens. Used where term frequency
+ * matters (e.g. BM25 in hybrid retrieval).
+ */
+export function tokenizeList(text: string): string[] {
+  return text.toLowerCase().split(/\W+/).filter(t => t.length > 2 && !STOP_WORDS.has(t));
+}
+
+/**
  * Tokenize text into a set of normalized terms, filtering stop words.
  */
 export function tokenize(text: string): Set<string> {
-  return new Set(
-    text.toLowerCase().split(/\W+/).filter(t => t.length > 2 && !STOP_WORDS.has(t))
-  );
+  return new Set(tokenizeList(text));
 }
 
 /**
@@ -47,15 +54,21 @@ export function termSimilarity(textA: string, textB: string): number {
 
 /**
  * Score a skill's relevance to a task description.
- * Combines the skill's name, description, and tags into a single text
- * and scores against the task text.
+ * Combines the skill's name, description, tags, and (when provided) the
+ * SKILL.md body into a single text and scores against the task text.
+ *
+ * The body (`skillBody`) is included because it carries the dominant
+ * matching signal (SkillRouter: ~92% of reranker attention is on the
+ * body); omitting it leaves the strongest evidence unused. It is an
+ * optional trailing argument for backward compatibility.
  */
 export function scoreSkillRelevance(
   taskText: string,
   skillName: string,
   skillDescription: string,
   skillTags: string[],
+  skillBody = '',
 ): number {
-  const skillText = [skillName, skillDescription, skillTags.join(' ')].join(' ');
+  const skillText = [skillName, skillDescription, skillTags.join(' '), skillBody].join(' ');
   return termSimilarity(taskText, skillText);
 }
