@@ -206,3 +206,51 @@ This is the crisp answer to the project's founding question: skill-tree's servin
 **Selection/construction:** SkillsInjector [2605.29794](https://arxiv.org/abs/2605.29794) · Skills-in-the-Wild [2604.04323](https://arxiv.org/abs/2604.04323) · SkillRouter [2603.22455](https://arxiv.org/abs/2603.22455) · Graph-of-Skills [2604.05333](https://arxiv.org/abs/2604.05333) · SkillDAG [2606.03056](https://arxiv.org/abs/2606.03056) · Externalization survey [2604.08224](https://arxiv.org/abs/2604.08224)
 **Learning/evolution:** SkillRL [2602.08234](https://arxiv.org/abs/2602.08234) · EvoSkill [2603.02766](https://arxiv.org/abs/2603.02766) · SkillLearnBench [2604.20087](https://arxiv.org/abs/2604.20087) · Voyager [2305.16291](https://arxiv.org/abs/2305.16291) · AutoManual [2405.16247](https://arxiv.org/abs/2405.16247) · ACE [2510.04618](https://arxiv.org/abs/2510.04618) · Dynamic Cheatsheet [2504.07952](https://arxiv.org/abs/2504.07952) · Memp [2508.06433](https://arxiv.org/abs/2508.06433)
 **Benchmarks:** SkillsBench [2602.12670](https://arxiv.org/abs/2602.12670) · [skillsbench.ai/leaderboard](https://www.skillsbench.ai/leaderboard) · Terminal-Bench 2.0 [tbench.ai](https://www.tbench.ai/leaderboard/terminal-bench/2.0) · SkillMOO [2604.09297](https://arxiv.org/abs/2604.09297) · SkillGenBench [2605.18693](https://arxiv.org/abs/2605.18693)
+
+---
+
+## 9. Status & Directions for Expansion (regroup — 2026-06-15)
+
+### Where we are
+
+**Shipped on branch `eval` (committed):**
+- Tier 1 hybrid retrieval — field-weighted BM25(F) over name/description/**body**/tags, pluggable dense fusion, abstain floor, default `maxExpanded`=3.
+- Embedding providers — Bedrock (Titan v2 / Cohere), SageMaker, caching wrapper (AWS SDKs optional/lazy).
+- T2.1 learned-utility lane — `UtilityScorer` interface, `LogisticUtilityScorer`, `FeedbackRecorder`, wired into the gate (opt-in).
+- Eval harness — disclosure suite (Phase 0 CIs / harm / timeout), SkillsBench integration (BenchFlow + GLM-5-via-Mantle bridge + `--skills-dir` served seam), recall/precision materializer.
+
+**Measured (defensible):**
+- **Retrieval recall@3 = 50%** (precision 45%) over the full **80 text-tractable** SkillsBench tasks, 195-skill pool — the representative number. Body-indexing was the decisive lift (44%→50% at N=80; 89% only on a lucky 7-task slice). **Verdict: selection is fixed but not at SOTA parity** (~50% sits near the literature's BM25/dense floor; agentic-hybrid is ~65% recall@5 on a far larger pool).
+- Dense fusion (real Titan v2): **marginal** (+4pp precision, recall unchanged) — BM25 and dense agree on this pool.
+- Learned utility on scalar features: **fails to generalize** (held-out recall 89%→0%; learns negative BM25 weight). **Label-bottlenecked.**
+
+**Capped 3-arm execution run (GLM-5, 16/240 cells — session restarts cut it short):** no-skill 2/6, curated 1/5, served 2/5; on 5 tasks done in all arms the numbers are tied/noise (3 all-fail, 1 all-pass, 1 counterintuitive). **Statistically meaningless.**
+
+### Attribution of the inconclusive execution eval (infra vs LLM)
+
+Decomposed: **mostly the LLM×task fit, not the infra.**
+- *Infra* limited the **sample size** (restarts → 16/240) and induced ~25% **timeouts** (bridge latency × 600s idle cap) — fixable, but it limited N rather than corrupting the measurement.
+- *LLM×task fit* is the binding constraint: tasks are mostly **skill-insensitive for GLM-5** — all-fail (above its frontier) or all-pass (below it). The **floor effect**, mirror of the disclosure-suite ceiling. The skill-sensitive middle band (no-skill fails, oracle passes) is small, so even a full 240-cell run would be **low-power**.
+- **Execution is the wrong instrument** for skill-serving quality: it stacks LLM-capability variance + timeout noise + task-difficulty mismatch on top of the signal we want. **Retrieval recall is the right, high-signal, free instrument** — and it already answers the parity question.
+
+### Directions for expansion (three lanes)
+
+**A. Serving / retrieval — close the 50%→SOTA recall gap (label-free, skill-tree's lane, near-term).**
+1. **Stronger embedder** — Titan underwhelmed; deploy Qwen3-Embedding-4B (the in-the-wild SOTA embedder) via the existing **SageMaker** provider and re-measure recall@3/@5 vs 50%. Highest-leverage retrieval lever.
+2. **Agentic / iterative retrieval** — multi-query reformulation + fusion (the literature's +18.7pp recall@3 lever). Implementable in the serving layer, no labels.
+3. **Listwise reranking (SkillRouter-style)** — LLM/cross-encoder rerank of top-N over skill *body* (body ≈ 92% of rerank signal). Big reported delta; label-free with an LLM judge.
+4. **Adaptive K + abstain calibration** — tune confidence thresholds for per-task skill counts; deploy nothing when low-confidence (mitigates the "retrieval-hurts" distractor harm).
+5. **Measure at recall@5/@10** — many tasks have multiple curated skills; recall@3 caps unfairly.
+
+**B. Labels / learning — the real bottleneck for beating the field (cognitive-core's lane).**
+1. **Execution→outcome trace harvester** in cognitive-core via the `FeedbackRecorder` seam — accumulate thousands of (task, served-skill, outcome) labels from real runs.
+2. **Counterfactual labels** — leave-one-skill-out to estimate each skill's marginal contribution qΔ(s|t) (the SkillsInjector signal).
+3. **Pool curated labels across benchmarks** (SkillsBench + Terminal-Bench + …) to grow beyond 223 positives.
+4. **T2.1 v2** — task-conditional MLP over (task, skill) **embedding-pair** features (not scalar/ID), trained once the label volume exists.
+
+**C. Eval instrument — so we can actually measure progress.**
+1. **Make retrieval recall the headline** — standing harness over the full pool at K∈{3,5,10}, recall/precision/MRR. Deterministic, free, high-signal.
+2. **Skill-sensitivity screening** — pre-run no-skill vs oracle per task; only run the expensive 3-arm execution eval on the subset where oracle passes & no-skill fails (where a skill effect *can* exist).
+3. **Frontier model, called directly** (no bridge → no timeouts) + **k≥3** repeats + bootstrap CIs (reuse the disclosure stats harness) on the screened subset — the only way to get a powered end-to-end number.
+
+**One-line strategy:** skill-tree's near-term wins are all in **lane A** (label-free retrieval quality — stronger embedder, agentic retrieval, reranking); "beating the field" end-to-end is gated on **lane B** (cognitive-core's label supply); **lane C** makes both measurable.
