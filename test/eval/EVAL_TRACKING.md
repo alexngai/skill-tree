@@ -8,6 +8,16 @@ Results are stored in `test/eval/disclosure/results/` (gitignored — per-run JS
 
 ## Run Log
 
+> ⚠️ **Runs 1–3 are OMC-confounded and single-run — do not trust their headline
+> numbers.** They were produced before the discovery that headless `claude -p`
+> eval subprocesses were loading the OMC orchestration layer (hooks/MCP), which
+> (a) altered agent behavior (confound) and (b) caused 49-min hangs miscounted as
+> failures. They were also single-run (k=1) on mixed model/config. **Run 4 is the
+> first clean run** (OMC-off, k=3, bootstrap CIs, uniform Sonnet 4.6). Treat the
+> "+17% Ψ", "S8 −40% tokens", and "less-is-more" claims from Runs 1–3 as
+> **not replicated** — see Run 4. Fix committed in `32ae067` (runner forces
+> `DISABLE_OMC=1 OMC_SKIP_HOOKS=1`).
+
 ### Run 1 — 2026-06-09 (baseline)
 
 **Config:**
@@ -415,6 +425,54 @@ wire-protocol               hard     FAIL‡FAIL‡FAIL FAIL‡FAIL‡  —    �
 | Real failures | 1 | 1 | 0 |
 
 Note: Run 2 and Run 3 are not directly comparable (different task subsets, different rate limit conditions). The S8 results are directionally positive but need a clean full run for definitive numbers.
+
+---
+
+### Run 4 — 2026-06-14 (FIRST CLEAN RUN: OMC-off, k=3, bootstrap CIs)
+
+**This is the run to trust.** First eval run with the OMC confound removed
+(`DISABLE_OMC=1` forced in `runner.ts`), k=3 repeats, bootstrap CIs, uniform
+model. The headline: **complete ceiling — Sonnet 4.6 solves everything, no
+detectable skill effect.**
+
+**Config:**
+- Model: **Sonnet 4.6** uniform — `us.anthropic.claude-sonnet-4-6` on Bedrock
+  (US+EU multiplex) + a small tail on Max-plan `claude-sonnet-4-6` (same model).
+- OMC-off, k=3, 18 tasks × 7 strategies (S0/S1/S2/S3/S6/S7/S8), 51 distractors.
+- 361/378 clean cells (96%); 118/126 cells at full k=3; infra-excluded 47; timeouts 0.
+
+**Phase 0 stats (infra-excluded, bootstrap 95% CI):**
+
+| Strat | Pass rate | Tokens | flip | pass^k |
+|---|---|---|---|---|
+| S0 No-skills | **100% [100,100]** | 66k [62,72] | 0% | 100% |
+| S1 Oracle | 100% | 69k | 0% | 100% |
+| S2 Full Dump | 100% | 97k | 0% | 100% |
+| S3 Summaries | 100% | 123k | 0% | 100% |
+| S6 Served | 100% | 106k | 0% | 100% |
+| S7 Adaptive | 100% | 75k | 0% | 100% |
+| S8 Hybrid | 100% | 102k | 0% | 100% |
+
+- **Significance vs S0: all UNDETECTABLE.** Harm 0%, rescue 0%, across easy/medium/hard.
+  Every clean cell passed (pass^k 100%, flip 0%). The non-100% numbers in the
+  by-difficulty view are infra (rate-limit) artifacts, not real failures.
+- **Token claims do NOT replicate.** S0 (no skills) is *cheapest*; injecting skills
+  only adds tokens. S8 is not cheaper than S2 on clean data, and all skill-vs-S0
+  token deltas are UNCONFIRMED (CIs overlap). The Run 1–3 "S8 −40%" /
+  "less-is-more" headlines were OMC/single-run artifacts.
+
+**Conclusion: the disclosure suite is ceiling-bound for frontier models** — it
+cannot measure skill benefit (Run 1's apparent signal came from weaker models:
+haiku + Sonnet 4.5, which had headroom). This is the empirical confirmation of the
+roadmap's "no headroom" prediction and the reason to move to the Phase 2 family
+suite calibrated to a 30–60% baseline (built, not yet run) and/or harder,
+skill-amenable benchmarks (SkillsBench / Terminal-Bench 2.0 — under evaluation).
+
+**Cross-model probe — GLM-5 (Mantle bridge):** disclosure tasks 0–5 × 7 strategies,
+k=1, via `claude CLI → LiteLLM → SigV4 shim → Bedrock Mantle → zai.glm-5` (no daily
+token cap). Result: **42/42, 100% pass across all strategies** — same ceiling on
+the easy/medium slice. Confirmed the cross-model serving path works end-to-end;
+needs the hard tasks (6–17) for any signal.
 
 ---
 
