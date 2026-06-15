@@ -537,6 +537,67 @@ harbor-framework/terminal-bench-2 · skillsbench.ai · tbench.ai.
 
 ---
 
+## SkillsBench Run 1 — curated baseline (GLM-5, 2026-06-14)
+
+First real SkillsBench data. Model: **GLM-5** via the bridge (`claude-agent-acp` →
+LiteLLM → SigV4 shim → Bedrock Mantle `zai.glm-5`; no daily cap; text-only). 7
+curated text-only tasks, k=1, ground-truth Docker verifiers, 0 errors.
+
+| Task | no-skill | with-skill (curated) |
+|---|---|---|
+| 3d-scan-calc | PASS | PASS |
+| econ-detrending-correlation | PASS | PASS |
+| **citation-check** | FAIL (timeout) | **PASS** ← rescued |
+| dialogue-parser | FAIL | FAIL |
+| weighted-gdp-calc | FAIL | FAIL |
+| powerlifting-coef-calc | FAIL (timeout) | FAIL (timeout) |
+| lab-unit-harmonization | FAIL (timeout) | FAIL |
+| **Total** | **2/7 (28.6%)** | **3/7 (42.9%)** |
+
+**Headline: curated skills lifted GLM-5 28.6% → 42.9% (+14.3pp), 1 rescue, 0 harm.**
+Real headroom (not a ceiling), ground-truth verified, directionally matches the
+literature's +16.2pp curated benefit. This is the signal the disclosure suite was
+structurally incapable of producing.
+
+**Caveats:** n=7, k=1 (+14.3pp = +1 task — directional, not significant).
+Timeouts confound ~2–3 tasks (GLM-5 + bridge latency blows the 600–1800s per-task
+wall-clock budgets); the citation-check rescue was partly the skill making the
+agent efficient *enough to finish* — a skill-helps-correctness vs skill-helps-speed
+confound. Single model.
+
+## Analysis — the critical gap (2026-06-15)
+
+**Skill-tree's own serving is still UNTESTED.** Re-read the arms:
+- **no-skill** = floor (28.6%).
+- **curated** = *oracle* — the perfect skill handed to the agent = upper bound (42.9%).
+- **skill-tree-served** = select the right skill from a library under budget = **the
+  actual product** — **never run.**
+
+So every result to date is either "no signal possible" (disclosure ceiling) or
+"skills help when you're handed the right one" (curated). Neither tests skill-tree's
+job — *selection / disclosure / budgeting*. The literature's real gap lives exactly
+here: retrieved-skill 40.1% vs curated 55.4% (Opus, in-the-wild) — **selection
+quality is the ~15pp that separates a good skill-server from a bad one.** That is the
+one experiment that would validate or refute skill-tree, and it has not been run.
+
+**Answer to the original "why can't we reproduce the literature" question** — three
+things were missing; two are now fixed:
+1. A headroom benchmark — was missing (disclosure is ceiling-bound); **now have it**.
+2. A clean measurement — was OMC-confounded + underpowered; **OMC fixed, CI
+   instrumentation built** (SkillsBench n/k still to scale).
+3. The skill-tree-selection experiment — **still missing.**
+
+**Next experiment (highest value):** 4-arm SkillsBench — no-skill / **skill-tree-served**
+(select from the pooled 195-skill library under budget) / curated (oracle ceiling) /
+dump-all (naive-stuffing control) — on curated text-only non-marathon tasks, n≥15,
+k≥3. Report pass rate per arm **plus selection precision/recall vs the ground-truth
+curated set**, and **separate timeout-fails from capability-fails**. skill-tree-served
+landing near the curated ceiling (and above dump-all) is the result that answers the
+original question. (Immediate step: run the skill-tree-served arm on the same 7 tasks
+above, directly comparable to the banked no-skill 28.6% / curated 42.9%.)
+
+---
+
 ## Future Work
 
 ### Re-run with clean rate limits
