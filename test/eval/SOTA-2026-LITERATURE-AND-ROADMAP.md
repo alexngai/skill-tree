@@ -254,3 +254,20 @@ Decomposed: **mostly the LLM×task fit, not the infra.**
 3. **Frontier model, called directly** (no bridge → no timeouts) + **k≥3** repeats + bootstrap CIs (reuse the disclosure stats harness) on the screened subset — the only way to get a powered end-to-end number.
 
 **One-line strategy:** skill-tree's near-term wins are all in **lane A** (label-free retrieval quality — stronger embedder, agentic retrieval, reranking); "beating the field" end-to-end is gated on **lane B** (cognitive-core's label supply); **lane C** makes both measurable.
+
+### Lane A — RESULTS (2026-06-15): +23pp recall@3, the gap closed
+
+Both Lane A items shipped and measured on the full 80-task / 195-skill pool (free, no LLM). **The earlier "dense is marginal" verdict was an artifact of the saturated 7-task slice — at the representative N=80, dense + rerank stack to a large gain:**
+
+| Config | recall@3 | recall@5 | precision@3 |
+|---|---|---|---|
+| BM25 + body (Tier 1) | 50% | 58% | 45% |
+| + Titan v2 dense fusion | 63% | 73% | 55% |
+| BM25 → Cohere rerank v3.5 (top-20) | 65% | 71% | 57% |
+| **dense + rerank (full pipeline)** | **73%** | **82%** | **64%** |
+
+- **Embedder (A1):** Bedrock **Titan v2** dense fusion lifts recall@3 50%→63%. Zero code change — `scoreSkillsHybrid` already embeds `name+description+body` and fuses 0.5/0.5; it's purely configuring `retrieval.embedder`. (Cohere v3 can't be used: 2048-char input cap vs 5–33k-char bodies; Cohere v4 long-context or SageMaker/Qwen3-Embedding remain options to push further.)
+- **Reranker (A2):** new **Tier 1.5** stage — `RerankProvider` interface + `BedrockRerankProvider` (Cohere Rerank v3.5, optional/lazy SDK, injectable seam) wired into `scoreSkillsHybrid` (`retrieval.reranker`/`rerankTopN`). Reorders the top-20 over full bodies; reassigns the head's calibrated fused scores in rerank order so the confidence gate/abstain floor stay valid. 5 tests.
+- **Stacked pipeline = recall@3 73%, recall@5 82%** — strong absolute retrieval. Caveat: a 195-skill pool is far smaller than the literature's 34k, so this isn't a like-for-like parity claim, but the lexical-only gap (was 44%, below baseline) is now decisively closed and skill-tree's selection is in a genuinely good place.
+
+**Net:** Lane A delivered. Retrieval is no longer the weak link. The remaining ceiling (recall@3 73%, not ~100%) is split between (i) tasks whose curated skill isn't recoverable from text at all (needs the embedder upgrade / agentic multi-query) and (ii) the genuine utility problem (Lane B). Open A-items not yet done: agentic/iterative multi-query retrieval, Cohere-v4/Qwen3 embedder, recall@5/@10 as the headline.

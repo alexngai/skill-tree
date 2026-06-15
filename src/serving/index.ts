@@ -74,6 +74,13 @@ export {
   type UtilityTrainReport,
 } from './utility/index.js';
 export {
+  BedrockRerankProvider,
+  type BedrockRerankConfig,
+  type RerankProvider,
+  type RerankCandidate,
+  type RerankResult,
+} from './rerank/index.js';
+export {
   TelemetryCollector,
   computeDecisionMetrics,
   type DisclosureEvent,

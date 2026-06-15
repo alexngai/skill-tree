@@ -67,6 +67,7 @@
     "simple-git": "^3.30.0"
   },
   "optionalDependencies": {
+    "@aws-sdk/client-bedrock-agent-runtime": "^3.1069.0",
     "@aws-sdk/client-bedrock-runtime": "^3.1068.0",
     "@aws-sdk/client-sagemaker-runtime": "^3.1068.0"
   }

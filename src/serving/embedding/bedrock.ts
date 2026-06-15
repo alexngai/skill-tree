@@ -27,6 +27,13 @@ export interface BedrockEmbeddingConfig {
   /** Max concurrent InvokeModel calls for per-text models (Titan). Default: 8. */
   concurrency?: number;
   /**
+   * Cohere `input_type` (asymmetric retrieval). Use `search_document` to embed
+   * the skill library and `search_query` for the task. Default: `search_query`.
+   * Ignored by Titan. (Symmetric use — same type for both — still works but is
+   * slightly weaker for retrieval.)
+   */
+  inputType?: 'search_query' | 'search_document' | 'classification' | 'clustering';
+  /**
    * Low-level invoke seam: given (modelId, requestBody), return the parsed
    * JSON response. Defaults to a lazily-imported Bedrock runtime client.
    * Override for testing or custom auth.
@@ -40,6 +47,7 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
   private dimensions: number;
   private normalize: boolean;
   private concurrency: number;
+  private inputType: string;
   private invoke: (modelId: string, body: unknown) => Promise<any>;
   private client: any;
 
@@ -49,6 +57,7 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
     this.dimensions = config.dimensions ?? 1024;
     this.normalize = config.normalize ?? true;
     this.concurrency = config.concurrency ?? 8;
+    this.inputType = config.inputType ?? 'search_query';
     this.invoke = config.invoke ?? ((modelId, body) => this.defaultInvoke(modelId, body));
   }
 
@@ -83,17 +92,23 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
     return out;
   }
 
-  /** Cohere embed: a single batch call returning all vectors. */
+  /** Cohere embed: batched in chunks of ≤96 (Bedrock's per-request cap). */
   private async embedCohereBatch(texts: string[]): Promise<number[][]> {
-    const resp = await this.invoke(this.modelId, {
-      texts,
-      input_type: 'search_query',
-    });
-    const embeddings = resp?.embeddings;
-    if (!Array.isArray(embeddings)) {
-      throw new Error('Bedrock Cohere response missing `embeddings` array');
+    const MAX = 96;
+    const out: number[][] = [];
+    for (let i = 0; i < texts.length; i += MAX) {
+      const chunk = texts.slice(i, i + MAX);
+      const resp = await this.invoke(this.modelId, {
+        texts: chunk,
+        input_type: this.inputType,
+      });
+      const embeddings = resp?.embeddings;
+      if (!Array.isArray(embeddings)) {
+        throw new Error('Bedrock Cohere response missing `embeddings` array');
+      }
+      out.push(...embeddings);
     }
-    return embeddings;
+    return out;
   }
 
   private extractSingle(resp: any): number[] {

@@ -265,5 +265,32 @@ export async function scoreSkillsHybrid(
     scored.sort((a, b) => b.relevanceScore - a.relevanceScore);
   }
 
+  // --- Listwise rerank (Tier 1.5, optional) ---
+  // A cross-encoder reranker reads the query against each candidate's full body
+  // and reorders the shortlist. We reassign the head's (already descending)
+  // fused scores to the reranked items *in rerank order*, so the reranker drives
+  // ordering while the confidence gate / abstain floor keep their calibration.
+  if (options.reranker) {
+    const topN = options.rerankTopN ?? 20;
+    const head = scored.slice(0, topN);
+    if (head.length > 1) {
+      const ranked = await options.reranker.rerank(
+        query,
+        head.map(h => ({
+          id: h.skill.id,
+          text: `${h.skill.name}\n${h.skill.description}\n${h.skill.instructions ?? ''}`,
+        })),
+      );
+      const byId = new Map(head.map(h => [h.skill.id, h.skill]));
+      const fusedDesc = head.map(h => h.relevanceScore); // descending
+      const reordered: ScoredSkill[] = ranked
+        .filter(r => byId.has(r.id))
+        .map((r, i) => ({ skill: byId.get(r.id)!, relevanceScore: fusedDesc[i] ?? 0 }));
+      const headIds = new Set(reordered.map(s => s.skill.id));
+      const tail = scored.filter(s => !headIds.has(s.skill.id));
+      return [...reordered, ...tail];
+    }
+  }
+
   return scored;
 }
