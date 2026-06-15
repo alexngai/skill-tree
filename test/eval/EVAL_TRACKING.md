@@ -156,6 +156,14 @@ reactive-form-validator     hard     PASS PASS PASS PASS PASS PASS
 
 ## Optimization Priorities
 
+> ⚠️ **Derived from Runs 1–3 (OMC-confounded, single-run) — treat as hypotheses,
+> not findings.** The signals below (S3 fails lru-cache/promise-pool, Ψ effects,
+> deferExpansion timeout class, etc.) came from contaminated runs and did **not**
+> replicate in the clean Run 4 (which is a flat 100% ceiling — see Run 4). The
+> *engineering* in P1/P8 (Ψ enrichment, deferExpansion) may still be sound, but its
+> measured benefit is unverified. Re-validate on a suite with headroom before
+> acting on these priorities.
+
 ### P1: Improve S3 skill descriptions (raise Ψ)
 
 **Signal:** S3 fails lru-cache and promise-pool where all other strategies pass. Also fails glob-matcher.
@@ -583,18 +591,19 @@ haiku smoke (repeat accumulation + save/resume against the real CLI).
 - Which tasks flip: flippers are bad eval tasks (verify-spec fragility) or
   genuinely variance-dominated — either way, flag them.
 
-**Acceptance criteria:**
+**Acceptance criteria — RESOLVED by Run 4 (2026-06-14):**
 - [x] Instrumentation: every reported delta carries a bootstrap CI; the summary
       refuses to headline a single run (renders `n/k` + CI, not bare PASS/FAIL).
-- [ ] S8 token claim (−40% vs S0) holds at k=3 with disjoint token CIs
-      (`tokenSavingsVsBaseline` → CONFIRMED).
-- [ ] S6/S8 pass-rate advantage over S0 is either confirmed (disjoint CIs) or
-      explicitly retired as undetectable at this ceiling (`significanceVsBaseline`).
+- [x] S8 token claim — **REFUTED on clean data.** S8 is not cheaper than S0
+      (S0 66k < S8 102k); all skill-vs-S0 token deltas are UNCONFIRMED (CIs
+      overlap). The "−40%" was an OMC/single-run artifact (and was vs S2, not S0).
+- [x] S6/S8 pass-rate advantage — **RETIRED as undetectable.** At the 100%
+      ceiling every strategy is tied; `significanceVsBaseline` = all UNDETECTABLE.
 
-> Note: in the synthetic validation, a raw **+17pp** S6/S8 pass-rate edge came back
-> `UNDETECTABLE` at n=6 while the **−34%** token claim came back `CONFIRMED` — a
-> preview of the expected real outcome and the reason Phase 1 re-headlines on
-> efficiency. The ceiling makes pass-rate the wrong axis to headline.
+> Run 4 outcome: the ceiling makes BOTH axes uninformative on this suite — pass
+> rate is 100% everywhere and skills only *add* tokens. Phase 0 did its job (it
+> produced a clean, CI-backed null and exposed that the prior headlines don't
+> replicate); the suite itself is exhausted as a skill-benefit instrument.
 
 ---
 
@@ -641,14 +650,19 @@ npx tsx test/eval/disclosure/batch-runner.ts ledger     # append + rank skill ha
 - Any strategy with harm rate > ~15% mirrors the SkillsBench finding and is
   diagnosable per-skill via the ledger.
 
-**Acceptance criteria:**
+**Acceptance criteria — RESOLVED by Run 4 (2026-06-14):**
 - [x] Instrumentation: harm rate, timeout class, wall-clock, and ledger all emitted
       with CIs; timeouts correctly scored (not dropped as infra).
-- [ ] A defensible claim of the form "equal pass rate, −X% tokens (CI)" for S8
-      (from the real grid).
-- [ ] S8 harm rate ≤ Phase-0 flip-rate noise (from the real grid).
-- [ ] Zero timeout-class regressions under deferExpansion at k=3 (needs an S8-with-
-      `deferExpansion` arm; the S8 setup uses on-demand serving, so expect 0 — confirm).
+- [x] "equal pass rate, −X% tokens" claim — **not achievable on this suite.** Pass
+      rate is equal (100% ceiling) but skills cost *more*, not less; no efficiency win.
+- [x] S8 harm rate — **0%** (≤ flip-rate noise) — but trivially so, because nothing
+      fails at the ceiling. Harm metric is uninformative until there's headroom.
+- [x] Timeout-class — **0 timeouts** for every strategy (OMC-off removed the hangs
+      that previously masqueraded as failures). deferExpansion confirmed clean.
+
+> Run 4: harm/timeout instrumentation works and is clean, but at a 100% ceiling
+> harm=0/rescue=0 carry no signal. These metrics become meaningful only on a
+> suite with headroom (Phase 2 family suite / harder benchmark).
 
 ---
 
