@@ -484,6 +484,59 @@ needs the hard tasks (6–17) for any signal.
 
 ---
 
+## Benchmark Adoption: SkillsBench (chosen 2026-06-14)
+
+Run 4 proved the self-authored disclosure suite is **ceiling-bound** (frontier
+models pass everything → no skill signal). After researching purpose-built
+skill-benefit benchmarks, **SkillsBench is adopted as the primary harder,
+skill-amenable benchmark**; Terminal-Bench 2.0 is the later, purer-selection
+second benchmark.
+
+**Why SkillsBench** (arXiv 2602.12670 · github `benchflow-ai/skillsbench`, Apache 2.0):
+- **Native `SKILL.md` format** → skill-tree imports it with zero conversion.
+- **Built-in `--skill-mode no-skill|with-skill` + `--skills-dir` seam** → intercept
+  to serve skill-tree-selected skills instead of the bundled set.
+- **Real headroom in-band**: Opus 4.6 **35.4% no-skill → 55.4% curated** (~20pp).
+  The gap *retrieved 40.1% → curated 55.4%* is exactly what skill-tree's
+  selection/disclosure/budget must close.
+- **Ground-truth skill↔task mapping** → measure selection precision/recall, not
+  just end-task success.
+- **"Retrieval can hurt"** (Kimi/Qwen dropped *below* baseline with bad skills) =
+  the harm signal skill-tree exists to prevent (first-class harm-rate metric).
+- **Reference impl**: "Skills in the Wild" (arXiv 2604.04323) wired
+  retrieval+selection+injection into both benchmarks → anchor numbers + methodology.
+
+**Validated on this machine (2026-06-14):**
+- Cloned `references/skillsbench`: **87 tasks, 11 domains, 232 SKILL.md (195 unique)**.
+- **Imported all skills via `importLocalSkillDir()`: 195 unique, 0 failed, 37
+  cross-task dups** — native-format claim confirmed end-to-end.
+- Prereqs green: Docker 27.3.1 (running), uv 0.9.24, BenchFlow 0.6.2 (`bench`);
+  `bench tasks check` passes; `--skill-mode`/`--skills-dir` confirmed in `bench eval create`.
+
+**Integration plan (~3–5 eng-days):**
+0. ✅ Acquire + smoke: clone, import skills, oracle Docker run (in progress).
+1. Ingest skills → per-eval `SkillBank`, tagged by origin task-id (selection precision).
+2. Three arms via the skills-dir seam: **no-skill** / **skilltree-served**
+   (`createServingLayer()` → select under token budget → materialize chosen
+   `SKILL.md`s → `--skills-dir`) / **dump-all** (control).
+3. Verifier integration: run each task's `verifier/test.sh` in Docker → binary
+   pass/fail (replaces self-grading — ground truth).
+4. Metrics: pass rate per arm + per-domain; **selection precision/recall** vs
+   ground-truth curated set; **harm rate** (served < no-skill). Anchor to
+   35.4%→55.4% (Opus 4.6).
+- Recommended path: bypass BenchFlow's agent layer — read `task.md`, drive our own
+  `claude -p` (and GLM-5 via the Mantle bridge) against the task Docker env, run
+  `verifier/test.sh` directly. Reuses the hardened/multiplexed runner.
+
+**Later — Terminal-Bench 2.0** (`harbor-framework/terminal-bench-2`, 89 tasks, BYO
+skill library): generalization + pure selection-from-library test; north star
+Opus 4.6 **57.7%→65.5%**.
+
+Sources: arXiv 2602.12670 · arXiv 2604.04323 · github benchflow-ai/skillsbench ·
+harbor-framework/terminal-bench-2 · skillsbench.ai · tbench.ai.
+
+---
+
 ## Future Work
 
 ### Re-run with clean rate limits
