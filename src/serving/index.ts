@@ -55,6 +55,14 @@ export {
   DEFAULT_FIELD_WEIGHTS,
 } from './hybrid-retrieval.js';
 export {
+  BedrockEmbeddingProvider,
+  type BedrockEmbeddingConfig,
+  SageMakerEmbeddingProvider,
+  type SageMakerEmbeddingConfig,
+  CachingEmbeddingProvider,
+  type CachingEmbeddingConfig,
+} from './embedding/index.js';
+export {
   TelemetryCollector,
   computeDecisionMetrics,
   type DisclosureEvent,

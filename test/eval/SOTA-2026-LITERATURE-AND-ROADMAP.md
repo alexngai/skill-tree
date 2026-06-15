@@ -168,7 +168,18 @@ Add a cost objective to selection and do Pareto (NSGA-II-style) bundle optimizat
 - **Precision is cap-bound, not recall-bound**: the true positives sit in the top 3 every time, so `maxExpanded` 5→3 lifts precision 23%→38% with *zero* recall loss.
 - The ~38% precision ceiling is set by **generic high-surface-area distractors** (`citation-management`, `discover-important-function`, `pptx`) that BM25 over-rewards across *every* task. Lexical scoring cannot separate them — this is the empirical case for **T2.1 (learned execution-grounded utility head)** as the next step, exactly as SkillsInjector predicts (its planner is the dominant component).
 
-**Next:** (a) consider lowering the default `maxExpanded` to 3 (free precision); (b) wire an `EmbeddingProvider` to realize the dense half of the hybrid; (c) build T2.1 with loadout→outcome labels harvested via hooks.
+**Done since:** (a) default `maxExpanded` lowered to 3 (free precision). (b) `EmbeddingProvider` implementations shipped — `BedrockEmbeddingProvider` (Titan v2 default + Cohere), `SageMakerEmbeddingProvider` (configurable contract), and `CachingEmbeddingProvider` (so the library embeds once, not per task); AWS SDKs are optional, lazily-imported deps. 13 tests, all mock-injected.
+
+**Dense measurement (real Bedrock Titan v2, 1024-d, same 7-task slice, cap 3):**
+
+| Config | Recall | Precision |
+|---|---|---|
+| BM25 + body only | 89% (8/9) | 38% (8/21) |
+| Hybrid BM25 + Titan dense (50/50) | 89% (8/9) | **42% (8/19)** |
+
+Dense fusion is **marginal on this slice** (+4pp precision, one fewer distractor; same recall; the lone `senior-data-scientist` miss persists in every fusion config). The signal: BM25 and dense *agree* here, so the residual gap is **not a retrieval-signal problem — it's a utility problem** (a generic skill that looks similar but differs in execution value; lexical distractors that embeddings also score moderately). This is the empirical case for T2.1, and it matches the literature (SkillsInjector's learned planner dominates the retrieval choice; BM25 12.8 vs dense 14.2 on SkillsBench were close). Caveat: this slice is small and lexically aligned; dense's documented gains are at 34k-skill scale with stronger embedders (Qwen3-Embedding-4B) than Titan.
+
+**Next:** build T2.1 — a learned execution-grounded utility head with a per-skill prior, fed by loadout→outcome labels harvested via hooks. This is the lever that separates "looks relevant" from "actually helps."
 
 ---
 
