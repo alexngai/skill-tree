@@ -21,3 +21,7 @@ npm-debug.log*
 # Environment
 .env
 .env.local
+
+.omc/references/
+references/
+.omc/

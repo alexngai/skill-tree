@@ -17,6 +17,12 @@ export type {
   LoadoutCriteria,
   LoadoutSource,
   LoadoutState,
+  ScoredSkill,
+  ConfidenceThresholds,
+  EmbeddingProvider,
+  FieldWeights,
+  FusionStrategy,
+  HybridRetrievalOptions,
   SkillSummary,
   LoadoutView,
   ProjectContext,
@@ -40,6 +46,40 @@ export { SkillGraphServer } from './graph-server.js';
 export { CatalogRenderer } from './catalog-renderer.js';
 export type { TaxonomyTreeNode } from './catalog-renderer.js';
 export { escapeXml, getSkillSummary } from './xml-utils.js';
+export { termSimilarity, scoreSkillRelevance, tokenize, tokenizeList } from './term-similarity.js';
+export {
+  scoreSkillsHybrid,
+  bm25Scores,
+  cosineSimilarity,
+  reciprocalRankFusion,
+  DEFAULT_FIELD_WEIGHTS,
+} from './hybrid-retrieval.js';
+export {
+  BedrockEmbeddingProvider,
+  type BedrockEmbeddingConfig,
+  SageMakerEmbeddingProvider,
+  type SageMakerEmbeddingConfig,
+  CachingEmbeddingProvider,
+  type CachingEmbeddingConfig,
+} from './embedding/index.js';
+export {
+  LogisticUtilityScorer,
+  type LogisticUtilityConfig,
+  FeedbackRecorder,
+  type OutcomeCandidate,
+  type TaskOutcome,
+  type UtilityFeatures,
+  type UtilityExample,
+  type UtilityScorer,
+  type UtilityTrainReport,
+} from './utility/index.js';
+export {
+  BedrockRerankProvider,
+  type BedrockRerankConfig,
+  type RerankProvider,
+  type RerankCandidate,
+  type RerankResult,
+} from './rerank/index.js';
 export {
   TelemetryCollector,
   computeDecisionMetrics,

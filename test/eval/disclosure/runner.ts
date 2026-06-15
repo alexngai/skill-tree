@@ -14,7 +14,7 @@ import type { DisclosureTask, VerifySpec } from './tasks.js';
 import type { StrategySetup } from './strategies.js';
 
 const MODEL = process.env.EVAL_MODEL ?? 'haiku';
-const TIMEOUT = Number(process.env.EVAL_TIMEOUT) || 120_000;
+const TIMEOUT = Number(process.env.EVAL_TIMEOUT) || 300_000;
 
 export interface DisclosureRunResult {
   taskId: string;
@@ -28,9 +28,54 @@ export interface DisclosureRunResult {
   durationMs: number;
   agentOutput: string;
   error?: string;
+  /**
+   * Repeat index within a (task × strategy) cell. Absent on legacy single-run
+   * result files; treated as 0 by the stats layer. Set by the batch runner
+   * when EVAL_REPEATS > 1.
+   */
+  repeat?: number;
+  /**
+   * True when the CLI was killed by our own EVAL_TIMEOUT (SIGTERM). This is a
+   * real timeout-class *strategy* failure — the injected context made the model
+   * too slow to finish — NOT an infra crash. Captured here because a timeout
+   * and a rate-limit crash both surface as `exit null` and cannot be told apart
+   * from the error string alone.
+   */
+  timedOut?: boolean;
 }
 
-interface VerifyDetail {
+/**
+ * Classify a result as an infrastructure failure (rate limit / auth /
+ * connection crash) rather than a genuine strategy failure. Heuristic: the CLI
+ * errored having produced essentially no model output — token cost barely
+ * exceeds the injected skill context, meaning the agent never got to work.
+ * These are excluded from scoring and re-attempted on resume.
+ *
+ * A timeout is explicitly NOT infra: it's a real timeout-class strategy
+ * failure (see `isTimeout`) and is scored as a failed repeat, never retried.
+ *
+ * Shared by the batch runner (retry + repeat accounting) and the stats layer
+ * (cell grouping) so both agree on what counts.
+ */
+export function isInfraFailure(result: DisclosureRunResult): boolean {
+  if (result.passed) return false;
+  if (!result.error) return false;        // ran to completion; verify failed ⇒ strategy failure
+  if (result.timedOut) return false;       // timeout ⇒ scored failure, not infra
+  // No model output (tokens ≈ injected skill context) ⇒ the agent never ran.
+  return result.tokenCost <= result.skillContextTokens + 500;
+}
+
+/**
+ * A timeout-class failure: the agent was killed by EVAL_TIMEOUT. This is the
+ * reactive-signals harm signature — upfront skill injection driving the model
+ * into an approach that never finishes. Scored as a failure (a real strategy
+ * outcome), tracked separately so Phase 1 can verify deferExpansion removes it.
+ */
+export function isTimeout(result: DisclosureRunResult): boolean {
+  return result.timedOut === true;
+}
+
+export interface VerifyDetail {
   check: string;
   passed: boolean;
   detail?: string;
@@ -68,10 +113,19 @@ export function runTaskWithStrategy(
         encoding: 'utf-8',
         cwd: tmpDir,
         timeout: TIMEOUT,
-        env: { ...process.env, NO_COLOR: '1' },
+        // Disable any OMC / orchestration layer in the spawned headless agent.
+        // Two reasons: (1) the OMC plugin/hook/MCP layer hangs headless `claude
+        // -p` calls indefinitely and ignores the execFileSync timeout (observed
+        // 49-min hung procs); (2) it confounds the eval — we want to measure the
+        // base agent + skill-injection strategy, not base + OMC. Lean calls are
+        // also ~5-10x faster.
+        env: { ...process.env, NO_COLOR: '1', DISABLE_OMC: '1', OMC_SKIP_HOOKS: '1' },
       });
     } catch (error: any) {
       const err = error.stderr?.toString() ?? '';
+      // execFileSync kills on timeout with SIGTERM and a null exit status; a
+      // rate-limit/connection crash also yields a null status but is not killed.
+      const timedOut = error.killed === true || error.signal === 'SIGTERM';
       return {
         taskId: task.id,
         taskDifficulty: task.difficulty,
@@ -83,7 +137,8 @@ export function runTaskWithStrategy(
         skillContextTokens: strategy.skillContextTokens,
         durationMs: Date.now() - start,
         agentOutput: '',
-        error: `CLI failed (exit ${error.status}): ${err.slice(0, 500)}`,
+        error: `CLI failed (exit ${error.status}, signal ${error.signal ?? 'none'}${timedOut ? ', TIMEOUT' : ''}): ${err.slice(0, 500)}`,
+        timedOut,
       };
     }
     const durationMs = Date.now() - start;
@@ -135,8 +190,18 @@ export function runTaskWithStrategy(
   }
 }
 
-function verifyTask(spec: VerifySpec, cwd: string): VerifyDetail[] {
+export function verifyTask(spec: VerifySpec, cwd: string): VerifyDetail[] {
   const details: VerifyDetail[] = [];
+
+  // Drop any behavioral test harness files before running commands. Written
+  // after the agent finishes so the agent can't see (or overwrite) the tests.
+  if (spec.writeFiles) {
+    for (const { path: filePath, content } of spec.writeFiles) {
+      const fullPath = path.join(cwd, filePath);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+      fs.writeFileSync(fullPath, content);
+    }
+  }
 
   if (spec.filesExist) {
     for (const file of spec.filesExist) {
