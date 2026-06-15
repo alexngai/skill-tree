@@ -271,3 +271,36 @@ Both Lane A items shipped and measured on the full 80-task / 195-skill pool (fre
 - **Stacked pipeline = recall@3 73%, recall@5 82%** — strong absolute retrieval. Caveat: a 195-skill pool is far smaller than the literature's 34k, so this isn't a like-for-like parity claim, but the lexical-only gap (was 44%, below baseline) is now decisively closed and skill-tree's selection is in a genuinely good place.
 
 **Net:** Lane A delivered. Retrieval is no longer the weak link. The remaining ceiling (recall@3 73%, not ~100%) is split between (i) tasks whose curated skill isn't recoverable from text at all (needs the embedder upgrade / agentic multi-query) and (ii) the genuine utility problem (Lane B). Open A-items not yet done: agentic/iterative multi-query retrieval, Cohere-v4/Qwen3 embedder, recall@5/@10 as the headline.
+
+---
+
+## 10. Empirical ledger & open follow-ups (single source of truth)
+
+The one distinction to hold onto: **we proved retrieval *selection* improved; we did NOT prove end-to-end *task success* improved.** Those are different claims on different instruments.
+
+### 10.1 Empirically established (measured, with N + method)
+
+| # | Finding | Result | How measured | Caveat |
+|---|---|---|---|---|
+| E1 | **OMC confound invalidates Runs 1–3** | headless `claude -p` loaded OMC → 49-min hangs + altered behavior; off → 19s | direct A/B (skip-list 49min→19s); fix forced in runner.ts | Runs 1–3 numbers (+17% Ψ, S8 −40%) are artifacts |
+| E2 | **Disclosure suite is ceiling-bound on a frontier model** | Sonnet 4.6: **100% pass, all 7 strategies**, all tiers; harm 0/rescue 0 | k=3, OMC-off, bootstrap CIs, 361/378 cells (96%) | the suite *cannot* show skill benefit on a strong model |
+| E3 | **SkillsBench has headroom & curated skills help** | GLM-5 no-skill **28.6% → curated 42.9%** (+14.3pp), 1 rescue, 0 harm | 7 text tasks, k=1, ground-truth Docker verifiers | n=7/k=1 → directional, not significant |
+| E4 | **skill-tree selection: lexical was broken; hybrid+rerank fixed it** | recall@3 **44%→(lexical-fixed)** ; full N=80: **50%→63% (dense)→65% (rerank)→73% (stack)**; recall@5 **82%** | 80 text tasks, 195-skill pool, deterministic, no LLM | 195-pool ≪ literature's 34k ⇒ not like-for-like parity |
+| E5 | **Learned utility on scalar features fails to generalize** | held-out recall@3 **89%→0%** (learns negative BM25 weight); per-skill prior over/under-fits | train 80 / test 7, dumped weights | label-bottlenecked (223 positives); needs task-conditional embeddings |
+| E6 | **End-to-end 3-arm execution = inconclusive** | capped 16/240 cells; common-task arms tied (noise); most tasks all-fail or all-pass (**floor effect**) | GLM-5, k=1, session-restart-capped | NOT a measurement of skill effect; underpowered by design |
+| E7 | **Infra facts** | Bedrock daily cap ~10.8M tok/day (geo-multiplex works); Mantle has no Sonnet, Opus/GPT-5 gated (403), 38/48 open models usable; GLM-5 runs via LiteLLM→Mantle bridge; Bedrock embed (Titan/Cohere) + Cohere Rerank accessible us-east-1 | direct probes | — |
+
+### 10.2 NOT established — open follow-ups & validations needed
+
+| # | Open question / claim | Status | Eval that would settle it | Acceptance criterion |
+|---|---|---|---|---|
+| F1 | **Does +23pp retrieval recall actually raise task success?** | UNPROVEN (E6 inconclusive) | powered 3-arm execution (no-skill / skill-tree-served / curated) on a **skill-sensitivity-screened** subset (oracle passes & no-skill fails), **frontier+fast model called directly** (no bridge → no timeouts), **k≥3** + bootstrap CIs | served pass-rate CI disjoint-above no-skill |
+| F2 | **SOTA parity (retrieval)** | NOT established — recall on 195-pool only | re-measure at larger pool; report recall@5/@10 vs agentic-hybrid 65%@5 (34k) | recall@k within range of published numbers at comparable pool size |
+| F3 | **Open Lane A levers** (agentic multi-query; Cohere-v4 / Qwen3-Embedding via SageMaker) | UNTESTED | re-run `_sb_embed_compare` / `_sb_rerank_stack` with the new embedder + a multi-query stage | recall@3 > 73% on N=80 |
+| F4 | **Rerank pipeline gate calibration** | UNVALIDATED — `minConfidence`/`expandAbove` not re-tuned for the dense+rerank score distribution | sweep thresholds on the stacked pipeline; check abstain behavior on low-relevance pools | precision↑ with no recall loss; clean abstain on irrelevant tasks |
+| F5 | **Lane B: cognitive-core label pipeline → T2.1 v2** | UNBUILT (the end-to-end "beat the field" path) | FeedbackRecorder harvester → counterfactual labels → task-conditional (task,skill)-embedding MLP | held-out utility beats BM25+rerank ranking |
+| F6 | **Phase 3: learn→freeze→held-out** (cognitive-core) | SCOPED, unbuilt (build plan in cognitive-core/docs) | the 4-arm A/B/C/D experiment with the verification gate | learned+gated > empty on held-out |
+| F7 | **Multi-model generalization** | only GLM-5 (cross-model) + Sonnet (ceiling) measured | SkillsBench retrieval+execution on ≥2 more model families | direction holds across families |
+| F8 | **Disclosure Run 4 completeness** | 96% (8 cells short) | resume the last cells | minor; cosmetic |
+
+> Stale items in EVAL_TRACKING's "Future Work" (clean-rate-limit re-run, S4/S5, Ψ metric, cost-weighted scoring) predate the SkillsBench pivot — they're disclosure-suite-specific and **largely superseded by E2** (that suite is ceiling-bound). Keep only as historical context.

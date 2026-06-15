@@ -600,6 +600,15 @@ above, directly comparable to the banked no-skill 28.6% / curated 42.9%.)
 
 ## Future Work
 
+> 📍 **The live empirical ledger + open follow-ups now lives in
+> [SOTA-2026-LITERATURE-AND-ROADMAP.md §10](SOTA-2026-LITERATURE-AND-ROADMAP.md)** —
+> what's been *proven* (E1–E7) vs the *pending evals/validations* (F1–F8), with
+> acceptance criteria. The key open validation is **F1: does the +23pp retrieval
+> recall (50%→73%) actually raise task success?** (the execution eval was
+> inconclusive). The disclosure-suite items below predate the SkillsBench pivot
+> and are **largely superseded by E2** (that suite is ceiling-bound on frontier
+> models) — kept as historical context.
+
 ### Re-run with clean rate limits
 Run 3 was heavily impacted by Bedrock rate limits (50 RPM, 5M TPM on Sonnet 4.5 V1 in us-west-1). 16 of 19 failures were infra crashes, not strategy failures. A clean sequential run of all 18 tasks × 7 strategies would give definitive S8 numbers.
 
