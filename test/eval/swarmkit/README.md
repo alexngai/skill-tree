@@ -44,15 +44,28 @@ checkout must be present; build its `dist` first):
 ( cd ../swarmkit/src/eval && npm run build )
 ln -s ../../swarmkit/src/eval node_modules/swarmkit-eval     # from the skill-tree repo root
 
-npx vitest run test/eval/swarmkit/plumbing.test.ts           # offline wiring check (excluded from `npm test`)
-npx tsx test/eval/swarmkit/run.ts                            # live: all single-turn strategies, haiku, k=3
-EVAL_STRATEGIES=S0,S1,S6 EVAL_MODEL=sonnet npx tsx test/eval/swarmkit/run.ts
+# offline wiring check (excluded from `npm test`; needs the linked package):
+npx vitest run -c test/eval/swarmkit/vitest.config.ts
+
+# live (Bedrock by default — reads ~/.aws/credentials; EVAL_BEDROCK=0 for ambient auth):
+npx tsx test/eval/swarmkit/run.ts                            # single-turn strategies, k=3
+EVAL_STRATEGIES=S4,S5 npx tsx test/eval/swarmkit/run.ts      # multi-turn MCP strategies
 ```
 
-The integration test is excluded from the default `npm test` (it needs the linked package). Once
-`swarmkit-eval@^0.0.2` is published, declare it as a devDependency and drop the `test/eval/swarmkit/**`
-exclude in `vitest.config.ts`.
+The integration test is excluded from the default `npm test` (it needs the linked package). Once a
+`swarmkit-eval` with these additions is published, declare it as a devDependency, drop the
+`test/eval/swarmkit/**` exclude in `vitest.config.ts`, and run via the default suite.
 
-> Scope note: single-turn strategies (S0–S3, S6–S8) render into the system prompt and work today. The
-> multi-turn MCP strategies (S4/S5) need an agent↔MCP loop — a separate execution archetype (cf.
-> cognitive-core's ALFWorld env loop), not yet wired.
+## Multi-turn strategies (S4/S5)
+
+S4/S5 are **not** the harness-driven env-loop archetype (that's for ALFWorld/τ-bench). They're a single
+`claude -p` agentic session with a **skill-serving MCP** (`expand_skill`/`collapse_skill`/`browse_catalog`)
+— claude drives the tool loop internally. So they ride the same native path: for an S4/S5 cell the
+`DisclosureAdapter` seeds an `mcp.json` (an absolute-`tsx` spawn of `../disclosure/mcp-server.ts` with the
+task's skills) and adds `--mcp-config --strict-mcp-config` + the MCP tools to the allow-list. The per-task
+MCP config is precomputed at `load()` into `publicMetadata.mcpByStrategy`.
+
+**Live-validated** (2026-06-17): `EVAL_STRATEGIES=S4 EVAL_TASKS=lru-cache` on Bedrock-haiku → the MCP
+server spawned + connected (0 env-errors) and the task was solved. Confirming the agent actually *expands*
+skills (vs solving directly) is a follow-up via the MCP trace (`EVAL_MCP_TRACE_FILE`), foldable into
+`score.metrics` through swarmkit-eval's `metricsOf` hook.

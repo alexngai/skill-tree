@@ -27,10 +27,18 @@ import type {
   RawRun,
 } from "swarmkit-eval";
 import { parseClaudeStream, classifyEnvError } from "swarmkit-eval";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
 import type { DisclosureTask, VerifySpec } from "../disclosure/tasks.js";
-import { setupStrategy, STRATEGY_LABELS, type StrategyId } from "../disclosure/strategies.js";
+import { setupStrategy, STRATEGY_LABELS, type StrategyId, type McpStrategyConfig } from "../disclosure/strategies.js";
 
 export const DISCLOSURE_BENCHMARK_ID = "skilltree-disclosure";
+
+/** skill-tree's disclosure MCP server (the S4/S5 expand/collapse/browse tools), resolved from this module. */
+const DEFAULT_MCP_SERVER = fileURLToPath(new URL("../disclosure/mcp-server.ts", import.meta.url));
+/** Absolute `tsx` binary — claude spawns the MCP server from the cell's workdir, where `npx tsx` can't
+ *  resolve skill-tree's tsx; an absolute path works regardless of cwd. */
+const DEFAULT_TSX = resolve(dirname(DEFAULT_MCP_SERVER), "../../..", "node_modules/.bin/tsx");
 
 /** A `verify` spec → sealed swarmkit checkpoints. The behavioral harness (`writeFiles`) rides on the
  *  `cmd` check so it's seeded after the agent finishes (the agent never saw it), then the command runs. */
@@ -52,7 +60,8 @@ export function verifyCheckpoints(v: VerifySpec): Checkpoint[] {
 
 export interface DisclosureBenchOpts {
   tasks: DisclosureTask[];
-  /** The strategies under test (each becomes an Arm). Default-safe: single-turn ids only. */
+  /** The strategies under test (each becomes an Arm). Single-turn (S0–S3, S6–S8) inject into the system
+   *  prompt; multi-turn (S4/S5) additionally get a skill-serving MCP via {@link DisclosureAdapter}. */
   strategyIds: StrategyId[];
   /** Distractor skills injected by served/dump strategies (deterministic by count). Default 51. */
   distractorCount?: number;
@@ -65,6 +74,8 @@ interface DisclosurePublicMetadata {
   /** strategyId → the system-prompt appendix to inject (rendered offline at load). */
   appendixByStrategy: Record<string, string>;
   skillTokensByStrategy: Record<string, number>;
+  /** strategyId → MCP config for the multi-turn strategies (S4/S5); absent for single-turn ones. */
+  mcpByStrategy?: Record<string, McpStrategyConfig>;
 }
 
 /**
@@ -82,15 +93,18 @@ export function disclosureBenchmark(opts: DisclosureBenchOpts): BenchmarkAdapter
       for (const t of opts.tasks) {
         const appendixByStrategy: Record<string, string> = {};
         const skillTokensByStrategy: Record<string, number> = {};
+        const mcpByStrategy: Record<string, McpStrategyConfig> = {};
         for (const sid of opts.strategyIds) {
           const s = await setupStrategy(sid, t, distractorCount);
           appendixByStrategy[sid] = s.systemPromptAppendix;
           skillTokensByStrategy[sid] = s.skillContextTokens;
+          if (s.mcpConfig) mcpByStrategy[sid] = s.mcpConfig; // S4/S5 → an expand/collapse MCP server
         }
         const publicMetadata: DisclosurePublicMetadata = {
           difficulty: t.difficulty,
           appendixByStrategy,
           skillTokensByStrategy,
+          ...(Object.keys(mcpByStrategy).length ? { mcpByStrategy } : {}),
         };
         out.push({ id: t.id, benchmark: DISCLOSURE_BENCHMARK_ID, prompt: t.prompt, publicMetadata, checkpoints: verifyCheckpoints(t.verify) });
       }
@@ -114,6 +128,11 @@ export interface DisclosureAdapterOptions {
   /** Auth/env for the spawned `claude -p` — e.g. Bedrock: `CLAUDE_CODE_USE_BEDROCK=1` + AWS creds +
    *  `AWS_REGION`. Merged under `ctx.env` (which still wins). */
   env?: Record<string, string>;
+  /** Absolute path to skill-tree's disclosure MCP server, for the S4/S5 multi-turn strategies.
+   *  Default: `../disclosure/mcp-server.ts` resolved from this module. */
+  mcpServerPath?: string;
+  /** Absolute `tsx` binary used to run the MCP server. Default: skill-tree's `node_modules/.bin/tsx`. */
+  tsxBin?: string;
 }
 
 /** Single-quote a shell argument safely. */
@@ -138,18 +157,46 @@ export class DisclosureAdapter implements ExecutionAdapter {
     if (!ws) throw new Error("DisclosureAdapter requires a backend-provisioned workspace");
     const pm = (cell.task.publicMetadata ?? {}) as Partial<DisclosurePublicMetadata>;
     const appendix = pm.appendixByStrategy?.[cell.arm.id] ?? "";
+    const mcpCfg = pm.mcpByStrategy?.[cell.arm.id]; // S4/S5: a skill-serving MCP the agent calls across turns
     const model = this.opts.model ?? cell.model.name ?? "haiku";
-    const tools = this.opts.allowedTools ?? "Bash Read Write Edit Glob Grep";
+    let tools = this.opts.allowedTools ?? "Bash Read Write Edit Glob Grep";
 
     const dir = `.sbx/${cell.arm.id.replace(/[^\w.-]/g, "_")}`;
     const files: FileSeed[] = [{ path: `${dir}/prompt.txt`, content: cell.task.prompt }];
     if (appendix) files.push({ path: `${dir}/sys.txt`, content: appendix });
+
+    // Multi-turn strategies (S4/S5): seed an MCP config so `claude -p` spawns the skill-serving stdio
+    // server (expand/collapse/browse) and add its tools to the allow-list. The agent drives the tool loop
+    // within its single agentic session — this is native + MCP, not the harness-driven env archetype.
+    let mcpFlags = "";
+    if (mcpCfg) {
+      const mcpServer = this.opts.mcpServerPath ?? DEFAULT_MCP_SERVER;
+      const mcpJson = {
+        mcpServers: {
+          "skill-tree-eval": {
+            command: this.opts.tsxBin ?? DEFAULT_TSX,
+            args: [mcpServer],
+            env: {
+              EVAL_MCP_SKILLS: JSON.stringify(mcpCfg.skills),
+              EVAL_MCP_STRATEGY: mcpCfg.strategyId,
+              EVAL_MCP_TAGS: JSON.stringify(mcpCfg.tags),
+              EVAL_MCP_TASK_ID: mcpCfg.taskId,
+              EVAL_MCP_TRACE_FILE: `${ws.root}/${dir}/mcp-trace.json`,
+            },
+          },
+        },
+      };
+      files.push({ path: `${dir}/mcp.json`, content: JSON.stringify(mcpJson) });
+      const names = ["list_skills", "expand_skill", "collapse_skill", ...(mcpCfg.strategyId === "S5" ? ["browse_catalog"] : [])];
+      tools = `${tools} ${names.map((t) => `mcp__skill-tree-eval__${t}`).join(" ")}`;
+      mcpFlags = ` --mcp-config ${dir}/mcp.json --strict-mcp-config`;
+    }
     await ws.writeFiles(files);
 
     const claude = this.opts.claudeBin ?? "claude";
     let cmd =
       `${claude} -p "$(cat ${dir}/prompt.txt)" --output-format stream-json --verbose ` +
-      `--model ${shq(model)} --allowedTools ${shq(tools)} --permission-mode bypassPermissions`;
+      `--model ${shq(model)} --allowedTools ${shq(tools)} --permission-mode bypassPermissions${mcpFlags}`;
     if (appendix) cmd += ` --append-system-prompt "$(cat ${dir}/sys.txt)"`;
 
     const env: Record<string, string> = {

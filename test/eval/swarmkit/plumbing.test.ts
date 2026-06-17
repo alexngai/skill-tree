@@ -82,6 +82,15 @@ describe("skill-tree disclosure eval on swarmkit-eval (offline plumbing)", () =>
     expect(cmd.writeFiles).toHaveLength(1); // sealed harness rides on the cmd check
   });
 
+  it("captures the S4 multi-turn strategy's MCP config in publicMetadata (load runs offline)", async () => {
+    const bench = disclosureBenchmark({ tasks: [task("t0")] as DisclosureTask[], strategyIds: ["S4"], distractorCount: 2 });
+    const tasks = await bench.load({});
+    const pm = tasks[0]!.publicMetadata as { mcpByStrategy?: Record<string, { skills: unknown[]; strategyId: string }> };
+    expect(pm.mcpByStrategy?.S4).toBeDefined(); // S4 → a skill-serving MCP config (the agent expands on demand)
+    expect(pm.mcpByStrategy!.S4.strategyId).toBe("S4");
+    expect(pm.mcpByStrategy!.S4.skills.length).toBeGreaterThan(0); // oracle + distractors served via MCP
+  });
+
   it("runs the strategy×task matrix, grades checkpoints, and computes harm vs S0", async () => {
     const dir = mkdtempSync(join(tmpdir(), "st-disc-"));
     const tasks = Array.from({ length: 8 }, (_, i) => task(`t${i}`));
