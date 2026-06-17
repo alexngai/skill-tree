@@ -105,11 +105,15 @@ export function strategyArms(strategyIds: StrategyId[]): Arm[] {
 }
 
 export interface DisclosureAdapterOptions {
-  /** Claude CLI model alias (e.g. "haiku", "sonnet"); default falls back to the cell's model name. */
+  /** Claude CLI model (alias like "haiku", or a Bedrock inference-profile id under Bedrock auth);
+   *  default falls back to the cell's model name. */
   model?: string;
   allowedTools?: string;
   timeoutMs?: number;
   claudeBin?: string;
+  /** Auth/env for the spawned `claude -p` — e.g. Bedrock: `CLAUDE_CODE_USE_BEDROCK=1` + AWS creds +
+   *  `AWS_REGION`. Merged under `ctx.env` (which still wins). */
+  env?: Record<string, string>;
 }
 
 /** Single-quote a shell argument safely. */
@@ -148,7 +152,13 @@ export class DisclosureAdapter implements ExecutionAdapter {
       `--model ${shq(model)} --allowedTools ${shq(tools)} --permission-mode bypassPermissions`;
     if (appendix) cmd += ` --append-system-prompt "$(cat ${dir}/sys.txt)"`;
 
-    const env: Record<string, string> = { NO_COLOR: "1", DISABLE_OMC: "1", OMC_SKIP_HOOKS: "1", ...(ctx.env ?? {}) };
+    const env: Record<string, string> = {
+      NO_COLOR: "1",
+      DISABLE_OMC: "1",
+      OMC_SKIP_HOOKS: "1",
+      ...(this.opts.env ?? {}),
+      ...(ctx.env ?? {}),
+    };
     const start = Date.now();
     const r = await ws.run(cmd, { env, timeoutMs: this.opts.timeoutMs ?? 300_000 });
     const parsed = parseClaudeStream(r.stdout, model);

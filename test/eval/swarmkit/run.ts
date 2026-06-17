@@ -21,6 +21,7 @@ import {
 import { DISCLOSURE_TASKS } from "../disclosure/tasks.js";
 import { STRATEGY_IDS, STRATEGY_LABELS, type StrategyId } from "../disclosure/strategies.js";
 import { disclosureBenchmark, strategyArms, DisclosureAdapter } from "./disclosure-bench.js";
+import { bedrockEnv, bedrockModel } from "./bedrock.js";
 
 const BASELINE: StrategyId = "S0";
 
@@ -36,10 +37,22 @@ function taskRates(results: CellResult[], armId: string): Map<string, number> {
 
 async function main(): Promise<void> {
   const strategyIds = (process.env.EVAL_STRATEGIES?.split(",").map((s) => s.trim()) as StrategyId[]) ?? STRATEGY_IDS;
-  const model = process.env.EVAL_MODEL ?? "haiku";
-  const seeds = (process.env.EVAL_SEEDS?.split(",").map(Number)) ?? [1, 2, 3];
-  const tasks = DISCLOSURE_TASKS;
+  const seeds = process.env.EVAL_SEEDS?.split(",").map(Number) ?? [1, 2, 3];
 
+  // Bedrock by default (cross-region capacity, not the host Max plan); EVAL_BEDROCK=0 → ambient claude auth.
+  const bedrock = process.env.EVAL_BEDROCK !== "0";
+  const alias = process.env.EVAL_MODEL ?? "haiku";
+  const model = bedrock ? bedrockModel(alias) : alias;
+  const adapterEnv = bedrock ? bedrockEnv() : undefined;
+
+  // Optional task subset (bounded/parity runs): EVAL_TASKS=fizzbuzz-ts,lru-cache
+  const only = process.env.EVAL_TASKS?.split(",").map((s) => s.trim());
+  const tasks = only ? DISCLOSURE_TASKS.filter((t) => only.includes(t.id)) : DISCLOSURE_TASKS;
+  if (only && tasks.length !== only.length) {
+    throw new Error(`EVAL_TASKS: unknown task(s); known: ${DISCLOSURE_TASKS.map((t) => t.id).join(", ")}`);
+  }
+
+  process.stderr.write(`[disclosure] ${tasks.length} task(s) × ${strategyIds.length} strateg(ies) × ${seeds.length} seed(s) · model=${model} · bedrock=${bedrock}\n`);
   const benchmark = disclosureBenchmark({ tasks, strategyIds });
   const out = ".eval-cache/swarmkit-disclosure";
   const config: EvalConfig = {
@@ -59,7 +72,7 @@ async function main(): Promise<void> {
     benchmark,
     backend: new InProcessBackend(),
     store: new LocalResultStore(out),
-    adapter: new DisclosureAdapter({ model }),
+    adapter: new DisclosureAdapter({ model, env: adapterEnv, timeoutMs: Number(process.env.EVAL_TIMEOUT ?? 300_000) }),
   });
 
   const report = buildReport(results, config, { baselineArmId: BASELINE, accuracyMetric: "successRate" });
