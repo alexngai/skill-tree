@@ -18,6 +18,9 @@ Thumbs.db
 *.log
 npm-debug.log*
 
+# Eval result caches (content-addressed; resume locally, never commit)
+.eval-cache/
+
 # Environment
 .env
 .env.local
