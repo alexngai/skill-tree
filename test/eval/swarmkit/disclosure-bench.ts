@@ -1,0 +1,168 @@
+/**
+ * Run skill-tree's progressive-disclosure eval through **swarmkit-eval** (skill-tree as a client).
+ * Maps the existing eval onto the package's seams:
+ *   - a disclosure STRATEGY (S0–S8) is an **Arm** (the independent variable);
+ *   - a disclosure TASK is a **cell**; its `verify` spec becomes sealed **checkpoints**
+ *     (filesExist/fileContains → file checks; commandSucceeds → a `cmd` check, with the hidden
+ *     behavioral-test harness seeded via the check's `writeFiles`, post-agent);
+ *   - the SUT is `claude -p` driven by {@link DisclosureAdapter} (DISABLE_OMC, per-cell skill injection);
+ *   - scoring is the built-in `checkpoint` grader; stats/Pareto/harm come from the package.
+ *
+ * Strategies render per-task skill context (the task's oracle skill + distractors), so a strategy is NOT
+ * a static scaffold. We precompute each (task, strategy) system-prompt appendix at `load()` and stash it
+ * in `publicMetadata.appendixByStrategy`; the adapter renders the right one per cell from `arm.id`.
+ *
+ * This is the swarmkit-backed path; the legacy `test/eval/disclosure/{runner,stats,analysis}` harness
+ * stays until a live parity run confirms it (see README).
+ */
+import type {
+  BenchmarkAdapter,
+  EvalTask,
+  Arm,
+  Checkpoint,
+  FileSeed,
+  ExecutionAdapter,
+  PublicCell,
+  RunContext,
+  RawRun,
+} from "swarmkit-eval";
+import { parseClaudeStream, classifyEnvError } from "swarmkit-eval";
+import type { DisclosureTask, VerifySpec } from "../disclosure/tasks.js";
+import { setupStrategy, STRATEGY_LABELS, type StrategyId } from "../disclosure/strategies.js";
+
+export const DISCLOSURE_BENCHMARK_ID = "skilltree-disclosure";
+
+/** A `verify` spec → sealed swarmkit checkpoints. The behavioral harness (`writeFiles`) rides on the
+ *  `cmd` check so it's seeded after the agent finishes (the agent never saw it), then the command runs. */
+export function verifyCheckpoints(v: VerifySpec): Checkpoint[] {
+  const cps: Checkpoint[] = [];
+  let n = 0;
+  for (const path of v.filesExist ?? []) {
+    cps.push({ id: `file:${path}`, weight: 1, check: { type: "fileExists", path } });
+  }
+  for (const { path, pattern } of v.fileContains ?? []) {
+    cps.push({ id: `contains:${path}:${n++}`, weight: 1, check: { type: "fileContains", path, pattern } });
+  }
+  const writeFiles: FileSeed[] | undefined = v.writeFiles?.map((w) => ({ path: w.path, content: w.content }));
+  for (const cmd of v.commandSucceeds ?? []) {
+    cps.push({ id: `cmd:${n++}`, weight: 1, check: { type: "cmd", cmd, writeFiles } });
+  }
+  return cps;
+}
+
+export interface DisclosureBenchOpts {
+  tasks: DisclosureTask[];
+  /** The strategies under test (each becomes an Arm). Default-safe: single-turn ids only. */
+  strategyIds: StrategyId[];
+  /** Distractor skills injected by served/dump strategies (deterministic by count). Default 51. */
+  distractorCount?: number;
+}
+
+interface DisclosurePublicMetadata {
+  /** Index signature so it satisfies `EvalTask.publicMetadata: Record<string, unknown>`. */
+  [k: string]: unknown;
+  difficulty: string;
+  /** strategyId → the system-prompt appendix to inject (rendered offline at load). */
+  appendixByStrategy: Record<string, string>;
+  skillTokensByStrategy: Record<string, number>;
+}
+
+/**
+ * A swarmkit {@link BenchmarkAdapter} for the disclosure eval. `load()` precomputes every (task ×
+ * strategy) appendix (strategies render per-task) into `publicMetadata`, so the adapter is a thin lookup.
+ */
+export function disclosureBenchmark(opts: DisclosureBenchOpts): BenchmarkAdapter {
+  const distractorCount = opts.distractorCount ?? 51;
+  return {
+    id: DISCLOSURE_BENCHMARK_ID,
+    execution: "native",
+    grader: { kind: "checkpoint" },
+    async load(): Promise<EvalTask[]> {
+      const out: EvalTask[] = [];
+      for (const t of opts.tasks) {
+        const appendixByStrategy: Record<string, string> = {};
+        const skillTokensByStrategy: Record<string, number> = {};
+        for (const sid of opts.strategyIds) {
+          const s = await setupStrategy(sid, t, distractorCount);
+          appendixByStrategy[sid] = s.systemPromptAppendix;
+          skillTokensByStrategy[sid] = s.skillContextTokens;
+        }
+        const publicMetadata: DisclosurePublicMetadata = {
+          difficulty: t.difficulty,
+          appendixByStrategy,
+          skillTokensByStrategy,
+        };
+        out.push({ id: t.id, benchmark: DISCLOSURE_BENCHMARK_ID, prompt: t.prompt, publicMetadata, checkpoints: verifyCheckpoints(t.verify) });
+      }
+      return out;
+    },
+  };
+}
+
+/** Strategy ids → swarmkit Arms (the IV). The per-task appendix is applied by {@link DisclosureAdapter}. */
+export function strategyArms(strategyIds: StrategyId[]): Arm[] {
+  return strategyIds.map((id) => ({ id, label: STRATEGY_LABELS[id], scaffold: {} }));
+}
+
+export interface DisclosureAdapterOptions {
+  /** Claude CLI model alias (e.g. "haiku", "sonnet"); default falls back to the cell's model name. */
+  model?: string;
+  allowedTools?: string;
+  timeoutMs?: number;
+  claudeBin?: string;
+}
+
+/** Single-quote a shell argument safely. */
+function shq(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Drives headless `claude -p` for one disclosure cell, injecting the cell's strategy appendix (looked up
+ * from `publicMetadata.appendixByStrategy[arm.id]`) as the system prompt. Mirrors swarmkit's
+ * SandboxedCliAdapter but with the per-cell (per-strategy) appendix. `DISABLE_OMC` is forced (the Run 1–3
+ * OMC confound). Output parsed via the package's stream-json parser.
+ */
+export class DisclosureAdapter implements ExecutionAdapter {
+  readonly id = "disclosure-cli";
+  readonly placement = "backend" as const;
+
+  constructor(private readonly opts: DisclosureAdapterOptions = {}) {}
+
+  async run(cell: PublicCell, ctx: RunContext): Promise<RawRun> {
+    const ws = ctx.workspace;
+    if (!ws) throw new Error("DisclosureAdapter requires a backend-provisioned workspace");
+    const pm = (cell.task.publicMetadata ?? {}) as Partial<DisclosurePublicMetadata>;
+    const appendix = pm.appendixByStrategy?.[cell.arm.id] ?? "";
+    const model = this.opts.model ?? cell.model.name ?? "haiku";
+    const tools = this.opts.allowedTools ?? "Bash Read Write Edit Glob Grep";
+
+    const dir = `.sbx/${cell.arm.id.replace(/[^\w.-]/g, "_")}`;
+    const files: FileSeed[] = [{ path: `${dir}/prompt.txt`, content: cell.task.prompt }];
+    if (appendix) files.push({ path: `${dir}/sys.txt`, content: appendix });
+    await ws.writeFiles(files);
+
+    const claude = this.opts.claudeBin ?? "claude";
+    let cmd =
+      `${claude} -p "$(cat ${dir}/prompt.txt)" --output-format stream-json --verbose ` +
+      `--model ${shq(model)} --allowedTools ${shq(tools)} --permission-mode bypassPermissions`;
+    if (appendix) cmd += ` --append-system-prompt "$(cat ${dir}/sys.txt)"`;
+
+    const env: Record<string, string> = { NO_COLOR: "1", DISABLE_OMC: "1", OMC_SKIP_HOOKS: "1", ...(ctx.env ?? {}) };
+    const start = Date.now();
+    const r = await ws.run(cmd, { env, timeoutMs: this.opts.timeoutMs ?? 300_000 });
+    const parsed = parseClaudeStream(r.stdout, model);
+    const raw: RawRun = {
+      output: parsed.output || r.stdout.slice(0, 2000),
+      workdir: ws.root,
+      usage: parsed.usage,
+      trajectory: parsed.trajectory,
+      durationMs: Date.now() - start,
+    };
+    if (parsed.isError || (r.exitCode !== 0 && !parsed.sawResult)) {
+      const envErr = classifyEnvError(`${parsed.output} ${r.stderr}`, r.timedOut === true);
+      if (envErr) raw.envError = envErr;
+    }
+    return raw;
+  }
+}
