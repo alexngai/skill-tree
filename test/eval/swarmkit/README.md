@@ -65,7 +65,18 @@ S4/S5 are **not** the harness-driven env-loop archetype (that's for ALFWorld/τ-
 task's skills) and adds `--mcp-config --strict-mcp-config` + the MCP tools to the allow-list. The per-task
 MCP config is precomputed at `load()` into `publicMetadata.mcpByStrategy`.
 
-**Live-validated** (2026-06-17): `EVAL_STRATEGIES=S4 EVAL_TASKS=lru-cache` on Bedrock-haiku → the MCP
-server spawned + connected (0 env-errors) and the task was solved. Confirming the agent actually *expands*
-skills (vs solving directly) is a follow-up via the MCP trace (`EVAL_MCP_TRACE_FILE`), foldable into
-`score.metrics` through swarmkit-eval's `metricsOf` hook.
+**Live-validated** (2026-06-17): `EVAL_STRATEGIES=S4` on Bedrock-haiku across `lru-cache`,
+`dependency-resolver`, `wire-protocol` → the MCP server connects (0 env-errors) and every task is solved.
+
+`disclosureBenchmark.metricsOf(raw)` folds disclosure-tool-use diagnostics from the agent's trajectory
+into `score.metrics` (→ per-arm CIs in the report's **Metrics** table): `toolCalls`, `mcpToolCalls`,
+`mcpExpandCalls`, `mcpBrowseCalls`. It never affects pass/fail — it answers *"did the agent actually
+expand, or solve directly?"*
+
+The finding: across those three tasks **`mcpExpandCalls = 0`** — haiku solves each one directly from the
+skill summaries already in the system-prompt appendix and never drills into a skill via the MCP. The tools
+*are* reachable: a probe that explicitly instructs `list_skills` + `expand_skill` connects
+(`status: "connected"`) and the server-side trace (`EVAL_MCP_TRACE_FILE`) records the `expand` on the
+oracle skill. So the `0` is a genuine behavioral signal, not plumbing — **an S4 "success" on a familiar
+task is *not* evidence the expand mechanism was exercised**, which is exactly the gap this diagnostic
+closes. (The single-turn arms have no MCP, so they report `0` trivially.)

@@ -21,7 +21,8 @@ import {
 } from "swarmkit-eval";
 import type { Skill } from "../../../src/types.js";
 import type { DisclosureTask } from "../disclosure/tasks.js";
-import { disclosureBenchmark, strategyArms, verifyCheckpoints } from "./disclosure-bench.js";
+import type { RawRun, TraceEvent } from "swarmkit-eval";
+import { disclosureBenchmark, strategyArms, verifyCheckpoints, metricsOf } from "./disclosure-bench.js";
 
 function skill(id: string): Skill {
   return {
@@ -89,6 +90,22 @@ describe("skill-tree disclosure eval on swarmkit-eval (offline plumbing)", () =>
     expect(pm.mcpByStrategy?.S4).toBeDefined(); // S4 → a skill-serving MCP config (the agent expands on demand)
     expect(pm.mcpByStrategy!.S4.strategyId).toBe("S4");
     expect(pm.mcpByStrategy!.S4.skills.length).toBeGreaterThan(0); // oracle + distractors served via MCP
+  });
+
+  it("metricsOf counts the agent's MCP disclosure-tool calls from the trajectory", () => {
+    const tool = (name: string): TraceEvent => ({ type: "tool", ts: 0, name, input: {} });
+    const raw: RawRun = {
+      output: "",
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      durationMs: 1,
+      trajectory: [
+        tool("Bash"),
+        tool("mcp__skill-tree-eval__expand_skill"),
+        tool("mcp__skill-tree-eval__expand_skill"),
+        tool("mcp__skill-tree-eval__browse_catalog"),
+      ],
+    };
+    expect(metricsOf(raw)).toMatchObject({ toolCalls: 4, mcpToolCalls: 3, mcpExpandCalls: 2, mcpBrowseCalls: 1 });
   });
 
   it("runs the strategy×task matrix, grades checkpoints, and computes harm vs S0", async () => {

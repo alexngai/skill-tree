@@ -58,6 +58,23 @@ export function verifyCheckpoints(v: VerifySpec): Checkpoint[] {
   return cps;
 }
 
+/**
+ * Disclosure-tool-use diagnostics from the agent's trajectory: how many MCP skill tools it called
+ * (`expand_skill`, `browse_catalog`). For the S4/S5 multi-turn arms this is the "did the agent actually
+ * expand, or just solve directly?" signal; the single-turn arms have no MCP tools so it's 0.
+ */
+export function metricsOf(raw: RawRun): Record<string, number> {
+  const tools = raw.trajectory.filter((e) => e.type === "tool");
+  const mcp = (suffix?: string) =>
+    tools.filter((e) => e.type === "tool" && (suffix ? e.name === `mcp__skill-tree-eval__${suffix}` : e.name.startsWith("mcp__skill-tree-eval__"))).length;
+  return {
+    toolCalls: tools.length,
+    mcpToolCalls: mcp(),
+    mcpExpandCalls: mcp("expand_skill"),
+    mcpBrowseCalls: mcp("browse_catalog"),
+  };
+}
+
 export interface DisclosureBenchOpts {
   tasks: DisclosureTask[];
   /** The strategies under test (each becomes an Arm). Single-turn (S0–S3, S6–S8) inject into the system
@@ -88,6 +105,10 @@ export function disclosureBenchmark(opts: DisclosureBenchOpts): BenchmarkAdapter
     id: DISCLOSURE_BENCHMARK_ID,
     execution: "native",
     grader: { kind: "checkpoint" },
+    // Disclosure-tool-use diagnostics (the opentasks `metricsOf` pattern): derive MCP-tool-use scalars
+    // from the agent's trajectory → fold into score.metrics → per-arm CIs. Answers "did the S4/S5 agent
+    // actually expand skills, or solve directly?" — never affects pass/fail. 0 for the single-turn arms.
+    metricsOf,
     async load(): Promise<EvalTask[]> {
       const out: EvalTask[] = [];
       for (const t of opts.tasks) {
