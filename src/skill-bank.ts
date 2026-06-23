@@ -53,7 +53,6 @@ import type {
 export interface SkillBankConfig {
   /** Storage configuration */
   storage?:
-    | StorageAdapter
     | { type: 'memory' }
     | { basePath: string; openSkillsCompatible?: boolean };
   /** Namespace configuration for multi-tier skill trees */
@@ -120,11 +119,7 @@ export class SkillBank {
     this.hookRegistry = config.hookRegistry ?? new HookRegistry();
 
     // Initialize storage
-    if (config.storage && 'saveSkill' in config.storage) {
-      // A pre-constructed StorageAdapter instance (e.g. NodeSqliteStorageAdapter
-      // for a cross-runtime, single-binary-friendly SQLite store).
-      this.storage = config.storage;
-    } else if (config.storage && 'type' in config.storage && config.storage.type === 'memory') {
+    if (config.storage && 'type' in config.storage && config.storage.type === 'memory') {
       this.storage = new MemoryStorageAdapter();
     } else if (config.storage && 'basePath' in config.storage) {
       this.basePath = config.storage.basePath;
