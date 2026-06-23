@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 // Main orchestrator
 export {
@@ -62,8 +62,14 @@ export type {
 export {
   MemoryStorageAdapter,
   CachedStorageAdapter,
+  SQLiteStorageAdapter,
+  NodeSqliteStorageAdapter,
   migrateStorage,
+  type SQLiteStorageConfig,
   type CachedStorageConfig,
+  type SqliteDatabase,
+  type SqliteStatement,
+  type SqliteRunResult,
   type MigrationOptions,
   type MigrationResult,
   type MigrationProgressItem,

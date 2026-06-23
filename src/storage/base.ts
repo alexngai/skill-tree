@@ -183,11 +183,24 @@ export abstract class BaseStorageAdapter implements StorageAdapter {
       }
     }
 
+    // Only the distinct query terms that actually occur in the corpus are
+    // required; a term absent from every document would otherwise make every
+    // doc fail the AND check and return zero results.
+    const requiredTerms = [...new Set(queryTerms)].filter(qt => (df.get(qt) ?? 0) > 0);
+
     const scored = docs.map(doc => {
       let score = 0;
       const tf = new Map<string, number>();
       for (const t of doc.terms) {
         tf.set(t, (tf.get(t) ?? 0) + 1);
+      }
+
+      // AND semantics: a document must contain every required query term.
+      // BM25 alone scores docs that match only a subset, which would surface
+      // partial matches; gate on full coverage before scoring.
+      const matchesAll = requiredTerms.every(qt => (tf.get(qt) ?? 0) > 0);
+      if (!matchesAll) {
+        return { skill: doc.skill, score: 0 };
       }
 
       for (const qt of queryTerms) {

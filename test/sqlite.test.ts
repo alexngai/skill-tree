@@ -6,7 +6,8 @@ import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { SQLiteStorageAdapter } from '../src/storage/sqlite.js';
+import { SQLiteStorageAdapter, type SQLiteStorageConfig } from '../src/storage/sqlite.js';
+import { NodeSqliteStorageAdapter } from '../src/storage/node-sqlite.js';
 import type { Skill } from '../src/types.js';
 
 // Test utilities
@@ -69,9 +70,16 @@ function cleanup() {
   fs.mkdirSync(testDbDir, { recursive: true });
 }
 
-async function runTests() {
+async function runTests(
+  makeAdapter: (config: SQLiteStorageConfig) => SQLiteStorageAdapter,
+  label: string,
+) {
+  // Reset counters so each parametrized run is scored independently.
+  testCount = 0;
+  passedCount = 0;
+
   console.log('========================================');
-  console.log('SQLite Storage Adapter Tests');
+  console.log(`SQLite Storage Adapter Tests (${label})`);
   console.log('========================================\n');
 
   // Clean up before tests
@@ -83,7 +91,7 @@ async function runTests() {
   console.log('Initialization:');
 
   await test('creates database file', async () => {
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
     assert(fs.existsSync(testDbPath), 'Database file should exist');
     adapter.close();
@@ -91,7 +99,7 @@ async function runTests() {
 
   await test('creates database in nested directory', async () => {
     const nestedPath = path.join(os.tmpdir(), `skill-tree-sqlite-nested-test-${Date.now()}`, 'nested', 'dir', 'test.db');
-    const adapter = new SQLiteStorageAdapter({ dbPath: nestedPath });
+    const adapter = makeAdapter({ dbPath: nestedPath });
     await adapter.initialize();
     assert(fs.existsSync(nestedPath), 'Database file should exist');
     adapter.close();
@@ -100,7 +108,7 @@ async function runTests() {
   });
 
   await test('throws if operations called before initialize', async () => {
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     let threw = false;
     try {
       await adapter.listSkills();
@@ -117,7 +125,7 @@ async function runTests() {
 
   await test('saves and retrieves skill', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill = createTestSkill('crud-test-1');
@@ -133,7 +141,7 @@ async function runTests() {
 
   await test('updates existing skill', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill = createTestSkill('update-test');
@@ -152,7 +160,7 @@ async function runTests() {
 
   await test('lists all skills', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     await adapter.saveSkill(createTestSkill('list-1'));
@@ -167,7 +175,7 @@ async function runTests() {
 
   await test('deletes skill', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     await adapter.saveSkill(createTestSkill('delete-test'));
@@ -185,7 +193,7 @@ async function runTests() {
 
   await test('returns null for non-existent skill', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill = await adapter.getSkill('non-existent');
@@ -196,7 +204,7 @@ async function runTests() {
 
   await test('returns false when deleting non-existent skill', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const deleted = await adapter.deleteSkill('non-existent');
@@ -212,7 +220,7 @@ async function runTests() {
 
   await test('filters by status', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const active = { ...createTestSkill('filter-active'), status: 'active' as const };
@@ -235,7 +243,7 @@ async function runTests() {
 
   await test('filters by author', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill1 = { ...createTestSkill('author-1'), author: 'alice' };
@@ -253,7 +261,7 @@ async function runTests() {
 
   await test('filters by tags', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill1 = { ...createTestSkill('tag-1'), tags: ['react', 'frontend'] };
@@ -272,7 +280,7 @@ async function runTests() {
 
   await test('filters by date range', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const oldSkill = {
@@ -303,7 +311,7 @@ async function runTests() {
 
   await test('retrieves specific version', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const v1 = createTestSkill('version-test');
@@ -323,7 +331,7 @@ async function runTests() {
 
   await test('gets version history', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const v1 = createTestSkill('history-test');
@@ -346,7 +354,7 @@ async function runTests() {
 
   await test('deletes specific version', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const v1 = createTestSkill('delete-version');
@@ -371,7 +379,7 @@ async function runTests() {
 
   await test('tracks lineage', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill = createTestSkill('lineage-test');
@@ -386,7 +394,7 @@ async function runTests() {
 
   await test('records forks', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const original = createTestSkill('original');
@@ -413,7 +421,7 @@ async function runTests() {
 
   await test('searches skills with FTS', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath, enableFTS: true });
+    const adapter = makeAdapter({ dbPath: testDbPath, enableFTS: true });
     await adapter.initialize();
 
     const skill1 = {
@@ -445,7 +453,7 @@ async function runTests() {
 
   await test('searches by problem field', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath, enableFTS: true });
+    const adapter = makeAdapter({ dbPath: testDbPath, enableFTS: true });
     await adapter.initialize();
 
     const skill = {
@@ -462,7 +470,7 @@ async function runTests() {
 
   await test('search returns empty for no matches', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath, enableFTS: true });
+    const adapter = makeAdapter({ dbPath: testDbPath, enableFTS: true });
     await adapter.initialize();
 
     await adapter.saveSkill(createTestSkill('no-match'));
@@ -480,7 +488,7 @@ async function runTests() {
 
   await test('gets tag counts', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     await adapter.saveSkill({ ...createTestSkill('tag-count-1'), tags: ['react', 'frontend'] });
@@ -497,7 +505,7 @@ async function runTests() {
 
   await test('gets status counts', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     await adapter.saveSkill({ ...createTestSkill('status-1'), status: 'active' });
@@ -518,7 +526,7 @@ async function runTests() {
 
   await test('exports all skills', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     await adapter.saveSkill(createTestSkill('export-1'));
@@ -532,7 +540,7 @@ async function runTests() {
 
   await test('imports skills', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skills = [
@@ -558,7 +566,7 @@ async function runTests() {
 
   await test('handles skill with optional fields', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill: Skill = {
@@ -583,7 +591,7 @@ async function runTests() {
 
   await test('handles skill with empty arrays', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill: Skill = {
@@ -602,7 +610,7 @@ async function runTests() {
 
   await test('handles special characters in content', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    const adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
 
     const skill: Skill = {
@@ -625,13 +633,13 @@ async function runTests() {
     cleanup();
 
     // First session
-    let adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    let adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
     await adapter.saveSkill(createTestSkill('reopen-test'));
     adapter.close();
 
     // Second session
-    adapter = new SQLiteStorageAdapter({ dbPath: testDbPath });
+    adapter = makeAdapter({ dbPath: testDbPath });
     await adapter.initialize();
     const skill = await adapter.getSkill('reopen-test');
     assert(skill !== null, 'Skill should persist across sessions');
@@ -640,7 +648,7 @@ async function runTests() {
 
   await test('works with WAL mode disabled', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({
+    const adapter = makeAdapter({
       dbPath: testDbPath,
       walMode: false,
     });
@@ -655,7 +663,7 @@ async function runTests() {
 
   await test('works with FTS disabled', async () => {
     cleanup();
-    const adapter = new SQLiteStorageAdapter({
+    const adapter = makeAdapter({
       dbPath: testDbPath,
       enableFTS: false,
     });
@@ -683,11 +691,25 @@ async function runTests() {
   return testCount === passedCount ? 0 : 1;
 }
 
-describe('Sqlite', () => {
+// Run the identical scenario suite against both drivers. The two adapters
+// share all logic (NodeSqliteStorageAdapter only swaps the underlying driver),
+// so passing the same tests is the parity guarantee.
+describe('Sqlite (better-sqlite3)', () => {
   it('passes all tests', { timeout: 60000 }, async () => {
-    const result = await runTests();
-    if (typeof result === 'number') {
-      expect(result).toBe(0);
-    }
+    const result = await runTests(
+      (config) => new SQLiteStorageAdapter(config),
+      'better-sqlite3',
+    );
+    expect(result).toBe(0);
+  });
+});
+
+describe('Sqlite (node:sqlite)', () => {
+  it('passes all tests', { timeout: 60000 }, async () => {
+    const result = await runTests(
+      (config) => new NodeSqliteStorageAdapter(config),
+      'node:sqlite',
+    );
+    expect(result).toBe(0);
   });
 });

@@ -2,10 +2,10 @@
  * SQLite storage adapter with full-text search
  */
 
-import Database, { type Database as DatabaseType } from 'better-sqlite3';
 import * as path from 'path';
 import * as fs from 'fs';
 import { BaseStorageAdapter } from './base.js';
+import type { SqliteDatabase } from './sqlite-driver.js';
 import type {
   Skill,
   SkillFilter,
@@ -25,6 +25,12 @@ export interface SQLiteStorageConfig {
   walMode?: boolean;
   /** Enable full-text search (default: true) */
   enableFTS?: boolean;
+  /**
+   * Milliseconds to wait for a write lock before failing with SQLITE_BUSY
+   * (default: 5000). Matters when multiple processes share one DB file.
+   * Set to 0 to disable.
+   */
+  busyTimeoutMs?: number;
 }
 
 // Schema version for migrations
@@ -34,7 +40,7 @@ const SCHEMA_VERSION = 3;
  * SQLite storage adapter for skill-tree
  */
 export class SQLiteStorageAdapter extends BaseStorageAdapter {
-  private db: DatabaseType | null = null;
+  private db: SqliteDatabase | null = null;
   private config: SQLiteStorageConfig;
 
   constructor(config: SQLiteStorageConfig) {
@@ -42,6 +48,7 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
     this.config = {
       walMode: true,
       enableFTS: true,
+      busyTimeoutMs: 5000,
       ...config,
     };
   }
@@ -53,8 +60,10 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    // Open database
-    this.db = new Database(this.config.dbPath);
+    // Open database via the (overridable) driver factory. Drivers are
+    // loaded lazily so this class can be imported — and subclassed, e.g.
+    // NodeSqliteStorageAdapter — without eagerly pulling in better-sqlite3.
+    this.db = await this.openDatabase(this.config.dbPath);
 
     // Enable WAL mode for better concurrent performance
     if (this.config.walMode) {
@@ -64,6 +73,13 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
     // Enable foreign keys
     this.db.pragma('foreign_keys = ON');
 
+    // Wait (rather than immediately erroring with SQLITE_BUSY) when another
+    // connection holds a write lock — important when the orchestrator and
+    // worker processes share one skills DB file.
+    if (this.config.busyTimeoutMs && this.config.busyTimeoutMs > 0) {
+      this.db.pragma(`busy_timeout = ${this.config.busyTimeoutMs}`);
+    }
+
     // Create schema
     this.createSchema();
 
@@ -71,6 +87,17 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
     this.runMigrations();
 
     this.initialized = true;
+  }
+
+  /**
+   * Open the underlying SQLite database. Defaults to better-sqlite3, loaded
+   * lazily so the native addon is only required when this adapter is actually
+   * used. Subclasses (e.g. {@link NodeSqliteStorageAdapter}) override this to
+   * supply a different, cross-runtime driver.
+   */
+  protected async openDatabase(dbPath: string): Promise<SqliteDatabase> {
+    const { default: Database } = await import('better-sqlite3');
+    return new Database(dbPath) as unknown as SqliteDatabase;
   }
 
   private createSchema(): void {
@@ -340,7 +367,7 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
    * so we only copy columns that exist on both sides.
    */
   private rebuildSkillsTableWithoutMetrics(
-    db: DatabaseType,
+    db: SqliteDatabase,
     existingCols: Array<{ name: string }>,
   ): void {
     const NEW_SCHEMA_COLUMNS = [
@@ -399,7 +426,7 @@ export class SQLiteStorageAdapter extends BaseStorageAdapter {
     }
   }
 
-  private getDb(): DatabaseType {
+  private getDb(): SqliteDatabase {
     if (!this.db) {
       throw new Error('Database not initialized. Call initialize() first.');
     }
