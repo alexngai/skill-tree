@@ -159,6 +159,13 @@ async function setupE2EEnvironment(): Promise<{
   await fs.writeFile(path.join(E2E_AGENT1_DIR, 'README.md'), '# Shared Skills Repo\n');
   execSync('git add .', { cwd: E2E_AGENT1_DIR, stdio: 'ignore' });
   execSync('git commit -m "Initial commit"', { cwd: E2E_AGENT1_DIR, stdio: 'ignore' });
+  // Force the local branch name to "master" so the push below is deterministic
+  // regardless of the host's git `init.defaultBranch` setting. An empty bare
+  // clone inherits that host default for its initial branch, which may be
+  // "main" on some machines and "master" on others — without this the
+  // `git push -u origin master` could fail with "src refspec master does not
+  // match any".
+  execSync('git branch -M master', { cwd: E2E_AGENT1_DIR, stdio: 'ignore' });
   execSync('git push -u origin master', { cwd: E2E_AGENT1_DIR, stdio: 'ignore' });
 
   // Rename master to main for consistency

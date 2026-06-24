@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 // Main orchestrator
 export {
@@ -62,8 +62,10 @@ export type {
 export {
   MemoryStorageAdapter,
   CachedStorageAdapter,
+  FilesystemStorageAdapter,
   migrateStorage,
   type CachedStorageConfig,
+  type FilesystemStorageConfig,
   type MigrationOptions,
   type MigrationResult,
   type MigrationProgressItem,
