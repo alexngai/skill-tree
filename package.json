@@ -1,6 +1,6 @@
 {
   "name": "skill-tree",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Library for managing agent skill versions and evolution - extract, iterate, and adapt skills from agent trajectories",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
