@@ -13,7 +13,6 @@ src/
 ├── index.ts              # Main exports (barrel)
 ├── skill-bank.ts         # Main orchestrator (SkillBank class)
 ├── types.ts              # Core type definitions
-├── adapters/             # Session format adapters (Claude Code, OpenAI, etc.) — standalone utilities, not wired into SkillBank
 ├── storage/              # Storage adapters (memory, cached filesystem+SQLite)
 ├── versioning/           # Lineage tracking, version management, skill merging
 ├── hooks/                # Event hooks and hook registry
@@ -35,6 +34,8 @@ A reusable piece of knowledge with:
 - `description`: Short summary for discovery
 - `instructions`: Free-form markdown body (the SKILL.md content)
 - Semantic versioning and lineage tracking
+
+skill-tree does **not** track per-skill usage metrics (`usageCount`, `successRate`, etc. were removed in 0.2.0 — never updated by any code path here). Live usage tracking belongs to systems that observe agents running, e.g. `cognitive-core`. See `README.md` ("Metrics ownership") and `CHANGELOG.md` for the migration guide.
 
 ### SkillBank
 Main orchestrator. Unified interface for CRUD, versioning, serving, sync, and federation. Created via `createSkillBank(config)`.
@@ -61,9 +62,9 @@ an OpenSkills SKILL.md document → `Skill` with consistent id/tag/status resolu
   import <dir|file.md>` (auto-detected, or forced with `--skill-md`).
 - **SkillNet** (`src/services/skillnet.ts`): `SkillNetClient` searches the public SkillNet
   index, fetches each result's SKILL.md from GitHub raw, and imports it. CLI: `skill-tree
-  skillnet search|import`. Network only; no dependency on the optional `scraper/` package.
+  skillnet search|import`. Network only; no dependency on the sibling `skill-tree-indexer` project.
 - **Indexer JSON export** (`src/import/converter.ts`): `convertIndexerSkill()` /
-  `parseIndexerExport()` for the scraper's export format. CLI: `skill-tree import <file.json>`.
+  `parseIndexerExport()` for the indexer's export format. CLI: `skill-tree import <file.json>`.
 
 ### Materializer
 Agent-discoverable skill output following the [Agent Skills standard](https://agentskills.io). Configured via `materialization` in `SkillBankConfig`:
@@ -88,33 +89,17 @@ Federation:    federation (getter → FederationManager)
 ## Development Commands
 
 ```bash
-# Build
-npm run build
-
-# Run all tests
-npm test
-
-# Run specific test file
-npx vitest run test/skill-bank.test.ts
-
-# Type check
-npx tsc --noEmit
+npm run build              # tsup build (cjs + esm + .d.ts)
+npm test                   # vitest run (full suite)
+npx vitest run test/skill-bank.test.ts   # single test file
+npm run lint                # tsc --noEmit (type check only, no emit)
 ```
+
+Live agent E2E tests (`test/live-agent.test.ts`) spawn a real `claude` CLI process and are skipped by default. Set `RUN_LIVE_AGENT_TESTS=1` to enable (needs the `claude` CLI installed and authenticated); optional `LIVE_AGENT_MODEL` (default `haiku`) and `LIVE_AGENT_TIMEOUT` env vars.
 
 ## Testing Patterns
 
-Tests use vitest with a custom test harness. Each test file wraps suites in `describe()/it()`:
-
-```typescript
-describe('My Feature', () => {
-  it('passes all tests', async () => {
-    const failed = await runTests();
-    expect(failed).toBe(0);
-  });
-});
-```
-
-Test utilities in `test/utils.ts`: `suite()`, `test()`, `assertEqual()`, `assertTrue()`, `assertNotNull()`, etc.
+Tests use vitest. Each test file wraps suites in `describe()/it()`. Shared assertion helpers live in `test/utils.ts` (`suite()`, `test()`, `assertEqual()`, `assertTrue()`, `assertNotNull()`, etc.) for tests ported from a pre-vitest harness (`npm run test:legacy` runs the older `test/run-all.ts` variant directly via `tsx`).
 
 ## Important Files
 
@@ -140,10 +125,12 @@ Test utilities in `test/utils.ts`: `suite()`, `test()`, `assertEqual()`, `assert
 
 ## Known Pre-existing Type Errors
 
-`src/config/loader.ts` and `src/services/sync.ts` have type errors that predate recent refactors. These don't affect test runs.
+`src/config/loader.ts` and `src/services/sync.ts` have type errors that predate recent refactors (surfaced by `npm run lint` / `npx tsc --noEmit`). These don't affect test runs.
 
-## References
+## Related Projects
 
 - [OpenSkills](https://github.com/numman-ali/openskills): Skill format inspiration
 - [Claudeception](https://github.com/blader/Claudeception): Quality gates concept
 - [SkillNet](https://github.com/zjunlp/SkillNet): Public skill index; import interop target (`src/services/skillnet.ts`)
+- `skill-tree-indexer` (in `scraper/`): companion AI-powered GitHub skills indexer with hierarchical taxonomy; produces the JSON export format consumed by `src/import/converter.ts`
+- `cognitive-core`: sibling project that owns live per-skill usage metrics (see Core Concepts above)

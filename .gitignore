@@ -28,3 +28,8 @@ npm-debug.log*
 .omc/references/
 references/
 .omc/
+
+# agent trajectory dumps (never commit — may contain live keys)
+# dirs look like NN/<hash>/N/{full.jsonl,context.md,prompt.txt,metadata.json}
+**/full.jsonl
+[0-9a-f][0-9a-f]/[0-9a-f]*/
