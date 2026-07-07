@@ -1,18 +1,22 @@
 # Agent Instructions
 
-<!-- SWARMKIT-WIKI:START -->
-## SwarmKit Ecosystem Knowledge Base
+**skill-tree** is a TypeScript library for versioned skill storage, evolution (fork/merge/rollback), a dynamic-loadout serving layer, AGENTS.md generation/sync, git-based multi-agent sync, and cross-repo federation for AI agent skills. Main entry point is `SkillBank`, created via `createSkillBank(config)` (see `src/skill-bank.ts`).
 
-This repository participates in the SwarmKit ecosystem. Before changing architecture, package boundaries, cross-repo integrations, protocols, task/dispatch behavior, memory/learning flows, workspace/git behavior, or agent orchestration semantics, query the shared knowledge base:
+## Build & test
 
-```sh
-node /Users/alexngai/GitHub/swarmkit-wiki/scripts/query-knowledge.mjs context --cwd "$PWD"
-node /Users/alexngai/GitHub/swarmkit-wiki/scripts/query-knowledge.mjs repo skill-tree
-node /Users/alexngai/GitHub/swarmkit-wiki/scripts/query-knowledge.mjs interactions skill-tree
-node /Users/alexngai/GitHub/swarmkit-wiki/scripts/query-knowledge.mjs search "<concept>"
+```bash
+npm run build   # tsup build (cjs + esm + .d.ts)
+npm test        # vitest run (full suite)
+npm run lint    # tsc --noEmit (type check only)
 ```
 
-Canonical ecosystem memory lives at `/Users/alexngai/GitHub/swarmkit-wiki`.
+Live agent E2E tests (`test/live-agent.test.ts`) are opt-in: set `RUN_LIVE_AGENT_TESTS=1` (requires an authenticated `claude` CLI).
 
-When this repo changes knowledge that should persist across agents, update the relevant wiki article, semantic model, raw snapshot, graph artifact, or cross-repo interaction data in `swarmkit-wiki`. Do not treat this repo's local `.understand-anything/` cache as canonical; graph artifacts are centralized in `swarmkit-wiki/.understand-anything/graphs/`.
-<!-- SWARMKIT-WIKI:END -->
+## Conventions
+
+- TypeScript strict mode, ES modules — use `.js` extensions in relative imports even though source is `.ts`.
+- JSDoc comments on public APIs; prefer `interface` over `type` aliases for extensibility.
+- `src/config/loader.ts` and `src/services/sync.ts` have known pre-existing type errors that don't affect test runs.
+- skill-tree does not track live per-skill usage metrics (removed in 0.2.0) — that responsibility belongs to consuming systems (e.g. `cognitive-core`).
+
+See `CLAUDE.md` for the full architecture guide.
