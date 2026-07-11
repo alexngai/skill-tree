@@ -50,20 +50,21 @@ async function setupGitRepo() {
   // Clone it as working repo
   execSync(`git clone "${REMOTE_DIR}" "${REPO_DIR}"`, { stdio: 'pipe' });
 
+  // Configure a repo-local identity so commits work on CI runners that have no
+  // global git user configured. This applies to SyncManager's own commits too,
+  // since they run with cwd = REPO_DIR.
+  execSync('git config user.email "test@test.com"', { cwd: REPO_DIR, stdio: 'pipe' });
+  execSync('git config user.name "Test"', { cwd: REPO_DIR, stdio: 'pipe' });
+
   // Create initial commit in working repo so we have a branch
   const dummyFile = path.join(REPO_DIR, '.gitkeep');
   await fs.writeFile(dummyFile, '');
-  execSync('git add . && git commit -m "init"', {
-    cwd: REPO_DIR,
-    stdio: 'pipe',
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: 'Test',
-      GIT_AUTHOR_EMAIL: 'test@test.com',
-      GIT_COMMITTER_NAME: 'Test',
-      GIT_COMMITTER_EMAIL: 'test@test.com',
-    },
-  });
+  execSync('git add . && git commit -m "init"', { cwd: REPO_DIR, stdio: 'pipe' });
+
+  // Normalize the branch to `main` regardless of the runner's
+  // init.defaultBranch (git still defaults to `master` when unconfigured, which
+  // made `git push origin main` fail on CI).
+  execSync('git branch -M main', { cwd: REPO_DIR, stdio: 'pipe' });
   execSync('git push origin main', { cwd: REPO_DIR, stdio: 'pipe' });
 }
 
