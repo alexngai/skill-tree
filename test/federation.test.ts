@@ -1277,7 +1277,7 @@ await test('requires filesystem storage for federation', async () => {
 
   let threw = false;
   try {
-    await memoryBank.addRemote('team', {
+    await memoryBank.federation.addRemote('team', {
       url: '/some/path',
       access: 'read-only',
     });
@@ -1289,13 +1289,14 @@ await test('requires filesystem storage for federation', async () => {
 });
 
 // Print Summary
-printSummary();
+return printSummary();
 
 } // end runTests
 
 // Vitest wrapper
 describe('Federation', () => {
   it('passes all tests', async () => {
-    await runTests();
+    const failed = await runTests();
+    expect(failed).toBe(0);
   });
 });

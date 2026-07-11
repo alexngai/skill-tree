@@ -745,7 +745,7 @@ export class SkillBank {
   get federation(): FederationManager {
     if (!this.federationManager) {
       throw new Error(
-        'Federation requires a basePath. Configure storage: { basePath: "..." }'
+        'Federation requires filesystem storage. Configure storage: { basePath: "..." }'
       );
     }
     return this.federationManager;
