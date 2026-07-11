@@ -31,6 +31,7 @@ import {
   discoverSkills,
   type DiscoveredSkill,
 } from '../federation/skilltree-config.js';
+import { assertSafeSkillId, assertWithinBase } from '../utils/skill-id.js';
 
 /**
  * Configuration for filesystem storage
@@ -114,7 +115,9 @@ export class FilesystemStorageAdapter extends BaseStorageAdapter {
   async saveSkill(skill: Skill): Promise<void> {
     this.ensureInitialized();
 
+    assertSafeSkillId(skill.id);
     const skillDir = path.join(this.skillsDir, skill.id);
+    assertWithinBase(this.skillsDir, skillDir);
     await fs.mkdir(skillDir, { recursive: true });
 
     // Save main skill file

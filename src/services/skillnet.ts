@@ -17,7 +17,20 @@ import type { Skill } from '../types.js';
 import type { SkillBank } from '../skill-bank.js';
 import { skillFromSkillMd } from '../import/skill-from-md.js';
 
-/** Default public SkillNet search API base. */
+/**
+ * Default public SkillNet search API base.
+ *
+ * Security note: the public SkillNet endpoint is served over plaintext HTTP —
+ * it does not currently present a valid TLS certificate for this hostname, so
+ * defaulting to `https://` would break search. Search traffic is therefore
+ * unencrypted and tamperable by a network attacker. Impact is bounded because
+ * imported skills must resolve to a `github.com` URL before their SKILL.md is
+ * fetched (see `parseGitHubUrl`), and the optional `GITHUB_TOKEN` is only ever
+ * sent to `raw.githubusercontent.com` / `api.github.com` — never to this host.
+ * Still, a MITM can influence which skills are returned. Override with a
+ * trusted HTTPS endpoint via the `SKILLNET_API_URL` env var (or the client's
+ * `apiUrl` option) when running on untrusted networks.
+ */
 export const DEFAULT_SKILLNET_API = 'http://api-skillnet.openkg.cn/v1';
 
 /**
