@@ -491,6 +491,24 @@ TypeScript with ES modules requires explicit .js extensions in imports.
 Run `tsc` and verify no module resolution errors.
 ```
 
+## Known Limitations
+
+A couple of sync/federation paths currently take a deliberately simple approach:
+
+- **Federation upstream merges don't detect conflicts.** When a local skill and
+  its upstream have both diverged, `federation.checkUpstream()` /
+  `updateFromUpstream` performs a simple field-level merge and reports
+  `hadConflicts: false` — it does not yet surface a true three-way conflict.
+  Review upstream updates before relying on them for skills you've edited
+  locally. (`src/federation/federation-manager.ts`)
+- **The hierarchical-sync `merge` conflict strategy is a no-op.** For
+  cross-tier skill-id conflicts, the `'merge'` resolution mode is not yet
+  implemented (it leaves both skills untouched). Use the `promote` or
+  `delete-lower` strategies for deterministic resolution in the meantime.
+  (`src/sync/hierarchical-sync-adapter.ts`)
+
+Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
-MIT
+[MIT](LICENSE)
