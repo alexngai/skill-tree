@@ -71,6 +71,16 @@ export interface SyncStatusSummary {
 export type ConflictResolution = 'local' | 'remote' | 'manual';
 
 /**
+ * Relevant fields of the GitHub Contents API response
+ * @see https://docs.github.com/en/rest/repos/contents
+ */
+interface GitHubContentsResponse {
+  sha: string;
+  content?: string;
+  encoding?: string;
+}
+
+/**
  * Sync service configuration
  */
 export interface SyncServiceConfig {
@@ -272,7 +282,7 @@ export class SyncService {
       throw new Error(`GitHub API error: ${response.status}`);
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as GitHubContentsResponse;
     const etag = response.headers.get('etag') || data.sha;
 
     // Try to extract version from content

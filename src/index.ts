@@ -10,7 +10,13 @@
  * @packageDocumentation
  */
 
-export const VERSION = "0.3.0";
+// Injected at build time from package.json's `version` (see tsup.config.ts's
+// `define`), so `npm version` bumps stay in sync automatically. Falls back to a
+// dev sentinel when running straight from source (tests / tsx), where the
+// build-time define isn't applied.
+declare const __SKILLTREE_VERSION__: string | undefined;
+export const VERSION: string =
+  typeof __SKILLTREE_VERSION__ === "string" ? __SKILLTREE_VERSION__ : "0.0.0-dev";
 
 // Main orchestrator
 export {

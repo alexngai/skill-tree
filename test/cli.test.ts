@@ -152,7 +152,12 @@ async function runTests() {
   await test('--version shows version', () => {
     const { stdout, exitCode } = runCli('--version');
     assertEqual(exitCode, 0);
-    assertContains(stdout, '0.3.0');
+    // Assert against package.json's version (the build injects it) so this
+    // never goes stale on a version bump.
+    const pkgVersion = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf-8'),
+    ).version;
+    assertContains(stdout, pkgVersion);
   });
 
   await test('list --help shows list options', () => {
