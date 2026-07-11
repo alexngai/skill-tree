@@ -16,7 +16,7 @@ Live agent E2E tests (`test/live-agent.test.ts`) are opt-in: set `RUN_LIVE_AGENT
 
 - TypeScript strict mode, ES modules — use `.js` extensions in relative imports even though source is `.ts`.
 - JSDoc comments on public APIs; prefer `interface` over `type` aliases for extensibility.
-- `src/config/loader.ts` and `src/services/sync.ts` have known pre-existing type errors that don't affect test runs.
+- `npm run lint` (`tsc --noEmit`) must pass with zero errors — CI gates on it.
 - skill-tree does not track live per-skill usage metrics (removed in 0.2.0) — that responsibility belongs to consuming systems (e.g. `cognitive-core`).
 
 See `CLAUDE.md` for the full architecture guide.

@@ -161,7 +161,6 @@ async function runSkillIndexer(args: string[], quiet: boolean): Promise<void> {
   return new Promise((resolve, reject) => {
     const proc = spawn('skillindexer', args, {
       stdio: quiet ? 'pipe' : 'inherit',
-      shell: true,
     });
 
     proc.on('error', (err) => {

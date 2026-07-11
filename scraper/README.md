@@ -2,9 +2,31 @@
 
 AI-powered GitHub skills indexer with hierarchical taxonomy organization.
 
+> **Companion tool, not part of the published npm package.** This directory is a
+> separate project (`skill-tree-indexer`) shipped in the repo for reference. The
+> `skill-tree` npm package publishes only its own `dist/` and does **not** include
+> this tool or its dependencies.
+
 ## Overview
 
 The Skills Indexer discovers, scrapes, and indexes Agent Skills from GitHub repositories. It uses Claude AI to intelligently classify skills into a hierarchical taxonomy, enabling semantic search and discovery.
+
+## ⚠️ Security & permissions
+
+The indexer can spawn Claude Code agents to analyze scraped repositories
+(`src/agents/spawner.ts`). By default these agents run with an **auto-approve**
+permission mode, meaning the spawned agent may execute tools without prompting
+while reasoning over the contents of **untrusted, third-party repositories**.
+
+Before pointing the indexer at repositories you do not control:
+
+- Understand that scraped repo content is untrusted input that flows into agent
+  prompts — treat it as a prompt-injection surface.
+- Prefer running the indexer in a sandboxed/ephemeral environment.
+- Review `src/agents/spawner.ts` and tighten the permission mode if you are
+  scraping at scale or from arbitrary sources.
+- Keep your `GITHUB_TOKEN` / `ANTHROPIC_API_KEY` scoped to the minimum needed;
+  never commit a real `.env` (only `.env.example` is tracked).
 
 ## Features
 

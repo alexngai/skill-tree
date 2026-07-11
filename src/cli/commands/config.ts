@@ -112,9 +112,12 @@ configCommand
     // Import child_process dynamically to avoid issues
     import('child_process')
       .then(({ spawn }) => {
-        const child = spawn(editor, [configPath], {
+        // Split a multi-word editor command (e.g. EDITOR="code -w") so we can run
+        // without a shell. Passing shell:true would let a crafted $EDITOR/$VISUAL
+        // inject arbitrary commands.
+        const [editorCmd, ...editorArgs] = editor.trim().split(/\s+/);
+        const child = spawn(editorCmd, [...editorArgs, configPath], {
           stdio: 'inherit',
-          shell: true,
         });
 
         child.on('exit', (code) => {

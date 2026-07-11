@@ -10,7 +10,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { execSync, exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type { Skill, SkillFilter } from '../types.js';
 import type {
@@ -18,6 +18,7 @@ import type {
   RemoteState,
 } from './types.js';
 import { RemoteStore } from './remote-store.js';
+import { assertSafeSkillId, assertWithinBase } from '../utils/skill-id.js';
 import {
   SkilltreeConfig,
   loadSkilltreeConfig,
@@ -29,7 +30,7 @@ import {
   type DiscoveredSkill,
 } from './skilltree-config.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 /**
  * Options for creating a RemoteManager
@@ -298,9 +299,12 @@ export class RemoteManager {
       throw new Error(`Remote ${remoteName} is read-only`);
     }
 
+    assertSafeSkillId(skill.id);
+
     // Determine where to write skills
     const skillsPath = await this.getWritePath(remoteName);
     const skillDir = path.join(skillsPath, skill.id);
+    assertWithinBase(skillsPath, skillDir);
 
     // Ensure skill directory exists
     await fs.promises.mkdir(skillDir, { recursive: true });
@@ -441,19 +445,20 @@ export class RemoteManager {
     cwd: string,
     args: string[]
   ): Promise<{ stdout: string; stderr: string }> {
-    const command = `git ${args.map(a => `"${a}"`).join(' ')}`;
-
     try {
-      const result = await execAsync(command, {
+      // Use execFile (no shell) so args are passed as argv directly.
+      // This prevents shell metacharacter / $(...) / backtick injection from
+      // remote-controlled values (urls, branch names, skill ids) that flow into git args.
+      const result = await execFileAsync('git', args, {
         cwd,
         timeout: this.gitTimeout,
         maxBuffer: 10 * 1024 * 1024, // 10MB
       });
-      return result;
+      return { stdout: result.stdout.toString(), stderr: result.stderr.toString() };
     } catch (error) {
       const err = error as Error & { stdout?: string; stderr?: string };
       throw new Error(
-        `Git command failed: ${command}\n${err.stderr || err.message}`
+        `Git command failed: git ${args.join(' ')}\n${err.stderr || err.message}`
       );
     }
   }

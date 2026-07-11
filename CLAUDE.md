@@ -123,9 +123,11 @@ Tests use vitest. Each test file wraps suites in `describe()/it()`. Shared asser
 - Interface types preferred over type aliases for extensibility
 - Dependency injection for external integrations
 
-## Known Pre-existing Type Errors
+## Type Checking
 
-`src/config/loader.ts` and `src/services/sync.ts` have type errors that predate recent refactors (surfaced by `npm run lint` / `npx tsc --noEmit`). These don't affect test runs.
+`npm run lint` (`tsc --noEmit`) must pass with zero errors — CI gates on it. The
+previously-known type errors in `src/config/loader.ts` and `src/services/sync.ts`
+were fixed for the public launch; keep the type check clean when editing.
 
 ## Related Projects
 

@@ -13,6 +13,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { StorageAdapter, MaterializationConfig } from '../types.js';
 import type { AgentsGeneratorConfig } from '../agents/types.js';
+import { assertSafeSkillId, assertWithinBase } from '../utils/skill-id.js';
 
 const SKILLTREE_MARKER_START = '<!-- SKILLTREE_START -->';
 const SKILLTREE_MARKER_END = '<!-- SKILLTREE_END -->';
@@ -93,12 +94,15 @@ export class Materializer {
    * Materialize a skill to all configured paths (symlink or copy)
    */
   private async ensureMaterialized(skillId: string): Promise<void> {
+    assertSafeSkillId(skillId);
     const sourcePath = path.join(this.skillsSourceDir, skillId);
+    assertWithinBase(this.skillsSourceDir, sourcePath);
     if (!fs.existsSync(sourcePath)) return;
 
     for (const targetBase of this.config.symlinkPaths ?? []) {
       const targetDir = this.resolvePath(targetBase);
       const targetPath = path.join(targetDir, skillId);
+      assertWithinBase(targetDir, targetPath);
 
       if (this.mode === 'copy') {
         this.copyDir(sourcePath, targetPath);

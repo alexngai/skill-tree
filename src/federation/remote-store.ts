@@ -83,9 +83,24 @@ export class RemoteStore {
         throw new Error(`Unsupported remotes file version: ${data.version}`);
       }
 
-      // Load remotes
+      // Load remotes, re-validating each so a planted/edited remotes.json
+      // can't inject bad names, urls, or branch values.
       this.remotes.clear();
       for (const [name, config] of Object.entries(data.remotes)) {
+        if (!this.isValidRemoteName(name)) {
+          console.warn(`Skipping remote with invalid name in remotes.json: ${name}`);
+          continue;
+        }
+        try {
+          this.validateConfig(config);
+        } catch (err) {
+          console.warn(
+            `Skipping invalid remote "${name}" from remotes.json: ${
+              err instanceof Error ? err.message : String(err)
+            }`
+          );
+          continue;
+        }
         this.remotes.set(name, config);
       }
     } catch (error) {
@@ -255,14 +270,30 @@ export class RemoteStore {
     if (!this.isValidUrl(config.url)) {
       throw new Error(`Invalid remote URL: ${config.url}`);
     }
+
+    // Validate branch name if provided (defense-in-depth against arg/metachar injection)
+    if (config.branch !== undefined && !/^[A-Za-z0-9._/-]+$/.test(config.branch)) {
+      throw new Error(`Invalid branch name: ${config.branch}`);
+    }
   }
 
   /**
    * Basic URL validation
    */
   private isValidUrl(url: string): boolean {
-    // Git SSH URL
-    if (url.match(/^git@[^:]+:.+\.git$/)) {
+    // Defense-in-depth: reject shell/control metacharacters and whitespace,
+    // even though git ops no longer run through a shell.
+    if (/[$`;|&<>()\s]/.test(url) || url.includes('\n') || url.includes('\r')) {
+      return false;
+    }
+
+    // Git SSH URL (scp-like syntax): git@host:path
+    if (url.match(/^git@[^:]+:.+/)) {
+      return true;
+    }
+
+    // Explicit ssh:// URL
+    if (url.startsWith('ssh://')) {
       return true;
     }
 

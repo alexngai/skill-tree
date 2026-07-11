@@ -33,3 +33,14 @@ references/
 # dirs look like NN/<hash>/N/{full.jsonl,context.md,prompt.txt,metadata.json}
 **/full.jsonl
 [0-9a-f][0-9a-f]/[0-9a-f]*/
+
+# Internal dev/planning artifacts — kept local, excluded from the public repo
+plan.md
+.sudocode/
+.sessionlog/
+.claude/settings.json
+docs/TODOS.md
+docs/GAPS_v1.md
+docs/INTEGRATION_PLAN.md
+docs/scraper/BRAINSTORM.md
+docs/scraper/POC_PLAN.md

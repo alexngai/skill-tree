@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Security
+
+- **Command injection removed from federation git ops.** `runGit` now executes
+  via `execFile` (argv passed directly, no shell) instead of building a shell
+  string, closing an RCE vector when a remote's URL, branch, name, or a commit
+  message contained shell metacharacters (`$(…)`, backticks, `;`).
+- **CLI subprocess spawns no longer use `shell: true`.** Arguments are passed
+  directly to the `skillindexer`/editor executables, so they are not
+  interpreted by a shell.
+- **Remote-config validation.** A remote's URL, branch, and name are validated
+  on save and re-validated when `remotes.json` is loaded from disk, so a planted
+  config can't smuggle unvalidated values into git operations.
+- **Skill-id path-traversal guard.** Skill IDs are validated before being used
+  to build filesystem paths, rejecting `..`, null bytes, and absolute paths.
+- **`simple-git` bumped to `^3.36.0`** to pick up the fix for GHSA-hffm-xvc3-vprc.
+
+### Changed
+
+- The published bundle no longer inlines the optional `@aws-sdk/*` Bedrock
+  clients — they stay externalized/optional, shrinking the npm tarball.
+
+### Added
+
+- `LICENSE` (MIT), `SECURITY.md`, and `CONTRIBUTING.md` for the open-source
+  launch.
+
+## 0.3.1 — 2026-07-07
+
+### Changed
+
+- Tooling and docs only: eval/regression harness updates, standalone
+  CLAUDE.md/AGENTS.md, dependency lockfile refresh, and a hardened `.gitignore`
+  that excludes agent trajectory dumps.
+
+## 0.3.0 — 2026-07-07
+
 ### Added
 
 - **SkillNet import.** New `SkillNetClient` (`createSkillNetClient()`) loads
@@ -23,6 +59,14 @@
   single file; `findSkillMdFiles(root)` exposes the scanner. The `skill-tree
   import` CLI command now auto-detects directories and `.md` files (override
   with `--skill-md`) alongside the existing JSON import.
+
+## 0.2.1 — 2026-06-22
+
+### Added
+
+- Cross-runtime SQLite storage adapter (`node:sqlite` + `bun:sqlite`). This was
+  later removed in 0.3.0 in favor of the `better-sqlite3`-backed adapter (the
+  BM25 full-text-search fix was retained).
 
 ## 0.2.0 (BREAKING)
 
