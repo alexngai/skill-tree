@@ -1964,14 +1964,12 @@ async function runTests() {
   // ==========================================================================
 
   await cleanup();
-  printSummary();
+  return printSummary();
 }
 
 describe('Sync', () => {
   it('passes all tests', { timeout: 60000 }, async () => {
     const result = await runTests();
-    if (typeof result === 'number') {
-      expect(result).toBe(0);
-    }
+    expect(result).toBe(0);
   });
 });
