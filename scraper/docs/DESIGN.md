@@ -621,6 +621,11 @@ async function withRetry<T>(
 
 ## PostgreSQL Migration Path
 
+PostgreSQL is optional. SQLite installations do not install a PostgreSQL
+client; install the `pg` peer dependency when selecting the PostgreSQL adapter.
+The adapter uses PostgreSQL's server-side `vector` extension directly and does
+not require the `pgvector` npm package.
+
 When scaling beyond SQLite, the migration path involves:
 
 1. **Schema Translation**: Drizzle ORM supports both SQLite and PostgreSQL with minimal schema changes

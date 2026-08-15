@@ -28,6 +28,15 @@
 - `LICENSE` (MIT), `SECURITY.md`, and `CONTRIBUTING.md` for the open-source
   launch.
 
+## skill-tree-indexer 0.2.3 — 2026-08-15
+
+### Fixed
+
+- **SQLite consumers no longer install PostgreSQL packages.** The `pg` client
+  is now an optional peer dependency loaded only when the PostgreSQL adapter
+  connects, and the unused `pgvector` npm package has been removed.
+  PostgreSQL users should install `pg`; SQLite users need no migration.
+
 ## 0.3.1 — 2026-07-07
 
 ### Changed
