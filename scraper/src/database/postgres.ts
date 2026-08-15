@@ -2,7 +2,7 @@
  * PostgreSQL database adapter with pgvector support
  */
 
-import pg from 'pg';
+import type { Pool } from 'pg';
 import { v4 as uuid } from 'uuid';
 import type {
   DatabaseAdapter,
@@ -17,8 +17,6 @@ import type {
   ScrapeState,
 } from '../types/index.js';
 
-const { Pool } = pg;
-
 export interface PostgresConfig {
   host: string;
   port: number;
@@ -30,12 +28,22 @@ export interface PostgresConfig {
 }
 
 export class PostgresAdapter implements DatabaseAdapter {
-  private pool: pg.Pool | null = null;
+  private pool: Pool | null = null;
 
   constructor(private readonly config: PostgresConfig) {}
 
   async connect(): Promise<void> {
-    this.pool = new Pool({
+    let pg: typeof import('pg');
+    try {
+      pg = await import('pg');
+    } catch (cause) {
+      throw new Error(
+        'PostgreSQL support requires the optional "pg" package. Install it with "npm install pg".',
+        { cause }
+      );
+    }
+
+    this.pool = new pg.Pool({
       host: this.config.host,
       port: this.config.port,
       database: this.config.database,
@@ -57,7 +65,7 @@ export class PostgresAdapter implements DatabaseAdapter {
     }
   }
 
-  private getPool(): pg.Pool {
+  private getPool(): Pool {
     if (!this.pool) throw new Error('Database not connected');
     return this.pool;
   }

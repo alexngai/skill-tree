@@ -97,6 +97,18 @@ skillindexer export --json         # Export database to JSON
 | `SKILLINDEXER_LOG_LEVEL` | No | `info` | Log level (debug/info/warn/error) |
 | `SKILLINDEXER_CLAUDE_MODEL` | No | `claude-sonnet-4-20250514` | Claude model to use |
 
+### Optional PostgreSQL support
+
+SQLite is the default and does not require a PostgreSQL client package. To use
+`database.type: 'postgresql'`, install the optional peer dependency:
+
+```bash
+npm install pg
+```
+
+The PostgreSQL server must also provide the `vector` extension. The separate
+`pgvector` npm package is not used.
+
 ## Architecture
 
 See [docs/DESIGN.md](docs/DESIGN.md) for detailed architecture documentation.
@@ -111,7 +123,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for detailed architecture documentation.
                         ▼
                ┌─────────────────┐
                │  Database       │
-               │  (SQLite/PG)    │
+               │ SQLite / opt. PG│
                └─────────────────┘
 ```
 

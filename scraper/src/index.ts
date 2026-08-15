@@ -12,7 +12,7 @@
  * @packageDocumentation
  */
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.3';
 
 // Configuration
 export { loadConfig, loadConfigAsync, getConfig, resetConfig, type Config, type ConfigFile } from './config.js';

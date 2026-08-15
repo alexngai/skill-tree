@@ -10,7 +10,7 @@ import { dirname } from 'path';
 config();
 
 async function main() {
-  const dbPath = process.env.SKILLINDEXER_DB_PATH || './data/skills.db';
+  const dbPath = process.env['SKILLINDEXER_DB_PATH'] || './data/skills.db';
 
   // Ensure data directory exists
   await mkdir(dirname(dbPath), { recursive: true });
