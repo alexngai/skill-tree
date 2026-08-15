@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "skillindexer": "./dist/cli.js"
+    "skillindexer": "dist/cli.js"
   },
   "files": [
     "dist"
